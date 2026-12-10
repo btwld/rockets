@@ -16,37 +16,43 @@ import type {
 
 const identity = (key: string): string => key;
 
-function joinStorageKey(prefix: string | undefined, key: string): string {
+function assertCanonicalStorageKey(label: string, value: string): void {
+  if (
+    value.length === 0 ||
+    value.startsWith('/') ||
+    value.includes('\\') ||
+    value.includes('\0') ||
+    value
+      .split('/')
+      .some(
+        (segment) =>
+          segment.length === 0 || segment === '.' || segment === '..',
+      )
+  ) {
+    throw new StorageError(
+      `${label} must be a canonical relative POSIX storage key.`,
+      {
+        code: StorageErrorCode.INVALID_ARGUMENT,
+        permanent: true,
+      },
+    );
+  }
+}
+
+/**
+ * Normalizes `destinationPrefix` to a directory boundary ending in `/`
+ * (`archive` and `archive/` both become `archive/`), or `undefined` when the
+ * sync has no destination directory.
+ */
+function resolveDestinationDirectory(
+  prefix: string | undefined,
+): string | undefined {
   if (prefix === undefined || prefix.length === 0) {
-    return key;
+    return undefined;
   }
   const normalizedPrefix = prefix.replace(/\/+$/u, '');
-  for (const [label, value] of [
-    ['destinationPrefix', normalizedPrefix],
-    ['transformed destination key', key],
-  ] as const) {
-    if (
-      value.length === 0 ||
-      value.startsWith('/') ||
-      value.includes('\\') ||
-      value.includes('\0') ||
-      value
-        .split('/')
-        .some(
-          (segment) =>
-            segment.length === 0 || segment === '.' || segment === '..',
-        )
-    ) {
-      throw new StorageError(
-        `${label} must be a canonical relative POSIX storage key.`,
-        {
-          code: StorageErrorCode.INVALID_ARGUMENT,
-          permanent: true,
-        },
-      );
-    }
-  }
-  return `${normalizedPrefix}/${key}`;
+  assertCanonicalStorageKey('destinationPrefix', normalizedPrefix);
+  return `${normalizedPrefix}/`;
 }
 
 function assertDifferentStores(from: string, to: string): void {
@@ -264,12 +270,23 @@ export class StorageService {
     const source = this.use(fromName);
     const destination = this.use(toName);
     const transformKey = options.transformKey ?? identity;
-    const destinationKeyOf = (key: string): string =>
-      joinStorageKey(options.destinationPrefix, transformKey(key));
+    const destinationDirectory = resolveDestinationDirectory(
+      options.destinationPrefix,
+    );
+    const destinationKeyOf = (key: string): string => {
+      const transformed = transformKey(key);
+      if (destinationDirectory === undefined) {
+        return transformed;
+      }
+      assertCanonicalStorageKey('transformed destination key', transformed);
+      return `${destinationDirectory}${transformed}`;
+    };
     const compare = resolveSyncCompare(options, source, destination);
     const sourceObjects = await walk(source, options);
-    const destinationObjects = await walk(destination, {
-      ...(options.destinationPrefix !== undefined
+    const listedDestinationObjects = await walk(destination, {
+      ...(destinationDirectory !== undefined
+        ? { prefix: destinationDirectory }
+        : options.destinationPrefix !== undefined
         ? { prefix: options.destinationPrefix }
         : options.prefix !== undefined
         ? { prefix: options.prefix }
@@ -277,6 +294,14 @@ export class StorageService {
       ...(options.limit !== undefined && { limit: options.limit }),
       ...(options.signal !== undefined && { signal: options.signal }),
     });
+    // A driver may return keys outside the requested prefix; never compare
+    // against or prune anything outside the destination directory.
+    const destinationObjects =
+      destinationDirectory === undefined
+        ? listedDestinationObjects
+        : listedDestinationObjects.filter((object) =>
+            object.key.startsWith(destinationDirectory),
+          );
     const destinationIndex = new Map(
       destinationObjects.map((object) => [object.key, object]),
     );
