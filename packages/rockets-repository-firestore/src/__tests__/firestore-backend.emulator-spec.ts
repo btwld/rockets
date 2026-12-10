@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { Test } from '@nestjs/testing';
 import {
   getDynamicRepositoryToken,
@@ -555,5 +556,204 @@ describe('Firestore repository ambient transaction (emulator)', () => {
         }),
       ]),
     );
+  });
+});
+
+describe('Firestore partial writes (emulator)', () => {
+  const admin = new AdminFirestoreBackend();
+
+  class NoteEntity {
+    id!: string;
+    title!: string;
+    body!: string;
+    profile?: { name?: string; bio?: string };
+    dateRemoved!: Date | null;
+  }
+
+  beforeAll(() => {
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      throw new Error(
+        'Run this suite with `corepack yarn test:firestore-emulator`.',
+      );
+    }
+    if (getApps().length === 0) initializeApp({ projectId: 'demo-rockets' });
+  });
+
+  afterAll(async () => {
+    for (const app of getApps()) await deleteApp(app);
+  });
+
+  async function setup() {
+    const collection = `partial-${randomUUID()}`;
+    const wired = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'note',
+              entity: NoteEntity,
+              collection,
+              softDeleteField: 'dateRemoved',
+            },
+          ],
+          { backend: admin },
+        ),
+      ],
+    }).compile();
+    const repo = wired.get<RepositoryInterface<NoteEntity>>(
+      getDynamicRepositoryToken('note'),
+    );
+    if (!isFirestoreRepository<NoteEntity>(repo)) {
+      throw new Error('expected FirestoreRepository');
+    }
+    await repo.create({
+      id: 'n1',
+      title: 'Title',
+      body: 'Body',
+      profile: { name: 'Ada', bio: 'Engineer' },
+    });
+    const read = async (): Promise<NoteEntity> => {
+      const row = await repo.findOne({
+        where: Where.eq('id', 'n1'),
+        withDeleted: true,
+      });
+      if (row === null) throw new Error('n1 missing');
+      return row;
+    };
+    const updateTime = async () => {
+      const snap = await getFirestore().collection(collection).doc('n1').get();
+      if (snap.updateTime === undefined) throw new Error('n1 missing');
+      return snap.updateTime;
+    };
+    return { collection, repo, read, updateTime };
+  }
+
+  it('keeps edits from two stale readers, including nested fields', async () => {
+    const { collection, repo, read } = await setup();
+    const first = await read();
+    const second = await read();
+
+    await repo.update(first, { title: 'First', profile: { name: 'Grace' } });
+    const returned = await repo.update(second, {
+      body: 'Second',
+      profile: { bio: 'Admiral' },
+    });
+
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'First',
+      body: 'Second',
+      profile: { name: 'Grace', bio: 'Admiral' },
+    });
+    expect(returned).toMatchObject({
+      title: 'Title',
+      body: 'Second',
+      profile: { name: 'Ada', bio: 'Admiral' },
+    });
+  });
+
+  it('fails instead of recreating a concurrently removed document', async () => {
+    const { collection, repo, read } = await setup();
+    const stale = await read();
+    await admin.delete(collection, 'n1');
+
+    await expect(repo.update(stale, { title: 'Ghost' })).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    await expect(repo.softDelete(stale)).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    await expect(
+      repo.restore({ ...stale, dateRemoved: new Date() }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await admin.get(collection, 'n1')).toBeNull();
+  });
+
+  it('soft delete and restore write only the marker', async () => {
+    const { collection, repo, read } = await setup();
+    const stale = await read();
+    await repo.update(await read(), { title: 'Edited' });
+
+    const removed = await repo.softDelete(stale);
+    expect(removed).toMatchObject({ title: 'Title' });
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'Edited',
+      dateRemoved: expect.any(Date),
+    });
+
+    const restored = await repo.restore(removed);
+    expect(restored.dateRemoved).toBeNull();
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'Edited',
+      dateRemoved: null,
+    });
+  });
+
+  it('returns the patched entity inside a transaction without a read-back', async () => {
+    const { collection, repo, read } = await setup();
+
+    const result = await repo.transaction(async () => {
+      const row = await read();
+      const one = await repo.update(row, { title: 'One' });
+      const two = await repo.update(one, { profile: { bio: 'Two' } });
+      return repo.softDelete(two);
+    });
+
+    expect(result).toMatchObject({
+      title: 'One',
+      profile: { name: 'Ada', bio: 'Two' },
+      dateRemoved: expect.any(Date),
+    });
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'One',
+      profile: { name: 'Ada', bio: 'Two' },
+      dateRemoved: expect.any(Date),
+    });
+  });
+
+  it('honours a sub-millisecond lastUpdateTime and rejects a stale one', async () => {
+    const { repo, read, updateTime } = await setup();
+    const current = await updateTime();
+
+    // One microsecond earlier — what a reader holding an older version has.
+    const offByOne =
+      current.nanoseconds >= 1_000
+        ? { seconds: current.seconds, nanoseconds: current.nanoseconds - 1_000 }
+        : { seconds: current.seconds - 1, nanoseconds: 999_999_000 };
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Off by one' },
+        { precondition: { lastUpdateTime: offByOne } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    if (current.nanoseconds % 1_000_000 !== 0) {
+      // Truncated to milliseconds, the same instant no longer matches.
+      // (Not `toDate()`: it rounds, and the emulator rejects a future time.)
+      const truncated = new Date(
+        current.seconds * 1000 + Math.floor(current.nanoseconds / 1_000_000),
+      );
+      await expect(
+        repo.updateWithPrecondition(
+          await read(),
+          { title: 'Date' },
+          { precondition: { lastUpdateTime: truncated } },
+        ),
+      ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    }
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Exact' },
+      { precondition: { lastUpdateTime: current } },
+    );
+    expect((await read()).title).toBe('Exact');
+
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Replay' },
+        { precondition: { lastUpdateTime: current } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
   });
 });

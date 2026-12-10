@@ -1,9 +1,12 @@
 import { getApp } from 'firebase-admin/app';
 import {
+  FieldPath,
   FieldValue,
   getFirestore,
   type DocumentData,
+  type DocumentReference,
   type Firestore,
+  type Precondition,
   type Query,
   type Transaction,
 } from 'firebase-admin/firestore';
@@ -33,6 +36,7 @@ import { applyFirestoreFilters } from '../repository/firestore-row-filter';
 import { sortFirestoreRows } from '../repository/firestore-sort';
 import { normalizeFirestoreValue } from '../repository/firestore-value';
 import { FirestoreTransactionWriteCounter } from '../transaction/firestore-transaction-write-counter';
+import { firestorePatchFieldPaths } from '../utils/firestore-merge.util';
 import { toAdminPrecondition } from '../utils/firestore-precondition.util';
 
 const GET_ALL_CHUNK = 300;
@@ -90,16 +94,51 @@ async function mapTransactionRead<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+function serialiseValue(value: unknown): unknown {
+  return isFirestoreIncrementSentinel(value)
+    ? FieldValue.increment(value.__firestoreIncrement)
+    : value;
+}
+
 function serialise(data: Record<string, unknown>): Record<string, unknown> {
   const next: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (isFirestoreIncrementSentinel(value)) {
-      next[key] = FieldValue.increment(value.__firestoreIncrement);
-    } else {
-      next[key] = value;
-    }
+    next[key] = serialiseValue(value);
   }
   return next;
+}
+
+/**
+ * Admin `update()` arguments for a partial patch: one `FieldPath` per leaf,
+ * so nested maps deep-merge exactly like `set({ merge: true })` instead of
+ * being replaced wholesale, and a key containing a dot stays one segment.
+ * Shape: `field, value, ...moreFieldsAndValues, precondition`.
+ */
+function updateArguments(
+  data: Record<string, unknown>,
+  precondition: Precondition,
+): [FieldPath, unknown, ...unknown[]] {
+  const [first, ...rest] = firestorePatchFieldPaths(data);
+  if (first === undefined) {
+    throw new FirestoreInvalidPreconditionException(
+      'Firestore update requires at least one field',
+    );
+  }
+  const more: unknown[] = [];
+  for (const { path, value } of rest) {
+    more.push(new FieldPath(...path), serialiseValue(value));
+  }
+  more.push(precondition);
+  return [new FieldPath(...first.path), serialiseValue(first.value), ...more];
+}
+
+function updateDocument(
+  ref: DocumentReference,
+  data: Record<string, unknown>,
+  precondition: Precondition,
+) {
+  const [field, value, ...more] = updateArguments(data, precondition);
+  return ref.update(field, value, ...more);
 }
 
 function normalise(
@@ -173,7 +212,8 @@ class AdminFirestoreTransactionHandle implements FirestoreTransactionHandle {
           'Firestore preconditioned set requires merge: true (update semantics)',
         );
       }
-      this.transaction.update(ref, serialise(data), adminPrecondition);
+      const [field, value, ...more] = updateArguments(data, adminPrecondition);
+      this.transaction.update(ref, field, value, ...more);
       return;
     }
     this.transaction.set(ref, serialise(data), { merge });
@@ -340,7 +380,7 @@ export class AdminFirestoreBackend implements FirestoreBackend {
             'Firestore preconditioned set requires merge: true (update semantics)',
           );
         }
-        await ref.update(serialise(data), adminPrecondition);
+        await updateDocument(ref, data, adminPrecondition);
         return;
       }
       await ref.set(serialise(data), { merge });
