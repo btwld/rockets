@@ -159,6 +159,164 @@ describe('StorageService cross-store operations', () => {
     await module.close();
   });
 
+  describe.each(['archive', 'archive/'])(
+    'pruning with destinationPrefix %j',
+    (destinationPrefix) => {
+      const destinationSeed = {
+        archive: 'object named exactly archive',
+        'archive/current.txt': 'outdated',
+        'archive/stale.txt': 'stale',
+        'archive-old/kept.txt': 'sibling',
+        'outside.txt': 'outside',
+      };
+      const survivors = [
+        'archive',
+        'archive-old/kept.txt',
+        'archive/current.txt',
+        'outside.txt',
+      ];
+
+      async function createStorage(sourceSeed: Record<string, string>) {
+        const destination = createMemoryStorageDriver({
+          adapter: { initial: destinationSeed },
+        });
+        // A provider that ignores the requested prefix and returns every key
+        // must still only prune inside the directory.
+        const list = destination.list.bind(destination);
+        destination.list = (listOptions) =>
+          list({ ...listOptions, prefix: '' });
+        const module = await Test.createTestingModule({
+          imports: [
+            StorageModule.forRoot({
+              stores: [
+                {
+                  driver: createMemoryStorageDriver({
+                    adapter: { initial: sourceSeed },
+                  }),
+                  name: 'source',
+                },
+                { driver: destination, name: 'destination' },
+              ],
+            }),
+          ],
+        }).compile();
+        return { module, storage: module.get(StorageService) };
+      }
+
+      async function destinationKeys(storage: StorageService) {
+        const keys: string[] = [];
+        for await (const object of storage.use('destination').listAll()) {
+          keys.push(object.key);
+        }
+        return keys.sort();
+      }
+
+      it('plans and deletes only keys inside the directory', async () => {
+        const { module, storage } = await createStorage({
+          'current.txt': 'new',
+        });
+
+        await expect(
+          storage.sync({
+            destinationPrefix,
+            dryRun: true,
+            from: 'source',
+            prune: true,
+            to: 'destination',
+          }),
+        ).resolves.toEqual({
+          deleted: ['archive/stale.txt'],
+          skipped: [],
+          uploaded: ['current.txt'],
+        });
+
+        await expect(
+          storage.sync({
+            destinationPrefix,
+            from: 'source',
+            prune: true,
+            to: 'destination',
+          }),
+        ).resolves.toEqual({
+          deleted: ['archive/stale.txt'],
+          skipped: [],
+          uploaded: ['current.txt'],
+        });
+        await expect(destinationKeys(storage)).resolves.toEqual(survivors);
+        await expect(
+          storage.use('destination').downloadText('archive/current.txt'),
+        ).resolves.toBe('new');
+        await module.close();
+      });
+
+      it('prunes only the directory when the source is empty', async () => {
+        const { module, storage } = await createStorage({});
+
+        await expect(
+          storage.sync({
+            destinationPrefix,
+            dryRun: true,
+            from: 'source',
+            prune: true,
+            to: 'destination',
+          }),
+        ).resolves.toEqual({
+          deleted: ['archive/current.txt', 'archive/stale.txt'],
+          skipped: [],
+          uploaded: [],
+        });
+
+        await storage.sync({
+          destinationPrefix,
+          from: 'source',
+          prune: true,
+          to: 'destination',
+        });
+        await expect(destinationKeys(storage)).resolves.toEqual([
+          'archive',
+          'archive-old/kept.txt',
+          'outside.txt',
+        ]);
+        await module.close();
+      });
+    },
+  );
+
+  it.each(['/archive', 'a/../archive', 'a//b', '\\archive'])(
+    'rejects destinationPrefix %j before walking an empty source',
+    async (destinationPrefix) => {
+      const module = await Test.createTestingModule({
+        imports: [
+          StorageModule.forRoot({
+            stores: [
+              { driver: createMemoryStorageDriver(), name: 'source' },
+              {
+                driver: createMemoryStorageDriver({
+                  adapter: { initial: { 'archive/kept.txt': 'kept' } },
+                }),
+                name: 'destination',
+              },
+            ],
+          }),
+        ],
+      }).compile();
+      const storage = module.get(StorageService);
+
+      await expect(
+        storage.sync({
+          destinationPrefix,
+          from: 'source',
+          prune: true,
+          to: 'destination',
+        }),
+      ).rejects.toMatchObject({ code: StorageErrorCode.INVALID_ARGUMENT });
+      await expect(
+        storage.use('destination').exists('archive/kept.txt'),
+      ).resolves.toBe(true);
+      await module.close();
+    },
+  );
+
   it('rejects transformed keys that could escape destinationPrefix', async () => {
     const module = await Test.createTestingModule({
       imports: [
