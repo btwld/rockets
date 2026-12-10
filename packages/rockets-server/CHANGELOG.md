@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.4 - 2026-12-10
+
+### Security
+
+- **Forwards contributed authorization guards to core's audit.** Guard
+  classes an integration contributes as `aclGuards` are merged into
+  `routePolicy.aclGuards` next to `authGuards`, so core's new
+  `requireAclGuard` check recognises them instead of failing the boot.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed

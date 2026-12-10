@@ -169,7 +169,12 @@ done
 ```bash
 npm view @concepta/rockets
 npm dist-tag ls @concepta/rockets
+node scripts/verify-packed-consumer.mjs --published alpha
 ```
+
+The last command re-runs the packed-consumer checks against the registry
+release instead of local tarballs, so it proves what a consumer actually
+installs under that tag.
 
 ## Naming
 
