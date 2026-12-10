@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { StorageErrorCode } from './storage.error.js';
 import { StorageModule } from './storage.module.js';
@@ -181,10 +181,14 @@ describe('StorageService cross-store operations', () => {
           adapter: { initial: destinationSeed },
         });
         // A provider that ignores the requested prefix and returns every key
-        // must still only prune inside the directory.
+        // must still only prune inside the directory. The prefix the service
+        // requested is recorded before it is discarded.
+        const requestedPrefixes: (string | undefined)[] = [];
         const list = destination.list.bind(destination);
-        destination.list = (listOptions) =>
-          list({ ...listOptions, prefix: '' });
+        destination.list = (listOptions) => {
+          requestedPrefixes.push(listOptions?.prefix);
+          return list({ ...listOptions, prefix: '' });
+        };
         const module = await Test.createTestingModule({
           imports: [
             StorageModule.forRoot({
@@ -200,7 +204,11 @@ describe('StorageService cross-store operations', () => {
             }),
           ],
         }).compile();
-        return { module, storage: module.get(StorageService) };
+        return {
+          module,
+          requestedPrefixes,
+          storage: module.get(StorageService),
+        };
       }
 
       async function destinationKeys(storage: StorageService) {
@@ -212,7 +220,7 @@ describe('StorageService cross-store operations', () => {
       }
 
       it('plans and deletes only keys inside the directory', async () => {
-        const { module, storage } = await createStorage({
+        const { module, requestedPrefixes, storage } = await createStorage({
           'current.txt': 'new',
         });
 
@@ -229,6 +237,8 @@ describe('StorageService cross-store operations', () => {
           skipped: [],
           uploaded: ['current.txt'],
         });
+        expect([...new Set(requestedPrefixes)]).toEqual(['archive/']);
+        requestedPrefixes.length = 0;
 
         await expect(
           storage.sync({
@@ -242,6 +252,7 @@ describe('StorageService cross-store operations', () => {
           skipped: [],
           uploaded: ['current.txt'],
         });
+        expect([...new Set(requestedPrefixes)]).toEqual(['archive/']);
         await expect(destinationKeys(storage)).resolves.toEqual(survivors);
         await expect(
           storage.use('destination').downloadText('archive/current.txt'),
@@ -285,17 +296,18 @@ describe('StorageService cross-store operations', () => {
   it.each(['/archive', 'a/../archive', 'a//b', '\\archive'])(
     'rejects destinationPrefix %j before walking an empty source',
     async (destinationPrefix) => {
+      const sourceDriver = createMemoryStorageDriver();
+      const destinationDriver = createMemoryStorageDriver({
+        adapter: { initial: { 'archive/kept.txt': 'kept' } },
+      });
+      const sourceList = vi.spyOn(sourceDriver, 'list');
+      const destinationList = vi.spyOn(destinationDriver, 'list');
       const module = await Test.createTestingModule({
         imports: [
           StorageModule.forRoot({
             stores: [
-              { driver: createMemoryStorageDriver(), name: 'source' },
-              {
-                driver: createMemoryStorageDriver({
-                  adapter: { initial: { 'archive/kept.txt': 'kept' } },
-                }),
-                name: 'destination',
-              },
+              { driver: sourceDriver, name: 'source' },
+              { driver: destinationDriver, name: 'destination' },
             ],
           }),
         ],
@@ -310,6 +322,8 @@ describe('StorageService cross-store operations', () => {
           to: 'destination',
         }),
       ).rejects.toMatchObject({ code: StorageErrorCode.INVALID_ARGUMENT });
+      expect(sourceList).not.toHaveBeenCalled();
+      expect(destinationList).not.toHaveBeenCalled();
       await expect(
         storage.use('destination').exists('archive/kept.txt'),
       ).resolves.toBe(true);
