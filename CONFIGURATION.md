@@ -1120,9 +1120,23 @@ export const ops = operationResource({
 });
 ```
 
-A handler that never reads `ctx.signal` keeps running in the background
-after the 504 is sent — the deadline bounds what the CLIENT waits for,
-not the work itself. `deadlineMs` is absent by default (no deadline).
+The budget starts when the generated route handler is entered — after
+Nest's guards, interceptors and input pipes — and covers resolving a
+class handler's request-scoped dependencies, the handler itself, and
+output validation. It ends when the validated output is returned (for
+SSE, when the wrapped `Observable` is returned). Work still pending on
+any of those steps when the budget runs out is answered `504`
+immediately.
+
+Cancellation acts differently depending on whether the handler has
+started. If the deadline fires or the client disconnects **before
+dispatch** (say, while a request-scoped provider is still resolving),
+the handler is never called, even if resolution later completes. A
+handler that is **already running** is cancelled only cooperatively: one
+that never reads `ctx.signal` keeps running in the background after the
+504 is sent — the deadline bounds what the CLIENT waits for, not the
+work itself — and a later rejection from it is observed and discarded.
+`deadlineMs` is absent by default (no deadline).
 Scope, stated plainly: this covers `operationResource` operations only.
 CRUD command handlers have the same gap (a long-running create, e.g. PDF
 generation) and are not covered in this pass.
@@ -1147,9 +1161,9 @@ For the same reason, a **client disconnect does not short-circuit a
 `transactional: true` operation**. `ctx.signal` still fires, so a
 cooperative handler can stop its own work, but the route does not settle
 early: returning on the disconnect would commit half a unit of work
-durably. The handler runs to completion and the transaction settles on
-its own terms. Non-transactional operations short-circuit as described
-above.
+durably. The handler is still dispatched, runs to completion, and the
+transaction settles on its own terms. Non-transactional operations
+short-circuit as described above.
 
 The 504 body says only `Request exceeded its deadline` — it names
 neither the generated controller nor the configured budget, because that

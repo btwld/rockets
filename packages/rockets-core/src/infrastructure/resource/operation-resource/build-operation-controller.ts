@@ -200,15 +200,14 @@ function createDeadlineGuard(
       reject(controller.signal.reason as unknown);
     });
   });
-  // `abortedPromise` can reject before `race()` is ever called — e.g.
-  // while `routeHandler` is still `await`ing DI resolution, well before
-  // it reaches `deadline.race(...)`. Without a handler attached from the
-  // moment it exists, that is an unhandled rejection, and Node's default
-  // `--unhandled-rejections=throw` (Node ≥15) kills the whole process on
-  // a single slow/cancelled request — confirmed by reproduction. A
-  // permanent no-op catch keeps this promise "handled" unconditionally;
-  // `race()` below still observes the SAME rejection through its own
-  // `Promise.race` call, so behavior for callers is unchanged.
+  // `abortedPromise` can reject before `race()` is ever called, or before a
+  // transactional route's `race()` ever reads it. Without a handler attached
+  // from the moment it exists, that is an unhandled rejection, and Node's
+  // default `--unhandled-rejections=throw` (Node ≥15) kills the whole process
+  // on a single slow/cancelled request — confirmed by reproduction. A permanent
+  // no-op catch keeps this promise "handled" unconditionally; `race()` below
+  // still observes the SAME rejection through its own `Promise.race` call, so
+  // behavior for callers is unchanged.
   abortedPromise.catch(() => undefined);
 
   return {
@@ -228,18 +227,17 @@ function createDeadlineGuard(
       if (!settleOnAbort) {
         return Promise.resolve(promise);
       }
-      // If the deadline/disconnect already fired by the time `race()`
-      // is called (the same slow-DI window above), do not hand this to
-      // `Promise.race`: when BOTH inputs are already-settled promises,
-      // `Promise.race` resolves to whichever settles its `.then()`
-      // microtask FIRST, which for two already-settled promises is
-      // decided by ARRAY ORDER, not by which rejected/resolved first in
+      // If the deadline/disconnect already fired by the time `race()` is
+      // called, do not hand this to `Promise.race`: when BOTH inputs are
+      // already-settled promises, `Promise.race` resolves to whichever settles
+      // its `.then()` microtask FIRST, which for two already-settled promises
+      // is decided by ARRAY ORDER, not by which rejected/resolved first in
       // wall-clock time. `promise` here is passed first, so an
       // already-fulfilled handler result would silently beat an
-      // earlier-rejected deadline — confirmed by reproduction (a
-      // handler with a slow DI subtree returned 200 well past its
-      // configured `deadlineMs`, instead of 504). Rejecting immediately
-      // here removes the ambiguity entirely.
+      // earlier-rejected deadline — confirmed by reproduction (a handler with a
+      // slow DI subtree returned 200 well past its configured `deadlineMs`,
+      // instead of 504). Rejecting immediately here removes the ambiguity
+      // entirely.
       if (controller.signal.aborted) {
         // `promise` is ALREADY RUNNING — the argument was evaluated
         // before `race()` was entered — and returning without attaching
@@ -890,7 +888,23 @@ function attachOperationMethod(
       signal: deadline.signal,
     };
 
-    try {
+    // A route allowed to settle on abort must not START work for a
+    // request the deadline or a disconnect has already cancelled — e.g.
+    // when request-scoped DI only resolves after the 504 went out.
+    // Transactional routes skip this: they never settle early, so their
+    // handler always runs and the transaction settles on its own terms.
+    const assertNotCancelled = (): void => {
+      if (settleOnAbort && deadline.signal.aborted) {
+        throw deadline.signal.reason as unknown;
+      }
+    };
+
+    // Everything the deadline bounds, from request-scoped resolution
+    // through output validation, raced ONCE below. An SSE execution ends
+    // when its wrapped Observable is returned: `op.sse()` exposes no
+    // `deadlineMs`, and the only thing left to cancel would be the stream
+    // itself, which a request deadline has no business cutting.
+    const execute = async (): Promise<unknown> => {
       let result: unknown;
       const handlerClass = getHandlerClass(operation.handler);
       if (handlerClass !== undefined) {
@@ -909,27 +923,32 @@ function attachOperationMethod(
         const instance = await this.moduleRef.resolve<{
           handle: (ctx: OperationContext<unknown, object>) => unknown;
         }>(token as never, contextId, { strict: true });
-        result = await deadline.race(instance.handle(ctx));
+        assertNotCancelled();
+        result = await instance.handle(ctx);
       } else if (isHandlerFunction(operation.handler)) {
         const handler: OperationHandlerFn<unknown, unknown, object> =
           operation.handler;
-        result = await deadline.race(handler(ctx));
+        assertNotCancelled();
+        result = await handler(ctx);
       } else {
         throw new Error(`operationResource: invalid handler for "${label}"`);
       }
 
-      // An SSE handler returns its Observable immediately, so `finally`
-      // below disposes the guard before a single event is emitted. That is
-      // deliberate: `op.sse()` exposes no `deadlineMs`, and the only thing
-      // left to cancel would be the stream itself, which a request
-      // deadline has no business cutting.
       if (isSse) {
         return maskSseStreamErrors(result, label);
       }
       if (operation.output === false) {
         return result;
       }
-      return applyOutputSchema(operation.output, result, label);
+      return await applyOutputSchema(operation.output, result, label);
+    };
+
+    try {
+      // Awaited here so `finally` keeps the timer and close listener
+      // alive until the execution (validation included) settles — or
+      // releases them as soon as cancellation wins, even if DI never
+      // resolves. `race()` keeps the losing execution observed.
+      return await deadline.race(execute());
     } catch (error) {
       // The socket is already gone — there is nothing to write back and
       // no application error occurred, so this must not reach the

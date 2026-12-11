@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
 import http from 'node:http';
 import {
   CallHandler,
@@ -13,7 +21,7 @@ import {
 } from '@nestjs/common';
 import { Observable, tap } from 'rxjs';
 import { Test } from '@nestjs/testing';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, REQUEST } from '@nestjs/core';
 import { z } from 'zod';
 import request from 'supertest';
 
@@ -75,36 +83,70 @@ class SettleProbeInterceptor implements NestInterceptor {
   }
 }
 
-const SLOW_DEP = 'SLOW_DEP';
-
-@Injectable()
-class SlowDiHandler {
-  constructor(@Inject(SLOW_DEP) private readonly dep: string) {}
-
-  handle(): { ok: boolean } {
-    return { ok: this.dep === 'slow' };
-  }
+interface Gate {
+  readonly entered: Promise<void>;
+  enter(): void;
+  readonly released: Promise<void>;
+  release(): void;
 }
 
 /**
- * Same slow request-scoped dependency as {@link SlowDiHandler}, but the
- * handler REJECTS shortly after it finally resolves — i.e. after the
- * deadline has already fired and `race()` has already returned. Nothing
- * is awaiting that promise at that point, so without an explicit
- * observer it is an unhandled rejection, which under Node's default
- * `--unhandled-rejections=throw` takes the process down on one slow
- * request. `SlowDiHandler` cannot catch this: it returns a plain object.
+ * A test-controlled hold point: the server side calls `enter()` and then
+ * awaits `released`; the test awaits `entered`, asserts, then calls
+ * `release()`. Never released by time — only by the test (or cleanup).
  */
-@Injectable()
-class SlowDiRejectingHandler {
-  constructor(@Inject(SLOW_DEP) private readonly dep: string) {}
+function createGate(): Gate {
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { entered, enter, released, release };
+}
 
-  handle(): Promise<{ ok: boolean }> {
-    return new Promise((_resolve, reject) => {
-      setTimeout(() => reject(new Error(`boom-from-handler(${this.dep})`)), 20);
-    });
+/** Fails instead of hanging when `promise` does not settle in time. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${what} did not happen within ${ms}ms`)),
+        ms,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** Held by the request-scoped provider factory and by the output refinement. */
+let providerGate = createGate();
+let outputGate = createGate();
+let heldRequest: http.IncomingMessage | undefined;
+let handlerConstructed = createGate();
+let handlerStarts = 0;
+
+const HELD_DEP = 'HELD_DEP';
+
+@Injectable()
+class HeldDiHandler {
+  constructor(@Inject(HELD_DEP) private readonly dep: string) {
+    handlerConstructed.enter();
+  }
+
+  handle(): { ok: boolean } {
+    handlerStarts += 1;
+    return { ok: this.dep === 'held' };
   }
 }
+
+const heldOutput = z.object({ ok: z.boolean() }).refine(async () => {
+  outputGate.enter();
+  await outputGate.released;
+  return true;
+});
 
 const deadlineOps = operationResource({
   path: 'deadline-ops',
@@ -159,29 +201,43 @@ const deadlineOps = operationResource({
           setTimeout(() => resolve({ ok: true }), 300);
         }),
     }),
-    // Class handler with a slow request-scoped dependency, so
-    // `moduleRef.resolve()` genuinely spans real time — the exact window
-    // between guard creation and `deadline.race(...)` where the abort
-    // promise can settle before anything has attached a handler to it.
-    slowDiDeadline: op.read({
-      path: 'slow-di-deadline',
+    // Class handler whose request-scoped dependency is held until the
+    // test releases it, so the deadline can only be met by answering
+    // while `moduleRef.resolve()` is still pending.
+    heldDiDeadline: op.read({
+      path: 'held-di-deadline',
+      deadlineMs: 30,
+      output: z.object({ ok: z.boolean() }),
+      handler: HeldDiHandler,
+    }),
+    heldDiDisconnect: op.read({
+      path: 'held-di-disconnect',
+      output: z.object({ ok: z.boolean() }),
+      handler: HeldDiHandler,
+    }),
+    // A fast handler whose output validation is held by the test.
+    heldOutputDeadline: op.read({
+      path: 'held-output-deadline',
+      deadlineMs: 30,
+      output: heldOutput,
+      handler: () => ({ ok: true }),
+    }),
+    heldOutputControl: op.read({
+      path: 'held-output-control',
+      deadlineMs: 5000,
+      output: heldOutput,
+      handler: () => ({ ok: true }),
+    }),
+    // Starts immediately and rejects after the deadline already answered
+    // 504 — nothing awaits it by then except the race's observer.
+    rejectsAfterDeadline: op.read({
+      path: 'rejects-after-deadline',
       deadlineMs: 10,
       output: z.object({ ok: z.boolean() }),
-      handler: SlowDiHandler,
-    }),
-    slowDiDisconnect: op.read({
-      path: 'slow-di-disconnect',
-      output: z.object({ ok: z.boolean() }),
-      handler: SlowDiHandler,
-    }),
-    // The deadline fires while DI is still resolving, so `race()` returns
-    // the abort and nothing awaits the handler's promise — which then
-    // rejects.
-    slowDiRejects: op.read({
-      path: 'slow-di-rejects',
-      deadlineMs: 10,
-      output: z.object({ ok: z.boolean() }),
-      handler: SlowDiRejectingHandler,
+      handler: () =>
+        new Promise<{ ok: boolean }>((_resolve, reject) => {
+          setTimeout(() => reject(new Error('boom-from-handler')), 60);
+        }),
     }),
     // A slow POST that carries a body: `close` on a request WITH a body
     // must not be mistaken for a disconnect (the socket stays open), so
@@ -220,19 +276,17 @@ const deadlineOps = operationResource({
     }),
   }),
   providers: [
-    SlowDiHandler,
-    SlowDiRejectingHandler,
+    HeldDiHandler,
     SettleProbeInterceptor,
     {
-      provide: SLOW_DEP,
+      provide: HELD_DEP,
       scope: Scope.REQUEST,
-      useFactory: async () => {
-        // Real elapsed time, deliberately longer than slowDiDeadline's
-        // 10ms — this is what makes `moduleRef.resolve()` in
-        // `routeHandler` span the window between guard creation and
-        // `deadline.race(...)` for real, not just in theory.
-        await new Promise((resolve) => setTimeout(resolve, 60));
-        return 'slow';
+      inject: [REQUEST],
+      useFactory: async (req: http.IncomingMessage) => {
+        heldRequest = req;
+        providerGate.enter();
+        await providerGate.released;
+        return 'held';
       },
     },
   ],
@@ -282,7 +336,19 @@ describe('operationResource deadline / disconnect signal (e2e, issue #78)', () =
     if (app) await app.close();
   });
 
-  afterEach(() => {
+  beforeEach(() => {
+    providerGate = createGate();
+    outputGate = createGate();
+    handlerConstructed = createGate();
+    heldRequest = undefined;
+    handlerStarts = 0;
+  });
+
+  afterEach(async () => {
+    // Never leave server work parked on a gate past its test.
+    providerGate.release();
+    outputGate.release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(unhandledRejections).toEqual([]);
   });
 
@@ -336,43 +402,79 @@ describe('operationResource deadline / disconnect signal (e2e, issue #78)', () =
     expect(observed.disconnectSignalAborted).toBe(true);
   });
 
-  it("resolves 504 (not a crash, not a silent 200) when a class handler's slow DI resolution outruns the deadline", async () => {
-    const res = await request(app.getHttpServer())
-      .get('/deadline-ops/slow-di-deadline')
-      .expect(504);
+  it('answers 504 while request-scoped DI is still held, and never starts the handler once DI resolves', async () => {
+    const response = request(app.getHttpServer())
+      .get('/deadline-ops/held-di-deadline')
+      .then((res) => res);
+    await within(providerGate.entered, 1000, 'provider factory entry');
 
-    expect(res.body.statusCode).toBe(504);
+    const res = await within(response, 1000, '504 while DI is held');
+    expect(res.status).toBe(504);
+    expect(res.body.message).toBe('Request exceeded its deadline');
+
+    providerGate.release();
+    await within(handlerConstructed.entered, 1000, 'DI resolution');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(handlerStarts).toBe(0);
   });
 
-  it('does not crash the process when the client disconnects while a class handler is still resolving its dependencies', async () => {
-    await new Promise<void>((resolve, reject) => {
-      const req = http.get(`${baseUrl}/deadline-ops/slow-di-disconnect`, () => {
+  it('never starts the handler when the client disconnects while request-scoped DI is held', async () => {
+    const closed = new Promise<void>((resolve, reject) => {
+      const req = http.get(`${baseUrl}/deadline-ops/held-di-disconnect`, () => {
         reject(new Error('expected the connection to be destroyed first'));
       });
       req.on('error', () => resolve());
-      // 5ms: well inside the 60ms slow-DI window, well before
-      // `moduleRef.resolve()` returns and `deadline.race(...)` is
-      // reached — the exact window the crash lived in.
-      setTimeout(() => req.destroy(), 5);
+      void providerGate.entered.then(() => req.destroy());
     });
+    await within(closed, 1000, 'client disconnect');
+    const serverRequest = heldRequest;
+    if (serverRequest === undefined) throw new Error('provider never ran');
+    if (!serverRequest.destroyed) {
+      await within(
+        new Promise((resolve) => serverRequest.once('close', resolve)),
+        1000,
+        'server-side close',
+      );
+    }
 
-    // Give the in-flight DI resolution (and the app) time to actually
-    // finish so a would-be unhandled rejection has a chance to surface
-    // before this test (and the afterEach assertion) ends.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    providerGate.release();
+    await within(handlerConstructed.entered, 1000, 'DI resolution');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(handlerStarts).toBe(0);
   });
 
-  it('does not leave an unhandled rejection when a class handler rejects after its deadline already fired', async () => {
+  it('answers 504 while output validation is still held', async () => {
+    const response = request(app.getHttpServer())
+      .get('/deadline-ops/held-output-deadline')
+      .then((res) => res);
+    await within(outputGate.entered, 1000, 'output validation entry');
+
+    const res = await within(response, 1000, '504 while validation is held');
+    expect(res.status).toBe(504);
+  });
+
+  it('returns the validated output when held validation completes inside the deadline', async () => {
+    const response = request(app.getHttpServer())
+      .get('/deadline-ops/held-output-control')
+      .then((res) => res);
+    await within(outputGate.entered, 1000, 'output validation entry');
+    outputGate.release();
+
+    const res = await within(response, 1000, 'validated response');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+  });
+
+  it('does not leave an unhandled rejection when a started handler rejects after its deadline already fired', async () => {
     const res = await request(app.getHttpServer())
-      .get('/deadline-ops/slow-di-rejects')
+      .get('/deadline-ops/rejects-after-deadline')
       .expect(504);
 
     expect(res.body.statusCode).toBe(504);
 
-    // The handler rejects ~20ms after DI finally resolves at ~60ms, i.e.
-    // long after the 10ms deadline returned the 504 above. Nothing is
-    // awaiting it by then; without an explicit observer this is the
-    // process-killing unhandled rejection. `afterEach` is the assertion.
+    // The handler rejects at ~60ms, long after the 10ms deadline returned
+    // the 504 above. Without an observer on the losing promise this is the
+    // process-killing unhandled rejection.
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(unhandledRejections).toEqual([]);
   });
