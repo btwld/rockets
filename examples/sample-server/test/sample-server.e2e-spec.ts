@@ -3,8 +3,19 @@ import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { HttpAdapterHost } from '@nestjs/core';
 import { ExceptionsFilter } from '@concepta/rockets';
+import { CommandBus } from '@nestjs/cqrs';
+import {
+  AppContextHost,
+  TransactionScope,
+  UpsertUserMetadataCommand,
+  USER_METADATA_MODULE_ENTITY_KEY,
+  Where,
+  getDynamicRepositoryToken,
+  type RepositoryInterface,
+} from '@concepta/rockets-core';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import type { UserMetadata } from '../src/user-metadata.schema';
 import { FakeEmailGateway } from '../src/events';
 
 describe('Sample Server (e2e)', () => {
@@ -151,6 +162,109 @@ describe('Sample Server (e2e)', () => {
         lastName: 'Gone',
       });
       expect('ussdserId' in (res.body.userMetadata as object)).toBe(false);
+    });
+
+    it('PATCH /me — partial update keeps the row id and the other fields', async () => {
+      const before = await request(app.getHttpServer())
+        .get('/me')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .patch('/me')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ userMetadata: { bio: 'Partial' } })
+        .expect(200);
+
+      expect(res.body.userMetadata).toMatchObject({
+        id: before.body.userMetadata.id,
+        userId,
+        firstName: 'Typos',
+        lastName: 'Gone',
+        bio: 'Partial',
+      });
+    });
+  });
+
+  // The command is what `PATCH /me` dispatches; driving it directly is the
+  // only way to hand it an outer transaction and a top-level `undefined`
+  // (JSON cannot carry one).
+  describe('UpsertUserMetadataCommand — transaction context', () => {
+    const fresh = () => AppContextHost.from();
+    const metadata = (): RepositoryInterface<UserMetadata> =>
+      app.get(getDynamicRepositoryToken(USER_METADATA_MODULE_ENTITY_KEY));
+    const readFresh = (forUser: string) =>
+      metadata().findOne({
+        where: Where.eq<UserMetadata>('userId', forUser),
+        ctx: fresh(),
+      });
+
+    // A dedicated owner and row, so the group runs alone under `-t`.
+    let owner: string;
+    beforeAll(async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: 'metadata-tx@example.com', password: 'password123' })
+        .expect(201);
+      owner = res.body.id;
+      await app.get(CommandBus).execute(
+        new UpsertUserMetadataCommand(fresh(), owner, {
+          firstName: 'Kept',
+          lastName: 'Kept',
+        }),
+      );
+    });
+
+    it('an undefined field leaves the stored column alone', async () => {
+      const before = await readFresh(owner);
+      const row = await app.get(TransactionScope).run(fresh(), (txCtx) =>
+        app.get(CommandBus).execute(
+          new UpsertUserMetadataCommand(txCtx, owner, {
+            firstName: 'Cmd',
+            lastName: undefined,
+          }),
+        ),
+      );
+
+      expect(row).toMatchObject({
+        id: before?.id,
+        userId: owner,
+        firstName: 'Cmd',
+        lastName: 'Kept',
+      });
+      expect(await readFresh(owner)).toMatchObject({ lastName: 'Kept' });
+    });
+
+    it('rolls an update back with the outer scope', async () => {
+      const before = await readFresh(owner);
+      await expect(
+        app.get(TransactionScope).run(fresh(), async (txCtx) => {
+          await app
+            .get(CommandBus)
+            .execute(
+              new UpsertUserMetadataCommand(txCtx, owner, { bio: 'gone' }),
+            );
+          throw new Error('probe: fail after the write');
+        }),
+      ).rejects.toThrow('probe: fail after the write');
+
+      expect(await readFresh(owner)).toEqual(before);
+    });
+
+    it('rolls a create back with the outer scope', async () => {
+      const bare = 'metadata-rollback-owner';
+      await expect(
+        app.get(TransactionScope).run(fresh(), async (txCtx) => {
+          await app
+            .get(CommandBus)
+            .execute(
+              new UpsertUserMetadataCommand(txCtx, bare, { bio: 'gone' }),
+            );
+          throw new Error('probe: fail after the write');
+        }),
+      ).rejects.toThrow('probe: fail after the write');
+
+      expect(await readFresh(bare)).toBeNull();
     });
   });
 

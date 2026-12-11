@@ -5,6 +5,16 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- **One user-metadata writer.** `UpsertUserMetadataHandler` (core) and
+  `@concepta/rockets-auth`'s `USER_METADATA_REPOSITORY_TOKEN` binding
+  both delegate to core's `UserMetadataRepository`, now exported from
+  `@concepta/rockets-core`. Both drop the server-managed fields, pin the
+  caller's `userId`, keep the existing row's primary key and forward
+  `ctx` on every call. Top-level `undefined` is now stripped on create
+  as well as on update; `null` is still written.
+
 ### Documentation
 
 - READMEs, guides and `SECURITY.md` name `0.1.0-alpha.3`; the published
