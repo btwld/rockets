@@ -354,6 +354,9 @@ export type {
 export { UpsertUserMetadataCommand } from './application/commands/impl/upsert-user-metadata.command';
 export { AbstractUpsertUserMetadataHandler } from './application/commands/handlers/abstract-upsert-user-metadata.handler';
 export { UpsertUserMetadataHandler } from './application/commands/handlers/upsert-user-metadata.handler';
+// The one metadata writer both the core handler and rockets-auth's
+// `USER_METADATA_REPOSITORY_TOKEN` binding delegate to.
+export { UserMetadataRepository } from './infrastructure/user-metadata/user-metadata.repository';
 
 // CQRS queries
 export { GetUserMetadataQuery } from './application/queries/impl/get-user-metadata.query';

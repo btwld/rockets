@@ -71,6 +71,14 @@ consumer-migration obligations below apply from 1.0 onward.
   `EntityHookBase` directly must implement both. Deliberate: the
   alternative was leaving a documented protection that did not hold.
 
+- `@concepta/rockets-core` exports `UserMetadataRepository<Row>`, the one
+  user-metadata writer. Core's `UpsertUserMetadataHandler` and auth's
+  `USER_METADATA_REPOSITORY_TOKEN` binding both delegate to it, and auth
+  can only reach it through a published entry. It is generic over a row
+  with `id` and `userId`, so core's audited row and auth's minimal row
+  keep their own contracts. Additive; `@concepta/rockets` does not
+  re-export it.
+
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,
   `whitelistedFromDto`, `compileDtoClass` / `namedZodDto`, `MeController`, the
