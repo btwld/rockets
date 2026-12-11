@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import { Timestamp } from 'firebase-admin/firestore';
+import { RuntimeException } from '@concepta/nestjs-core';
 import {
   getDynamicRepositoryToken,
+  RowScopeOperation,
   Where,
   type RepositoryInterface,
+  type RowScopeInterface,
+  type RowScopeQueryParams,
+  type RowScopeWriteParams,
+  type WhereClause,
 } from '@concepta/nestjs-repository';
+import type { PlainLiteralObject } from '@nestjs/common';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
@@ -36,6 +43,32 @@ class SluggedEntity {
   slug!: string;
   title!: string;
   dateRemoved!: Date | null;
+}
+
+/** A domain exception, so the repository rethrows it as is. */
+class RowScopeDeniedError extends RuntimeException {}
+
+/**
+ * Records every write it scopes, stamps `body`, and denies a `Denied` title.
+ */
+class StampingRowScope implements RowScopeInterface {
+  readonly writes: RowScopeWriteParams[] = [];
+
+  scopeQuery<Options extends { where?: WhereClause }>(
+    params: RowScopeQueryParams<Options>,
+  ): Options {
+    return params.options;
+  }
+
+  scopeWrite<Value extends PlainLiteralObject>(
+    params: RowScopeWriteParams<Value>,
+  ): Value {
+    this.writes.push(params);
+    if (params.value.title === 'Denied') {
+      throw new RowScopeDeniedError({ message: 'row scope denied' });
+    }
+    return { ...params.value, body: 'Scoped' };
+  }
 }
 
 /**
@@ -548,5 +581,43 @@ describe('Firestore partial writes (e2e)', () => {
         { precondition: { lastUpdateTime: token } },
       ),
     ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('runs the row scope once on a conditional update and keeps its precondition', async () => {
+    const { backend, repo, read } = await setup();
+    const scope = new StampingRowScope();
+    repo.setRowScope(scope);
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Allowed' },
+      { precondition: { exists: true } },
+    );
+    expect(scope.writes.map((write) => write.operation)).toEqual([
+      RowScopeOperation.UPDATE,
+    ]);
+    expect(await read()).toMatchObject({ title: 'Allowed', body: 'Scoped' });
+
+    // Denied: nothing is written.
+    const before = await backend.get(COLLECTION, 'n1');
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Denied' },
+        { precondition: { exists: true } },
+      ),
+    ).rejects.toBeInstanceOf(RowScopeDeniedError);
+    expect(await backend.get(COLLECTION, 'n1')).toEqual(before);
+
+    // Allowed by the scope, refused by the precondition it forwarded.
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Stale' },
+        { precondition: { lastUpdateTime: { seconds: 1, nanoseconds: 0 } } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await backend.get(COLLECTION, 'n1')).toEqual(before);
+    expect(scope.writes).toHaveLength(3);
   });
 });
