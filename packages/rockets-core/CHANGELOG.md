@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.3 - 2026-09-23
+## 0.1.0-alpha.4 - 2026-12-10
 
 ### Security
 
@@ -15,6 +15,8 @@
   grant decorators but which configures no access control at all — or
   a built-in-auth app that sets `accessControl.appGuard: false` — now
   fails the boot instead of serving those routes unenforced.
+
+## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed
 
