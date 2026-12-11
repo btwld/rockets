@@ -33,8 +33,10 @@ absent from the published `0.1.0-alpha.3` tarballs.
   tarballs: the ACL guard opt-out fails the boot without a replacement and
   a registered replacement enforces requests; Firestore stamps writes and
   scopes reads and updates between two actors.
-  `node scripts/verify-packed-consumer.mjs --published alpha` runs the same
-  checks against the registry release after publishing.
+  `node scripts/verify-packed-consumer.mjs --published alpha --expect-version
+  0.1.0-alpha.4` runs the same checks against the registry release after
+  publishing and fails unless all seven installed packages resolve to that
+  version.
 
 ### Documentation
 

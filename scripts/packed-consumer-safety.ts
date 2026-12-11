@@ -80,8 +80,21 @@ class ReplacementAclGuard implements CanActivate {
   }
 }
 
-function check(condition: boolean, message: string): void {
-  if (!condition) throw new Error(`Packed safety check failed: ${message}`);
+// Every assertion is recorded rather than thrown, and every case runs, so
+// one failing fix cannot hide whether the other shipped.
+const failures: string[] = [];
+
+function check(condition: boolean, message: string): boolean {
+  if (!condition) failures.push(message);
+  return condition;
+}
+
+async function runCase(name: string, body: () => Promise<void>): Promise<void> {
+  try {
+    await body();
+  } catch (error) {
+    failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 async function boot(
@@ -146,135 +159,232 @@ function aclCore(
     });
 }
 
-async function verifyAclGuardCannotBeSilentlyDisabled(): Promise<void> {
-  const rules = new AccessControl();
-  rules.grant('user').resource('note').readAny();
-
-  let refusal: unknown;
+/** Boots the app and returns the boot error, or `undefined` if it booted. */
+async function bootFailure(
+  core: () => ReturnType<typeof RocketsCoreModule.forRoot>,
+  guards: Type<CanActivate>[],
+): Promise<unknown> {
   try {
-    const { app } = await boot(
-      aclCore({ settings: { rules }, appGuard: false, appFilter: false }),
-      [AuthServerGuard],
-    );
+    const { app } = await boot(core, guards);
     await app.close();
+    return undefined;
   } catch (error) {
-    refusal = error;
+    return error;
   }
-  check(
-    refusal instanceof Error &&
-      /accessControl\.appGuard[\s\S]*routePolicy\.aclGuards/.test(
-        refusal.message,
-      ),
-    `declared grants with appGuard: false and no replacement must fail the boot; got ${String(refusal)}`,
-  );
+}
 
+function errorMatches(error: unknown, pattern: RegExp): boolean {
+  return error instanceof Error && pattern.test(error.message);
+}
+
+const aclRules = new AccessControl();
+aclRules.grant('user').resource('note').readAny();
+const aclGuardDisabled = {
+  settings: { rules: aclRules },
+  appGuard: false,
+  appFilter: false,
+} as const;
+// Held in a variable, not written inline, so this file also compiles against
+// releases whose `RoutePolicy` predates `aclGuards` and reaches the runtime
+// assertions there instead of stopping at an excess-property error.
+const replacementPolicy = {
+  authGuards: [AuthServerGuard],
+  aclGuards: [ReplacementAclGuard],
+};
+
+async function verifyAclDisabledWithoutReplacementFailsBoot(): Promise<void> {
+  const refusal = await bootFailure(aclCore(aclGuardDisabled), [AuthServerGuard]);
+  check(
+    errorMatches(refusal, /accessControl\.appGuard[\s\S]*routePolicy\.aclGuards/),
+    `ACL: declared grants with appGuard: false and no replacement must fail the boot; got ${String(refusal)}`,
+  );
+}
+
+async function verifyAclListedReplacementMustBeRegistered(): Promise<void> {
+  const refusal = await bootFailure(
+    aclCore(aclGuardDisabled, replacementPolicy),
+    [AuthServerGuard],
+  );
+  check(
+    errorMatches(refusal, /no recognised GLOBAL authorization guard/),
+    `ACL: a replacement listed in routePolicy.aclGuards but not registered must fail the boot; got ${String(refusal)}`,
+  );
+}
+
+async function verifyAclRegisteredReplacementEnforces(): Promise<void> {
   const { app, url } = await boot(
-    aclCore(
-      { settings: { rules }, appGuard: false, appFilter: false },
-      { aclGuards: [ReplacementAclGuard] },
-    ),
+    aclCore(aclGuardDisabled, replacementPolicy),
     [AuthServerGuard, ReplacementAclGuard],
   );
   try {
     const denied = await call(url, 'GET', '/acl-notes', {
       authorization: 'Bearer u1',
     });
-    check(denied.status === 403, `replacement guard must deny; got ${denied.status}`);
+    check(denied.status === 403, `ACL: replacement guard must deny; got ${denied.status}`);
     const allowed = await call(url, 'GET', '/acl-notes', {
       authorization: 'Bearer u1',
       'x-acl': 'allow',
     });
-    check(allowed.status === 200, `replacement guard must allow; got ${allowed.status}`);
+    check(allowed.status === 200, `ACL: replacement guard must allow; got ${allowed.status}`);
   } finally {
     await app.close();
   }
 }
 
-async function verifyFirestoreOwnerHooks(): Promise<void> {
-  const { app, url } = await boot(
-    () =>
-      RocketsCoreModule.forRoot({
-        auth: defineAuthAdapter(TwoUserAuthAdapter),
-        providers: [TwoUserAuthAdapter],
-        repository: defineFirestoreRepository({
-          backend: new InMemoryFirestoreBackend(),
-        }),
-        resources: [
-          defineResource<SafetyNoteEntity>({
-            entity: SafetyNoteEntity,
-            path: 'owned-notes',
-            hooks: [
-              OwnerStampHook.for(SafetyNoteEntity),
-              OwnerScopeHook.for(SafetyNoteEntity),
-            ],
-            operations: {
-              list: { output: noteResponseSchema },
-              read: { output: noteResponseSchema },
-              create: { input: noteCreateSchema, output: noteResponseSchema },
-              update: { input: noteUpdateSchema, output: noteResponseSchema },
-            },
-          }),
-        ],
-        global: true,
+function ownedNotesCore() {
+  return () =>
+    RocketsCoreModule.forRoot({
+      auth: defineAuthAdapter(TwoUserAuthAdapter),
+      providers: [TwoUserAuthAdapter],
+      repository: defineFirestoreRepository({
+        backend: new InMemoryFirestoreBackend(),
       }),
-    [AuthServerGuard],
-  );
-  const as = (token: string) => ({ authorization: `Bearer ${token}` });
-  try {
-    const mine = await call(url, 'POST', '/owned-notes', as('u1'), {
-      body: 'mine',
-      userId: 'u2',
+      resources: [
+        defineResource<SafetyNoteEntity>({
+          entity: SafetyNoteEntity,
+          path: 'owned-notes',
+          hooks: [
+            OwnerStampHook.for(SafetyNoteEntity),
+            OwnerScopeHook.for(SafetyNoteEntity),
+          ],
+          operations: {
+            list: { output: noteResponseSchema },
+            read: { output: noteResponseSchema },
+            create: { input: noteCreateSchema, output: noteResponseSchema },
+            update: { input: noteUpdateSchema, output: noteResponseSchema },
+          },
+        }),
+      ],
+      global: true,
     });
-    check(mine.status === 201, `create must succeed; got ${mine.status}`);
-    const mineBody = noteResponseSchema.parse(mine.json);
-    check(mineBody.userId === 'u1', `create must stamp the actor; got ${mineBody.userId}`);
+}
 
-    const theirs = await call(url, 'POST', '/owned-notes', as('u2'), {
-      body: 'theirs',
-    });
-    const theirsBody = noteResponseSchema.parse(theirs.json);
-    check(theirsBody.userId === 'u2', 'second actor must own its note');
+const as = (token: string) => ({ authorization: `Bearer ${token}` });
+
+function note(
+  response: { status: number; json: unknown },
+  status: number,
+  label: string,
+): z.output<typeof noteResponseSchema> | undefined {
+  if (!check(response.status === status, `${label} must answer ${status}; got ${response.status}`)) {
+    return undefined;
+  }
+  return noteResponseSchema.parse(response.json);
+}
+
+async function verifyFirestoreOwnerStamp(): Promise<void> {
+  const { app, url } = await boot(ownedNotesCore(), [AuthServerGuard]);
+  try {
+    const created = note(
+      await call(url, 'POST', '/owned-notes', as('u1'), { body: 'mine', userId: 'u2' }),
+      201,
+      'Firestore stamp: create',
+    );
+    if (created !== undefined) {
+      check(
+        created.userId === 'u1',
+        `Firestore stamp: create must stamp the actor over a body userId; got ${created.userId}`,
+      );
+    }
+
+    // Its own row, created already owned by u1, so this check does not
+    // depend on the create stamp above.
+    const own = note(
+      await call(url, 'POST', '/owned-notes', as('u1'), { body: 'own', userId: 'u1' }),
+      201,
+      'Firestore stamp: create own row',
+    );
+    if (own === undefined) return;
+    const updated = note(
+      await call(url, 'PATCH', `/owned-notes/${own.id}`, as('u1'), {
+        body: 'updated',
+        userId: 'u2',
+      }),
+      200,
+      'Firestore stamp: update own row',
+    );
+    if (updated !== undefined) {
+      check(
+        updated.userId === 'u1',
+        `Firestore stamp: update must keep the actor stamp over a body userId; got ${updated.userId}`,
+      );
+    }
+  } finally {
+    await app.close();
+  }
+}
+
+async function verifyFirestoreOwnerScope(): Promise<void> {
+  const { app, url } = await boot(ownedNotesCore(), [AuthServerGuard]);
+  try {
+    // Rows written with their correct owner, so a missing stamp cannot mask
+    // a scoping failure.
+    const mine = note(
+      await call(url, 'POST', '/owned-notes', as('u1'), { body: 'mine', userId: 'u1' }),
+      201,
+      'Firestore scope: create u1 row',
+    );
+    const theirs = note(
+      await call(url, 'POST', '/owned-notes', as('u2'), { body: 'theirs', userId: 'u2' }),
+      201,
+      'Firestore scope: create u2 row',
+    );
+    if (mine === undefined || theirs === undefined) return;
 
     const list = await call(url, 'GET', '/owned-notes', as('u1'));
-    const ids = notePageSchema.parse(list.json).data.map((note) => note.id);
-    check(
-      ids.length === 1 && ids[0] === mineBody.id,
-      `list must be scoped to the actor; got ${ids.join(', ')}`,
-    );
-    const foreignRead = await call(url, 'GET', `/owned-notes/${theirsBody.id}`, as('u1'));
-    check(foreignRead.status === 404, `foreign read must 404; got ${foreignRead.status}`);
+    if (check(list.status === 200, `Firestore scope: list must answer 200; got ${list.status}`)) {
+      const ids = notePageSchema.parse(list.json).data.map((row) => row.id);
+      check(
+        ids.length === 1 && ids[0] === mine.id,
+        `Firestore scope: list must return only the actor's rows; got ${ids.length} rows`,
+      );
+    }
 
-    const foreignUpdate = await call(
-      url,
-      'PATCH',
-      `/owned-notes/${theirsBody.id}`,
-      as('u1'),
-      { body: 'stolen' },
-    );
-    check(foreignUpdate.status === 404, `foreign update must 404; got ${foreignUpdate.status}`);
-    const unchanged = await call(url, 'GET', `/owned-notes/${theirsBody.id}`, as('u2'));
+    const foreignRead = await call(url, 'GET', `/owned-notes/${theirs.id}`, as('u1'));
     check(
-      noteResponseSchema.parse(unchanged.json).body === 'theirs',
-      'foreign update must not change the row',
+      foreignRead.status === 404,
+      `Firestore scope: reading another actor's row must 404; got ${foreignRead.status}`,
     );
 
-    const updated = await call(url, 'PATCH', `/owned-notes/${mineBody.id}`, as('u1'), {
-      body: 'updated',
-      userId: 'u2',
+    const foreignUpdate = await call(url, 'PATCH', `/owned-notes/${theirs.id}`, as('u1'), {
+      body: 'stolen',
     });
-    const updatedBody = noteResponseSchema.parse(updated.json);
     check(
-      updatedBody.body === 'updated' && updatedBody.userId === 'u1',
-      `update must keep the actor stamp; got ${updatedBody.userId}`,
+      foreignUpdate.status === 404,
+      `Firestore scope: updating another actor's row must 404; got ${foreignUpdate.status}`,
     );
+    const unchanged = note(
+      await call(url, 'GET', `/owned-notes/${theirs.id}`, as('u2')),
+      200,
+      'Firestore scope: owner read',
+    );
+    if (unchanged !== undefined) {
+      check(
+        unchanged.body === 'theirs',
+        `Firestore scope: a foreign update must not change the row; got "${unchanged.body}"`,
+      );
+    }
   } finally {
     await app.close();
   }
 }
 
 async function main(): Promise<void> {
-  await verifyAclGuardCannotBeSilentlyDisabled();
-  await verifyFirestoreOwnerHooks();
+  await runCase('ACL disabled without replacement', verifyAclDisabledWithoutReplacementFailsBoot);
+  await runCase('ACL listed replacement not registered', verifyAclListedReplacementMustBeRegistered);
+  await runCase('ACL registered replacement', verifyAclRegisteredReplacementEnforces);
+  await runCase('Firestore owner stamp', verifyFirestoreOwnerStamp);
+  await runCase('Firestore owner scope', verifyFirestoreOwnerScope);
+  if (failures.length > 0) {
+    console.error(
+      `Packed safety checks failed (${failures.length}):\n${failures
+        .map((failure) => `  - ${failure}`)
+        .join('\n')}`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log('Packed safety checks passed: ACL guard opt-out, Firestore owner stamp and scope.');
 }
 
 void main().catch((error: unknown) => {

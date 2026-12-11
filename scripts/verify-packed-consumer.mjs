@@ -183,6 +183,14 @@ try {
   if (publishedFlag !== -1 && !publishedTag) {
     throw new Error('--published requires a dist-tag or version.');
   }
+  // `--expect-version <version>` pins the release every installed package
+  // must resolve to. Optional so a baseline run against an older tag works.
+  const expectFlag = process.argv.indexOf('--expect-version');
+  const expectedVersion =
+    expectFlag === -1 ? undefined : process.argv[expectFlag + 1];
+  if (expectFlag !== -1 && !expectedVersion) {
+    throw new Error('--expect-version requires a version.');
+  }
 
   const tarballs = workspaces.map((manifest) => {
     if (publishedTag !== undefined) return `${manifest.name}@${publishedTag}`;
@@ -231,6 +239,36 @@ try {
       ...consumerDependencies,
     ],
     consumerRoot,
+  );
+
+  // The workspace check above says nothing about the registry: a partial
+  // publish leaves one package on the previous release under the same tag.
+  // Compare what was actually installed.
+  const installedVersions = workspaces.map((manifest) => {
+    const installed = JSON.parse(
+      readFileSync(
+        join(consumerRoot, 'node_modules', manifest.name, 'package.json'),
+        'utf8',
+      ),
+    );
+    return [manifest.name, installed.version];
+  });
+  const installedSet = new Set(installedVersions.map(([, version]) => version));
+  if (installedSet.size !== 1) {
+    throw new Error(
+      `Installed public packages resolve to different versions:\n${installedVersions
+        .map(([name, version]) => `  ${name}@${version}`)
+        .join('\n')}`,
+    );
+  }
+  const [resolvedVersion] = installedSet;
+  if (expectedVersion !== undefined && resolvedVersion !== expectedVersion) {
+    throw new Error(
+      `Installed public packages resolve to ${resolvedVersion}, expected ${expectedVersion}.`,
+    );
+  }
+  console.log(
+    `Installed ${installedVersions.length} public packages at ${resolvedVersion}.`,
   );
 
   for (const nestPackage of [
@@ -594,7 +632,7 @@ void options;
   console.log(
     `Verified ${workspaces.length} ${
       publishedTag === undefined ? 'packed' : `published (${publishedTag})`
-    } public packages in clean CJS, ESM, TypeScript, Nest, legacy-resolution, and peer-minimal consumers.`,
+    } public packages at ${resolvedVersion} in clean CJS, ESM, TypeScript, Nest, legacy-resolution, and peer-minimal consumers.`,
   );
 } finally {
   if (!temporaryRoot.startsWith(temporaryPrefix)) {

@@ -134,7 +134,7 @@ Read the `release:dry` output: each tarball must carry `dist/`,
 `README.md`, `LICENSE.txt` and `CHANGELOG.md`, and must NOT carry `src/`,
 `*.spec.*` or `docs/`. Cross-package dependencies are published as real
 version ranges: Yarn resolves the `workspace:^` protocol at pack time, so a
-packed `package.json` carries `^0.1.0-alpha.3`, never `workspace:`.
+packed `package.json` carries `^<release-version>`, never `workspace:`.
 
 **3. Publish** to the matching dist-tag. Yarn does not read `npm login`;
 give it a granular npm access token with publish rights on the `@concepta`
@@ -169,12 +169,14 @@ done
 ```bash
 npm view @concepta/rockets
 npm dist-tag ls @concepta/rockets
-node scripts/verify-packed-consumer.mjs --published alpha
+node scripts/verify-packed-consumer.mjs --published alpha --expect-version 0.1.0-alpha.4
 ```
 
 The last command re-runs the packed-consumer checks against the registry
 release instead of local tarballs, so it proves what a consumer actually
-installs under that tag.
+installs under that tag. `--expect-version` (set it to the version just
+published) fails the run unless all seven installed packages resolve to
+that version, which catches a partial publish.
 
 ## Naming
 
