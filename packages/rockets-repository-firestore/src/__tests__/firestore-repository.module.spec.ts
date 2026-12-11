@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import {
+  EntityAlreadyExistsException,
   SoftDeletedImmutableException,
   SortOrder,
   Where,
@@ -10,7 +11,6 @@ import type { RepositoryInterface } from '@concepta/nestjs-repository';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { FIRESTORE_BACKEND } from '../constants/firestore-repository.constants';
-import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { backfillSoftDeleteNull } from '../utils/backfill-soft-delete-null';
 
@@ -472,9 +472,11 @@ describe(FirestoreRepositoryModule.name, () => {
 
     await repo.create({ id: 'same-id', title: 'Original' });
 
+    // The base adapter's create preflight finds the existing id before the
+    // backend write would raise FirestoreDuplicateIdException.
     await expect(
       repo.create({ id: 'same-id', title: 'Replacement' }),
-    ).rejects.toBeInstanceOf(FirestoreDuplicateIdException);
+    ).rejects.toBeInstanceOf(EntityAlreadyExistsException);
     await expect(
       repo.findOne({ where: Where.eq('id', 'same-id') }),
     ).resolves.toMatchObject({ title: 'Original' });

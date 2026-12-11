@@ -2587,6 +2587,30 @@ core/server change**. Per-entry repository overrides can be declared on any of:
 
 Each falls back to the root `repository` adapter when omitted.
 
+**Writing your own adapter: empty predicates match nothing.** Since
+`@concepta/nestjs-repository` `8.0.0-alpha.13`, `Where.or()` with no operands
+returns `Where.never()`, and `toDnf()` normalizes `Where.never()`, an empty
+OR, and an empty AND to a branch holding that sentinel — alone or under an
+`AND`. `WhereClause` now includes `WhereNever`. A translator that narrows the
+DNF leaves to field conditions (`leaves.filter(isWhereCondition)`) erases the
+sentinel and turns a "match nothing" branch into an unrestricted one, which
+reads the whole table. Check for `isWhereNever` first and drop that branch;
+when every branch is dropped, return the empty result locally. If the backend
+has no false predicate, send no list or count request at all:
+
+```ts
+// A Notion database adapter (illustrative): one Notion `or` per DNF branch.
+protected async doFind(options?: RepositoryFindOptions<Page>): Promise<Page[]> {
+  const branches = options?.where
+    ? this.toDnf(options.where).filter((leaves) => !leaves.some(isWhereNever))
+    : [[]];
+  if (branches.length === 0) return []; // count: 0, findAndCount: [[], 0]
+  return this.queryNotion(branches.map((leaves) => toNotionAnd(leaves)));
+}
+```
+
+An absent `where` is not an empty predicate: it still reads every row.
+
 ### 8a. `ctx` and transactions — the seam you must not miss (issue #60)
 
 Every `RepositoryInterface` method takes an options `ctx`. It is optional

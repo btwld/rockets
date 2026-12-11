@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import {
+  AppContextHost,
   AuthServerGuard,
   defineAuthAdapter,
   defineResource,
@@ -28,8 +29,10 @@ import {
   getDynamicRepositoryToken,
   RepositoryModule,
   Where,
+  WhereCompoundOperator,
   type RepositoryInterface,
   type RepositoryProviderOptions,
+  type WhereClause,
 } from '@concepta/nestjs-repository';
 
 import { AdminFirestoreBackend } from '../backends/admin-firestore.backend';
@@ -1102,5 +1105,100 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
       userId: 'u1',
       extra: 'kept',
     });
+  });
+});
+
+/**
+ * The Admin twin of `repository-empty-predicates.e2e-spec.ts` in
+ * rockets-core: an explicit empty predicate reads no rows from a real
+ * Firestore, alone or beside another predicate.
+ */
+describe('Firestore empty predicates (emulator)', () => {
+  class RowEntity {
+    id!: string;
+    status!: string;
+  }
+
+  const match = Where.eq('status', 'match');
+  const emptyOr: WhereClause = {
+    operator: WhereCompoundOperator.OR,
+    conditions: [],
+  };
+  const emptyAnd: WhereClause = {
+    operator: WhereCompoundOperator.AND,
+    conditions: [],
+  };
+  const ctx = AppContextHost.from();
+  let repo: RepositoryInterface<RowEntity>;
+
+  beforeAll(async () => {
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      throw new Error(
+        'Run this suite with `corepack yarn test:firestore-emulator`.',
+      );
+    }
+    if (getApps().length === 0) initializeApp({ projectId: 'demo-rockets' });
+    const wired = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'row',
+              entity: RowEntity,
+              collection: `empty-${randomUUID()}`,
+            },
+          ],
+          { backend: new AdminFirestoreBackend() },
+        ),
+      ],
+    }).compile();
+    repo = wired.get(getDynamicRepositoryToken('row'));
+    await repo.create({ id: 'a', status: 'match' }, { ctx });
+    await repo.create({ id: 'b', status: 'other' }, { ctx });
+  });
+
+  afterAll(async () => {
+    for (const app of getApps()) await deleteApp(app);
+  });
+
+  it('an absent where keeps reading every row', async () => {
+    const rows = await repo.find({ ctx });
+    expect(rows.map((row) => row.id).sort()).toEqual(['a', 'b']);
+    expect(await repo.count({ ctx })).toBe(2);
+    expect((await repo.findAndCount({ ctx }))[1]).toBe(2);
+    expect(['a', 'b']).toContain((await repo.findOne({ ctx }))?.id);
+  });
+
+  it.each<[string, WhereClause]>([
+    ['Where.or()', Where.or()],
+    ['raw empty OR', emptyOr],
+    ['raw empty AND', emptyAnd],
+    ['Where.never()', Where.never()],
+    ['AND(match, empty OR)', Where.and(match, emptyOr)],
+    ['AND(never, match)', Where.and(Where.never(), match)],
+    ['all-false OR', Where.or(Where.never(), emptyOr)],
+  ])('%s matches no row', async (_label, where) => {
+    expect(await repo.find({ where, ctx })).toEqual([]);
+    expect(await repo.findOne({ where, ctx })).toBeNull();
+    expect(await repo.count({ where, ctx })).toBe(0);
+    expect(await repo.findAndCount({ where, ctx })).toEqual([[], 0]);
+  });
+
+  it.each<[string, WhereClause, string]>([
+    ['OR(never, match)', Where.or(Where.never(), match), 'a'],
+    [
+      'OR(AND(match, empty OR), otherMatch)',
+      Where.or(Where.and(match, emptyOr), Where.eq('status', 'other')),
+      'b',
+    ],
+  ])('%s keeps only the surviving branch', async (_label, where, id) => {
+    expect((await repo.find({ where, ctx })).map((row) => row.id)).toEqual([
+      id,
+    ]);
+    expect((await repo.findOne({ where, ctx }))?.id).toBe(id);
+    expect(await repo.count({ where, ctx })).toBe(1);
+    const [page, total] = await repo.findAndCount({ where, ctx });
+    expect(page.map((row) => row.id)).toEqual([id]);
+    expect(total).toBe(1);
   });
 });

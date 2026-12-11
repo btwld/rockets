@@ -4,9 +4,11 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -148,6 +150,99 @@ function assertSingleNestInstance(root, name) {
   );
 }
 
+/**
+ * Every installed package that depends on `@concepta/nestjs-core` must load
+ * the one copy `@concepta/rockets-core` pins. The coupled v8 packages ask
+ * for `^8.0.0-alpha.13`, which also admits later alphas with a different
+ * export surface (alpha.15 drops `domainAggregateSchema`, which federated
+ * alpha.13 imports); the exact peer on rockets-core is what keeps npm on
+ * one copy. Checked from each dependent's own location, the way Node
+ * resolves it at runtime, not just by counting directories.
+ */
+function assertConceptaCoreInstance(root) {
+  const name = '@concepta/nestjs-core';
+  const expected = JSON.parse(
+    readFileSync(
+      join(repositoryRoot, 'packages', 'rockets-core', 'package.json'),
+      'utf8',
+    ),
+  ).peerDependencies?.[name];
+  if (typeof expected !== 'string') {
+    throw new Error(`@concepta/rockets-core must declare a ${name} peer.`);
+  }
+  // Count physical copies, not versions: two directories holding the same
+  // version are still two module instances.
+  const versions = resolvedVersions(root, name);
+  const copies = new Set(
+    [...versions.values()].flat().map((path) => realpathSync(join(root, path))),
+  );
+  if (copies.size !== 1 || !versions.has(expected)) {
+    throw new Error(
+      `${name} must install exactly once at ${expected}; found ` +
+        `${JSON.stringify(Object.fromEntries(versions))}.`,
+    );
+  }
+  const dependents = [];
+  const walk = (dir, depth) => {
+    if (depth > 6) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const child = join(dir, entry.name);
+      if (entry.name.startsWith('@')) {
+        walk(child, depth);
+        continue;
+      }
+      try {
+        const manifest = JSON.parse(
+          readFileSync(join(child, 'package.json'), 'utf8'),
+        );
+        if (
+          manifest.dependencies?.[name] !== undefined ||
+          manifest.optionalDependencies?.[name] !== undefined ||
+          manifest.peerDependencies?.[name] !== undefined
+        ) {
+          dependents.push(child);
+        }
+      } catch {
+        // not a package directory
+      }
+      walk(join(child, 'node_modules'), depth + 1);
+    }
+  };
+  walk(join(root, 'node_modules'), 0);
+  for (const required of [
+    '@concepta/nestjs-federated',
+    '@concepta/rockets-core',
+  ]) {
+    if (!dependents.some((dir) => dir.endsWith(join(...required.split('/'))))) {
+      throw new Error(`${required} is not installed as a ${name} dependent.`);
+    }
+  }
+  const loaded = new Map();
+  for (const dependent of dependents) {
+    const entry = realpathSync(
+      createRequire(join(dependent, 'package.json')).resolve(name),
+    );
+    const at = loaded.get(entry) ?? [];
+    at.push(dependent.slice(root.length + 1));
+    loaded.set(entry, at);
+  }
+  if (loaded.size !== 1) {
+    throw new Error(
+      `${name} loads from ${loaded.size} locations:\n` +
+        [...loaded.entries()]
+          .map(([entry, from]) => `  ${entry}\n    ${from.join('\n    ')}`)
+          .join('\n'),
+    );
+  }
+}
+
 function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -232,6 +327,7 @@ try {
   ]) {
     assertSingleNestInstance(consumerRoot, nestPackage);
   }
+  assertConceptaCoreInstance(consumerRoot);
 
   const entrypointChecks = [
     ['@concepta/rockets', 'RocketsModule'],

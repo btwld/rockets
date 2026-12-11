@@ -859,11 +859,11 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-access-control@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-access-control@npm:8.0.0-alpha.12"
+"@concepta/nestjs-access-control@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-access-control@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
     accesscontrol: "npm:^2.2.1"
     rxjs: "npm:^7.8.1"
   peerDependencies:
@@ -874,17 +874,17 @@ __metadata:
   peerDependenciesMeta:
     "@nestjs/cqrs":
       optional: true
-  checksum: 10c0/fc7fcddfa55c8b6598578e02d4ee6b499edc171fff1704a7ffbc3442e766ac49381143179cffae1b36d23c15d6c73a650d9d44811995ca6c7c490c49a65950de
+  checksum: 10c0/1aeabfb84fc0fe1017090b52170105ecd3010b703c804ee1946378356f6a0c124e6b6ac33779ed988a021f39f8cdd8aeecc5dc3dddf96f4664820503b8ef8925
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-authentication@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-authentication@npm:8.0.0-alpha.12"
+"@concepta/nestjs-authentication@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-authentication@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-password": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-user": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-password": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-user": "npm:8.0.0-alpha.13"
     "@nestjs/jwt": "npm:^12.0.1"
     "@nestjs/passport": "npm:^12.0.0"
     "@standard-schema/spec": "npm:^1.0.0"
@@ -905,7 +905,7 @@ __metadata:
   peerDependenciesMeta:
     "@nestjs/cqrs":
       optional: true
-  checksum: 10c0/d669ae77c3d048f6c2ec7aac5ff4f8e3f9a0521ee7b43074f200b952fa080cb9d2ebcd6c37c422ad8144ef943a90df0b835226196bb906731e1cd78baf92b6e3
+  checksum: 10c0/41966531b556f5d36ab6937f65998a1a56f433367ef1907abee311753a99815cf9b3bc3b2afddeb130bcfae65f028dc3fc51450e8bcefc0a8550308fa3d2d2d0
   languageName: node
   linkType: hard
 
@@ -923,9 +923,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-core@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-core@npm:8.0.0-alpha.12"
+"@concepta/nestjs-core@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-core@npm:8.0.0-alpha.13"
   dependencies:
     "@types/ms": "npm:^2.1.0"
     ms: "npm:^2.1.3"
@@ -946,22 +946,22 @@ __metadata:
       optional: true
     vitest-mock-extended:
       optional: true
-  checksum: 10c0/6cb9801f0744aac91c240e0330b0772c47282f73293b28d63f5ae7c265b43fd8681e5ec563a14759c6de0c3a553b879e71504ecfe8587e6974d80ea2cd41c728
+  checksum: 10c0/d0622e30e00090429dd3f3a9dd3b378d563833ce7f0209e69ad76002332e201a220e388f86bd13e5e08844fbc29d4ed536ce9a5c66f34b8cd076058457db11ec
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-crud@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-crud@npm:8.0.0-alpha.12"
+"@concepta/nestjs-crud@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-crud@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     "@standard-schema/spec": "npm:^1.0.0"
     deepmerge: "npm:^3.2.0"
     qs: "npm:^6.14.0"
     zod: "npm:~4.4.3"
   peerDependencies:
-    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.12
+    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.13
     "@nestjs/common": ^12.0.1
     "@nestjs/config": ^12.0.0
     "@nestjs/core": ^12.0.1
@@ -973,7 +973,7 @@ __metadata:
       optional: true
     "@nestjs/cqrs":
       optional: true
-  checksum: 10c0/f179e0211b764c001b60448ee5d09549344706b1762cf443342950d80723a7c2cf06187efc5152a89d70e292dc585f69f09b8a0dec066a629c5fda6279a3db57
+  checksum: 10c0/b0547a5d220e5b437bc3df3033fae3dd9f69a6afdf218b86312894eaaf59087e09221459cbef49bcec0805eb80e107e60d6990dbb80bf1b668a001892c72756b
   languageName: node
   linkType: hard
 
@@ -1002,21 +1002,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-federated@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-federated@npm:8.0.0-alpha.12"
+"@concepta/nestjs-federated@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-federated@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     zod: "npm:~4.4.3"
   peerDependencies:
-    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.12
+    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.13
     "@nestjs/common": ^12.0.1
     "@nestjs/config": ^12.0.0
     "@nestjs/core": ^12.0.1
     "@nestjs/cqrs": ^12.0.0
     rxjs: ^7.1.0
-    typeorm: ^0.3.0
+    typeorm: ^0.3.31 || ~1.0.0
   peerDependenciesMeta:
     "@concepta/nestjs-repository-typeorm":
       optional: true
@@ -1024,20 +1024,20 @@ __metadata:
       optional: true
     typeorm:
       optional: true
-  checksum: 10c0/026a9b8b9c81f51c6afb53e121dffad8eee06d6ed3e66861001770febdefd1a96cd83b18cbdc300c0e5ad847fe7bf16e0eec58ed49a68c82729a5b478b539bef
+  checksum: 10c0/5ccd0b341c3644802fed8fcd57341fd21a0c416636c22e87f294c3aaeb7d436c5ccafac2162876ebc4b07bf77aeb0ea1bcb8334a096fe5c4ef3eb5f485147df5
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-invitation@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-invitation@npm:8.0.0-alpha.12"
+"@concepta/nestjs-invitation@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-invitation@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     zod: "npm:~4.4.3"
   peerDependencies:
-    "@concepta/nestjs-crud": 8.0.0-alpha.12
-    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.12
+    "@concepta/nestjs-crud": 8.0.0-alpha.13
+    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.13
     "@concepta/typeorm-seeding": ^4.0.0
     "@faker-js/faker": ^8.4.1
     "@nestjs/common": ^12.0.1
@@ -1045,7 +1045,7 @@ __metadata:
     "@nestjs/core": ^12.0.1
     "@nestjs/cqrs": ^12.0.0
     rxjs: ^7.1.0
-    typeorm: ^0.3.0
+    typeorm: ^0.3.31 || ~1.0.0
   peerDependenciesMeta:
     "@concepta/nestjs-crud":
       optional: true
@@ -1059,20 +1059,20 @@ __metadata:
       optional: true
     typeorm:
       optional: true
-  checksum: 10c0/4480c41d0a91f0b573e863ea6598f317e7960fe4d9add972ea1fa9706f0ed765c0bd566ed792ceddf2d058ef1ef147ef77aced1c52ed8f316e375e17b0a499f6
+  checksum: 10c0/7a799a1c3034b59faa5f9cf4bd79b7b7ebed138e93754860bbd3d4b9c40df8475a7b3298d062f3510eaf465b8683c69aa95f3d143bb7f51d7813aefa5e9833e8
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-otp@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-otp@npm:8.0.0-alpha.12"
+"@concepta/nestjs-otp@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-otp@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     "@standard-schema/spec": "npm:^1.0.0"
     zod: "npm:~4.4.3"
   peerDependencies:
-    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.12
+    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.13
     "@concepta/typeorm-seeding": ^4.0.0
     "@faker-js/faker": ^8.4.1
     "@nestjs/common": ^12.0.1
@@ -1080,7 +1080,7 @@ __metadata:
     "@nestjs/core": ^12.0.1
     "@nestjs/cqrs": ^12.0.0
     rxjs: ^7.1.0
-    typeorm: ^0.3.0
+    typeorm: ^0.3.31 || ~1.0.0
   peerDependenciesMeta:
     "@concepta/nestjs-repository-typeorm":
       optional: true
@@ -1092,15 +1092,15 @@ __metadata:
       optional: true
     typeorm:
       optional: true
-  checksum: 10c0/84189c854982a25ede1c1ec0d408867e6b3e48abd22546fbacdf128f7c6bc7192d84fb99b3b9a42aa7916d21c47b6e5f9853d97cdf9ff2432ad85606fb167fd2
+  checksum: 10c0/3a3a57f50f4e9c09d63c351fbc0dbed2c3e7ac0891ec87d5651e438867115e365ebd50557fbbc332d11ad2c05220d920cc1097e805f6f1c414ace8d1ecc77e13
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-password@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-password@npm:8.0.0-alpha.12"
+"@concepta/nestjs-password@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-password@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
     "@types/zxcvbn": "npm:^4.4.4"
     bcrypt: "npm:^5.1.1"
     zxcvbn: "npm:^4.4.2"
@@ -1112,30 +1112,30 @@ __metadata:
   peerDependenciesMeta:
     "@nestjs/cqrs":
       optional: true
-  checksum: 10c0/ea931884b240ca085a20ce65f1b0e22c101f8012f163726aecb981b0837278b8564a1c4c0f29e3fd2cc3e466167fb3ddbc522e3368053f7ce17882f9907ce2d6
+  checksum: 10c0/2c96b5f4171abf91c7e2dfd95e59b3c1987ca0746b209dbf9f766e371c41f9769ea0668238ad2436b0b5c4c812a3495e39f52519b07c8700309d08cd1386bd39
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-repository-typeorm@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-repository-typeorm@npm:8.0.0-alpha.12"
+"@concepta/nestjs-repository-typeorm@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-repository-typeorm@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     "@nestjs/typeorm": "npm:^12.0.1"
     "@tsyche/membrane": "npm:^0.8.1"
   peerDependencies:
     "@nestjs/common": ^12.0.1
-    typeorm: ^0.3.0
-  checksum: 10c0/01b4eb0ac4d305b2a98ae58ebde5930ba3b522d8ec6b779962b6cf481d70303353c50cf1659592b32d8bfb67b405f4815f1ce42e4323dcca90052b5a8d5fc65b
+    typeorm: ^0.3.31 || ~1.0.0
+  checksum: 10c0/abc4221ab5542ea21ba4bbef2e73b212b7b2d100776996eadd206d51c0da0047796f93f89e50a5173d2c5c6d358546f196a4ffe8603a9e9384ac1a066e024b2f
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-repository@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-repository@npm:8.0.0-alpha.12"
+"@concepta/nestjs-repository@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-repository@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
     "@tsyche/membrane": "npm:^0.8.1"
   peerDependencies:
     "@nestjs/common": ^12.0.1
@@ -1148,26 +1148,26 @@ __metadata:
       optional: true
     vitest-mock-extended:
       optional: true
-  checksum: 10c0/b10aef95fc1085f487d6191db7007682035fa1fbb78c0e9329b92911338ed3ec8e67ccbc291d84a94e6c51fb1261f5f317dcb09c85f88aadfabb1be3c2092cda
+  checksum: 10c0/183d709bdfe216f33ef28a75a269772afa3da309b58910deca5befd98f5ff4ca390acaaa06811dc30eaf46d791fecb8ab845ad60f2e8396eae5ea021223a39d7
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-role@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-role@npm:8.0.0-alpha.12"
+"@concepta/nestjs-role@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-role@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     zod: "npm:~4.4.3"
   peerDependencies:
-    "@concepta/nestjs-crud": 8.0.0-alpha.12
-    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.12
+    "@concepta/nestjs-crud": 8.0.0-alpha.13
+    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.13
     "@concepta/typeorm-seeding": ^4.0.0
     "@faker-js/faker": ^8.4.1
     "@nestjs/common": ^12.0.1
     "@nestjs/core": ^12.0.1
     "@nestjs/cqrs": ^12.0.0
-    typeorm: ^0.3.0
+    typeorm: ^0.3.31 || ~1.0.0
   peerDependenciesMeta:
     "@concepta/nestjs-crud":
       optional: true
@@ -1181,28 +1181,28 @@ __metadata:
       optional: true
     typeorm:
       optional: true
-  checksum: 10c0/8a1292d640f150bd9ff1ddc5a8b27b45942f85567bf23c1fa9a7728991568eec7c3fcb3078d002c5d6bc9eb6546f8af6d62edf332b1d5650bcf2b8010045d3f6
+  checksum: 10c0/cad7e8e66826a5c994b2e338359f049e8190a33acf0886329266d4d30c16b4c332d3073e08109f4fffcc289eb71de9dac2ecba9adab7d6297fa86bba5059ce36
   languageName: node
   linkType: hard
 
-"@concepta/nestjs-user@npm:8.0.0-alpha.12":
-  version: 8.0.0-alpha.12
-  resolution: "@concepta/nestjs-user@npm:8.0.0-alpha.12"
+"@concepta/nestjs-user@npm:8.0.0-alpha.13":
+  version: 8.0.0-alpha.13
+  resolution: "@concepta/nestjs-user@npm:8.0.0-alpha.13"
   dependencies:
-    "@concepta/nestjs-core": "npm:^8.0.0-alpha.12"
-    "@concepta/nestjs-password": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:^8.0.0-alpha.13"
+    "@concepta/nestjs-password": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     zod: "npm:~4.4.3"
   peerDependencies:
-    "@concepta/nestjs-crud": 8.0.0-alpha.12
-    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.12
+    "@concepta/nestjs-crud": 8.0.0-alpha.13
+    "@concepta/nestjs-repository-typeorm": 8.0.0-alpha.13
     "@concepta/typeorm-seeding": ^4.0.0
     "@faker-js/faker": ^8.4.1
     "@nestjs/common": ^12.0.1
     "@nestjs/config": ^12.0.0
     "@nestjs/core": ^12.0.1
     "@nestjs/cqrs": ^12.0.0
-    typeorm: ^0.3.0
+    typeorm: ^0.3.31 || ~1.0.0
   peerDependenciesMeta:
     "@concepta/nestjs-crud":
       optional: true
@@ -1216,7 +1216,7 @@ __metadata:
       optional: true
     typeorm:
       optional: true
-  checksum: 10c0/1e5296ec1addd8d51117dbe1abbbfa0d6aa65abf467d45e4c7b204842259b0f1c560b1851d150575d2259cc3a70717102a864bf529f7eba58bd2648cb00e161a
+  checksum: 10c0/4e61aeee4d00813e840edd45e3255dfc98c3122f3c4917c82f8c1fede7b3250e755de68ec5528e3158ca94e89ca637819153f535f7efa2873974c4c226602daa
   languageName: node
   linkType: hard
 
@@ -1253,19 +1253,19 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@concepta/rockets-auth@workspace:packages/rockets-server-auth"
   dependencies:
-    "@concepta/nestjs-access-control": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-authentication": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-crud": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-access-control": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-authentication": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-crud": "npm:8.0.0-alpha.13"
     "@concepta/nestjs-email": "npm:7.0.0-alpha.10"
     "@concepta/nestjs-event": "npm:7.0.0-alpha.10"
-    "@concepta/nestjs-federated": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-invitation": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-otp": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-password": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-role": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-user": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-federated": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-invitation": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-otp": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-password": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-role": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-user": "npm:8.0.0-alpha.13"
     "@concepta/rockets": "workspace:^"
     "@concepta/rockets-core": "workspace:^"
     "@concepta/rockets-repository-typeorm": "workspace:^"
@@ -1301,11 +1301,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@concepta/rockets-core@workspace:packages/rockets-core"
   dependencies:
-    "@concepta/nestjs-access-control": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-authentication": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-crud": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-access-control": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-authentication": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-crud": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
+    "@concepta/rockets-repository-firestore": "workspace:^"
     "@concepta/rockets-repository-typeorm": "workspace:^"
     "@nestjs/common": "npm:12.0.1"
     "@nestjs/core": "npm:12.0.1"
@@ -1323,6 +1324,7 @@ __metadata:
     vitest: "npm:^4.1.10"
     zod: "npm:^4.4.3"
   peerDependencies:
+    "@concepta/nestjs-core": 8.0.0-alpha.13
     rxjs: ^7.1.0
   languageName: unknown
   linkType: soft
@@ -1331,8 +1333,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@concepta/rockets-repository-firestore@workspace:packages/rockets-repository-firestore"
   dependencies:
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     "@concepta/rockets-core": "workspace:^"
     "@nestjs/common": "npm:12.0.1"
     "@nestjs/core": "npm:12.0.1"
@@ -1356,7 +1358,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@concepta/rockets-repository-typeorm@workspace:packages/rockets-repository-typeorm"
   dependencies:
-    "@concepta/nestjs-repository-typeorm": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-repository-typeorm": "npm:8.0.0-alpha.13"
     "@concepta/rockets-core": "workspace:^"
     "@nestjs/common": "npm:12.0.1"
     "@nestjs/testing": "npm:12.0.1"
@@ -1369,7 +1371,7 @@ __metadata:
     "@nestjs/common": ^12.0.1
     "@nestjs/typeorm": ^12.0.1
     reflect-metadata: ^0.1.13 || ^0.2.0
-    typeorm: ^0.3.0
+    typeorm: ^0.3.31 || ~1.0.0
     zod: ^4.0.0
   peerDependenciesMeta:
     zod:
@@ -1430,8 +1432,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@concepta/rockets@workspace:packages/rockets-server"
   dependencies:
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-crud": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-crud": "npm:8.0.0-alpha.13"
     "@concepta/rockets-core": "workspace:^"
     "@concepta/rockets-repository-typeorm": "workspace:^"
     "@nestjs/common": "npm:12.0.1"
@@ -5429,8 +5431,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "api@workspace:examples/sample-code-review/apps/api"
   dependencies:
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     "@concepta/rockets": "workspace:^"
     "@concepta/rockets-adapter-firebase": "workspace:^"
     "@concepta/rockets-core": "workspace:^"
@@ -12108,14 +12110,14 @@ __metadata:
   resolution: "sample-server-auth@workspace:examples/sample-server-auth"
   dependencies:
     "@apidevtools/swagger-parser": "npm:12.1.0"
-    "@concepta/nestjs-access-control": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-authentication": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-crud": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-access-control": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-authentication": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-crud": "npm:8.0.0-alpha.13"
     "@concepta/nestjs-event": "npm:7.0.0-alpha.10"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-role": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-user": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-role": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-user": "npm:8.0.0-alpha.13"
     "@concepta/rockets": "workspace:^"
     "@concepta/rockets-auth": "workspace:^"
     "@concepta/rockets-core": "workspace:^"
@@ -12154,9 +12156,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "sample-server@workspace:examples/sample-server"
   dependencies:
-    "@concepta/nestjs-core": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-crud": "npm:8.0.0-alpha.12"
-    "@concepta/nestjs-repository": "npm:8.0.0-alpha.12"
+    "@concepta/nestjs-core": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-crud": "npm:8.0.0-alpha.13"
+    "@concepta/nestjs-repository": "npm:8.0.0-alpha.13"
     "@concepta/rockets": "workspace:^"
     "@concepta/rockets-core": "workspace:^"
     "@concepta/rockets-repository-typeorm": "workspace:^"

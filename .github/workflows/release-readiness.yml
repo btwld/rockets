@@ -58,3 +58,23 @@ jobs:
         run: corepack yarn samples:build
       - name: Samples e2e
         run: corepack yarn samples:test:e2e
+
+  # The packed consumer again on Node 22: a fresh npm install must load on
+  # the current LTS line too, not only on the 20.19 floor above. Emulator and
+  # sample gates stay on the floor.
+  packed-consumer-node-22:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable Corepack
+        run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: yarn
+      - name: Install
+        run: corepack yarn install --immutable
+      - name: Build
+        run: corepack yarn build
+      - name: Clean-consumer contracts on Node 22
+        run: corepack yarn release:consumer
