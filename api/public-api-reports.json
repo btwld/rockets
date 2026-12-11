@@ -3283,7 +3283,7 @@
         "name": "UserMetadataRepository",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class UserMetadataRepository<Row extends {\n    id: string;\n    userId: string;\n}> {\n    protected readonly repo: RepositoryInterface<Row>;\n    constructor(repo: RepositoryInterface<Row>);\n    findByUserId(ctx: PlainLiteralObject, userId: string): Promise<Row | null>;\n    save(ctx: PlainLiteralObject, userId: string, data: PlainLiteralObject): Promise<Row>;\n    createOrUpdate(ctx: PlainLiteralObject, userId: string, data: PlainLiteralObject): Promise<Row>;\n}"
+        "signature": "export declare class UserMetadataRepository<Row extends {\n    id: string;\n    userId: string;\n}> {\n    private readonly repo;\n    constructor(repo: RepositoryInterface<Row>);\n    findByUserId(ctx: PlainLiteralObject, userId: string): Promise<Row | null>;\n    save(ctx: PlainLiteralObject, userId: string, data: Partial<Row>): Promise<Row>;\n    createOrUpdate(ctx: PlainLiteralObject, userId: string, data: Partial<Row>): Promise<Row>;\n}"
       },
       {
         "name": "UserMetadataUpdatableInterface",

@@ -19,7 +19,7 @@ import { stripUndefined } from '../../common/utils/strip-undefined.helper';
 export class UserMetadataRepository<
   Row extends { id: string; userId: string },
 > {
-  constructor(protected readonly repo: RepositoryInterface<Row>) {}
+  constructor(private readonly repo: RepositoryInterface<Row>) {}
 
   findByUserId(ctx: PlainLiteralObject, userId: string): Promise<Row | null> {
     return this.repo.findOne({ where: Where.eq<Row>('userId', userId), ctx });
@@ -28,7 +28,7 @@ export class UserMetadataRepository<
   save(
     ctx: PlainLiteralObject,
     userId: string,
-    data: PlainLiteralObject,
+    data: Partial<Row>,
   ): Promise<Row> {
     return this.createOrUpdate(ctx, userId, data);
   }
@@ -36,7 +36,7 @@ export class UserMetadataRepository<
   async createOrUpdate(
     ctx: PlainLiteralObject,
     userId: string,
-    data: PlainLiteralObject,
+    data: Partial<Row>,
   ): Promise<Row> {
     const fields = sanitize<Row>(data, userId);
     const existing = await this.findByUserId(ctx, userId);
@@ -55,16 +55,17 @@ export class UserMetadataRepository<
  * it is an intentional value. The caller's `userId` is applied last.
  */
 function sanitize<Row extends { id: string; userId: string }>(
-  data: PlainLiteralObject,
+  data: Partial<Row>,
   userId: string,
 ): DeepPartial<Row> {
-  const fields: PlainLiteralObject = stripUndefined(data);
-  for (const field of USER_METADATA_MANAGED_FIELDS) {
-    delete fields[field];
-  }
-  // The payload is the app's validated update shape — the application
-  // columns of `Row` — with every managed field removed; `userId` is the
-  // one `Row` declares as `string`. TypeScript cannot relate that open
-  // object to the generic `Row`, so the boundary is asserted here.
+  const fields = Object.fromEntries(
+    Object.entries(stripUndefined(data)).filter(([key]) => !MANAGED.has(key)),
+  );
+  // `fields` holds only keys and values taken from `Partial<Row>`, and
+  // `userId` is the `string` that `Row` constrains it to. TypeScript
+  // cannot carry `Row` through `Object.entries`, so that identity is
+  // asserted here.
   return { ...fields, userId } as DeepPartial<Row>;
 }
+
+const MANAGED: ReadonlySet<string> = new Set(USER_METADATA_MANAGED_FIELDS);

@@ -193,17 +193,33 @@ describe('Sample Server (e2e)', () => {
     const fresh = () => AppContextHost.from();
     const metadata = (): RepositoryInterface<UserMetadata> =>
       app.get(getDynamicRepositoryToken(USER_METADATA_MODULE_ENTITY_KEY));
-    const readFresh = (owner: string) =>
+    const readFresh = (forUser: string) =>
       metadata().findOne({
-        where: Where.eq<UserMetadata>('userId', owner),
+        where: Where.eq<UserMetadata>('userId', forUser),
         ctx: fresh(),
       });
 
+    // A dedicated owner and row, so the group runs alone under `-t`.
+    let owner: string;
+    beforeAll(async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ email: 'metadata-tx@example.com', password: 'password123' })
+        .expect(201);
+      owner = res.body.id;
+      await app.get(CommandBus).execute(
+        new UpsertUserMetadataCommand(fresh(), owner, {
+          firstName: 'Kept',
+          lastName: 'Kept',
+        }),
+      );
+    });
+
     it('an undefined field leaves the stored column alone', async () => {
-      const before = await readFresh(userId);
+      const before = await readFresh(owner);
       const row = await app.get(TransactionScope).run(fresh(), (txCtx) =>
         app.get(CommandBus).execute(
-          new UpsertUserMetadataCommand(txCtx, userId, {
+          new UpsertUserMetadataCommand(txCtx, owner, {
             firstName: 'Cmd',
             lastName: undefined,
           }),
@@ -212,31 +228,15 @@ describe('Sample Server (e2e)', () => {
 
       expect(row).toMatchObject({
         id: before?.id,
-        userId,
+        userId: owner,
         firstName: 'Cmd',
-        lastName: 'Gone',
+        lastName: 'Kept',
       });
-      expect(await readFresh(userId)).toMatchObject({ lastName: 'Gone' });
+      expect(await readFresh(owner)).toMatchObject({ lastName: 'Kept' });
     });
 
     it('rolls an update back with the outer scope', async () => {
-      const before = await readFresh(userId);
-      await expect(
-        app.get(TransactionScope).run(fresh(), async (txCtx) => {
-          await app
-            .get(CommandBus)
-            .execute(
-              new UpsertUserMetadataCommand(txCtx, userId, { bio: 'gone' }),
-            );
-          throw new Error('probe: fail after the write');
-        }),
-      ).rejects.toThrow('probe: fail after the write');
-
-      expect(await readFresh(userId)).toEqual(before);
-    });
-
-    it('rolls a create back with the outer scope', async () => {
-      const owner = 'metadata-rollback-owner';
+      const before = await readFresh(owner);
       await expect(
         app.get(TransactionScope).run(fresh(), async (txCtx) => {
           await app
@@ -248,7 +248,23 @@ describe('Sample Server (e2e)', () => {
         }),
       ).rejects.toThrow('probe: fail after the write');
 
-      expect(await readFresh(owner)).toBeNull();
+      expect(await readFresh(owner)).toEqual(before);
+    });
+
+    it('rolls a create back with the outer scope', async () => {
+      const bare = 'metadata-rollback-owner';
+      await expect(
+        app.get(TransactionScope).run(fresh(), async (txCtx) => {
+          await app
+            .get(CommandBus)
+            .execute(
+              new UpsertUserMetadataCommand(txCtx, bare, { bio: 'gone' }),
+            );
+          throw new Error('probe: fail after the write');
+        }),
+      ).rejects.toThrow('probe: fail after the write');
+
+      expect(await readFresh(bare)).toBeNull();
     });
   });
 

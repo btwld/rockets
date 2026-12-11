@@ -153,11 +153,10 @@ describe('UserMetadataRepository (auth binding of the core writer)', () => {
 
   it('createOrUpdate is the same writer as save', async () => {
     const { repo, create } = repositoryWith(null);
+    // An app column auth's minimal row type does not declare.
+    const data = { userId: 'someone-else', bio: undefined };
 
-    await new UserMetadataRepository(repo).createOrUpdate({}, 'owner', {
-      userId: 'someone-else',
-      bio: undefined,
-    });
+    await new UserMetadataRepository(repo).createOrUpdate({}, 'owner', data);
 
     expect(create.mock.calls[0][0]).toStrictEqual({ userId: 'owner' });
   });
