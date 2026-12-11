@@ -11,6 +11,7 @@ import {
   ROCKETS_AUTH_SESSION_TOKEN,
   type AuthSessionMetadata,
 } from '../../decorators/auth-session.decorator';
+import { getAuthCookieCredential } from '../auth/auth-cookie-credential';
 import { parseCookies } from '../auth/parse-cookies';
 import { verifyCsrfToken } from '../auth/csrf-token';
 import { CSRF_GUARD_OPTIONS_TOKEN } from '../../rockets-core.constants';
@@ -37,8 +38,10 @@ export interface CsrfGuardOptions {
   /** Same secret `generateCsrfToken` mints the client-visible token with. */
   readonly secret: string;
   /**
-   * The session cookie the token is bound to — same cookie the
-   * session-cookie auth adapter reads.
+   * Cookie the token is bound to on an `@AuthSession()` route that no
+   * cookie adapter authenticated. When a cookie adapter did authenticate
+   * the request, the token is bound to the cookie that adapter reported
+   * instead, whatever its name.
    */
   readonly sessionCookieName: string;
   /**
@@ -61,16 +64,20 @@ interface NativeRequest {
 }
 
 /**
- * Enforces the CSRF double-submit check on routes marked `@AuthSession()`
- * (issue #58) — everything else is a no-op, so a bearer-only app that
- * never uses `@AuthSession()` is completely unaffected by registering
- * this guard.
+ * Enforces the CSRF double-submit check (issue #58) on every
+ * state-changing request that EITHER a cookie authenticated (an adapter
+ * declaring `usesCookieCredential` returned `cookie`) OR targets a route
+ * marked `@AuthSession()`. Everything else is a no-op, so a bearer-only
+ * app is completely unaffected by registering this guard — including a
+ * bearer request that happens to carry an unrelated cookie.
  *
- * Register it ALONGSIDE `AuthServerGuard`, not instead of it — this guard
- * does not authenticate anything; it only rejects a state-changing
- * request on a session route that lacks a valid token. `GET`/`HEAD`/
- * `OPTIONS` are exempt on every route (per OWASP guidance: CSRF is a
- * state-change attack, a safe method has nothing to protect).
+ * Register it ALONGSIDE `AuthServerGuard`, not instead of it, and AFTER
+ * it: this guard authenticates nothing, and it learns which cookie
+ * authenticated the request from `AuthServerGuard`. The route audit fails
+ * the boot when a cookie adapter is in the chain and no CSRF guard runs
+ * after the authentication guard. `GET`/`HEAD`/`OPTIONS` are exempt on
+ * every route (per OWASP guidance: CSRF is a state-change attack, a safe
+ * method has nothing to protect).
  *
  * The options are validated in the CONSTRUCTOR, so a misconfigured
  * deployment fails at boot rather than on the first protected request —
@@ -113,23 +120,31 @@ export class CsrfGuard implements CanActivate {
   }
 
   canActivate(context: ExecutionContext): boolean {
-    const sessionMeta = this.reflector.getAllAndOverride<AuthSessionMetadata>(
-      ROCKETS_AUTH_SESSION_TOKEN,
-      [context.getHandler(), context.getClass()],
-    );
-    if (sessionMeta !== true && sessionMeta !== 'classLevel') {
+    const request = context.switchToHttp().getRequest<NativeRequest>();
+    // The cookie `AuthServerGuard` authenticated this request with, if a
+    // cookie adapter matched. Its presence alone subjects the request to
+    // CSRF: the browser attached that cookie by itself, so a cross-site
+    // form post carries the same credential whatever the route's
+    // decorators say.
+    const credential = getAuthCookieCredential(request);
+
+    if (credential === undefined && !this.isSessionRoute(context)) {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<NativeRequest>();
     const method = (request.method ?? 'GET').toUpperCase();
     if (SAFE_METHODS.has(method)) {
       return true;
     }
 
     const headers = request.headers ?? {};
-    const cookies = parseCookies(headers['cookie']);
-    const sessionValue = cookies[this.options.sessionCookieName];
+    // Bind to the cookie that actually authenticated the request. Only an
+    // `@AuthSession()` route that something other than a cookie
+    // authenticated falls back to the configured session cookie, which
+    // keeps that decorator's explicit requirement intact.
+    const sessionValue =
+      credential?.value ??
+      parseCookies(headers['cookie'])[this.options.sessionCookieName];
     if (sessionValue === undefined) {
       // No session cookie at all — the session-cookie auth adapter will
       // already reject this request as unauthenticated; failing CSRF
@@ -150,6 +165,14 @@ export class CsrfGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  private isSessionRoute(context: ExecutionContext): boolean {
+    const sessionMeta = this.reflector.getAllAndOverride<AuthSessionMetadata>(
+      ROCKETS_AUTH_SESSION_TOKEN,
+      [context.getHandler(), context.getClass()],
+    );
+    return sessionMeta === true || sessionMeta === 'classLevel';
   }
 }
 

@@ -740,8 +740,18 @@ providers: [
 ],
 ```
 
-`CsrfGuard` no-ops on every route that is not `AuthSession()` — a
-bearer-only app that registers it anyway sees no behavior change.
+Register `CsrfGuard` AFTER `AuthServerGuard`. It checks every
+state-changing request that a cookie authenticated — on any route — and
+every write to an `AuthSession()` route, verifying the token against the
+cookie that actually authenticated the request. It no-ops on everything
+else: a bearer-only app sees no behavior change, and neither does a
+bearer request carrying an unrelated cookie.
+
+A custom cookie adapter participates by declaring
+`usesCookieCredential = true` and returning
+`{ matched: true, user, cookie: { name, value } }`. With such an adapter
+in the `auth` chain, the boot fails unless a CSRF guard runs after the
+authentication guard.
 
 Two things to know before shipping it:
 

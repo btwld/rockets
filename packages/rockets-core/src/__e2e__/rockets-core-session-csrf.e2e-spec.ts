@@ -1,13 +1,16 @@
 /**
- * Real-app proof for the ternary `public | internal | session` route
- * policy (issue #58): `@AuthSession()` + `CsrfGuard` protect a
- * session-cookie route's state-changing requests; an "internal"
- * (undecorated) route authenticated the SAME way is unaffected — the
- * only thing that changes CSRF enforcement is the decorator, not which
- * adapter matched.
+ * Real-app proof for CSRF on cookie-authenticated writes (issue #58).
+ *
+ * `CsrfGuard` enforces the double-submit check on every state-changing
+ * request that a COOKIE authenticated — whatever the route's decorators
+ * say — and on every `@AuthSession()` route, verifying the token against
+ * the cookie that actually authenticated the request. A bearer request
+ * that merely carries an unrelated cookie is not a cookie-authenticated
+ * request. A cookie adapter in the chain without a CSRF guard running
+ * after the authentication guard fails the boot.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Injectable, INestApplication } from '@nestjs/common';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { Injectable, INestApplication, type Type } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { z } from 'zod';
@@ -18,6 +21,7 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
+import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { extractCookie } from '../infrastructure/auth/parse-cookies';
 import { generateCsrfToken } from '../infrastructure/auth/csrf-token';
 import { RocketsCoreModule } from '../rockets-core.module';
@@ -34,6 +38,8 @@ import { CSRF_GUARD_OPTIONS_TOKEN } from '../rockets-core.constants';
 // 32+ chars: CsrfGuard refuses to boot below MIN_CSRF_SECRET_LENGTH.
 const CSRF_SECRET = 'e2e-csrf-secret-0123456789abcdef0123456789';
 const SESSION_COOKIE_NAME = '__session';
+const CUSTOM_COOKIE_NAME = 'sid';
+const BEARER = 'Bearer good-token';
 
 /**
  * Trivial session store: cookie value IS the session id, and any
@@ -42,15 +48,65 @@ const SESSION_COOKIE_NAME = '__session';
  */
 @Injectable()
 class SessionCookieAuthAdapter implements AuthAdapterInterface {
+  readonly usesCookieCredential = true;
+
   async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
     const session = extractCookie(request, SESSION_COOKIE_NAME);
     if (session === null) return { matched: false };
-    return { matched: true, user: { id: 'u1', sub: 'u1' } };
+    return {
+      matched: true,
+      user: { id: 'u1', sub: 'u1' },
+      cookie: { name: SESSION_COOKIE_NAME, value: session },
+    };
   }
 }
 
 /**
- * A FUNCTION, not a shared constant: this file boots two independent
+ * A custom cookie adapter reading a cookie `CsrfGuard`'s
+ * `sessionCookieName` does not name — the guard must bind to the cookie
+ * this adapter REPORTS, not to the one its options name.
+ */
+@Injectable()
+class CustomCookieAuthAdapter implements AuthAdapterInterface {
+  readonly usesCookieCredential = true;
+
+  async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
+    const session = extractCookie(request, CUSTOM_COOKIE_NAME);
+    if (session === null) return { matched: false };
+    return {
+      matched: true,
+      user: { id: 'u2', sub: 'u2' },
+      cookie: { name: CUSTOM_COOKIE_NAME, value: session },
+    };
+  }
+}
+
+/** Bearer adapter: a header a browser never attaches cross-site. */
+@Injectable()
+class BearerAuthAdapter implements AuthAdapterInterface {
+  async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
+    const token = extractBearerToken(request);
+    if (token === null) return { matched: false };
+    return { matched: true, user: { id: 'b1', sub: 'b1' } };
+  }
+}
+
+/** Reports a cookie WITHOUT declaring `usesCookieCredential`. */
+@Injectable()
+class UndeclaredCookieAuthAdapter implements AuthAdapterInterface {
+  async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
+    const session = extractCookie(request, SESSION_COOKIE_NAME);
+    if (session === null) return { matched: false };
+    return {
+      matched: true,
+      user: { id: 'u3', sub: 'u3' },
+      cookie: { name: SESSION_COOKIE_NAME, value: session },
+    };
+  }
+}
+
+/**
+ * A FUNCTION, not a shared constant: this file boots several independent
  * apps and each must own its own generated controller class rather than
  * two module graphs decorating one.
  */
@@ -58,7 +114,7 @@ const buildOps = () =>
   operationResource({
     path: 'profile',
     operations: (op) => ({
-      // "session" leg — CSRF applies.
+      // Annotated `@AuthSession()` — CSRF always applies to writes.
       update: op.write({
         status: 200,
         decorators: [AuthSession()],
@@ -72,45 +128,70 @@ const buildOps = () =>
         output: z.object({ ok: z.boolean() }),
         handler: () => ({ ok: true }),
       }),
-      // "internal" leg — no @AuthSession(), same adapter still
-      // authenticates it (AuthServerGuard doesn't look at the
-      // decorator), but CsrfGuard no-ops here.
+      // Ordinary routes — CSRF applies exactly when a cookie
+      // authenticated the request.
       internalUpdate: op.write({
         status: 200,
         input: z.object({ name: z.string() }),
         output: z.object({ name: z.string() }),
         handler: (ctx) => ({ name: ctx.input.name }),
       }),
+      internalRead: op.read({
+        status: 200,
+        output: z.object({ ok: z.boolean() }),
+        handler: () => ({ ok: true }),
+      }),
     }),
   });
 
-describe('session-cookie route policy + CsrfGuard (e2e, issue #58)', () => {
+interface BootOptions {
+  readonly adapters: ReadonlyArray<Type<AuthAdapterInterface>>;
+  /** Global guards, in registration (= execution) order. */
+  readonly guards?: ReadonlyArray<Type<unknown>>;
+  readonly headerName?: string;
+}
+
+async function boot(options: BootOptions): Promise<INestApplication> {
+  const csrfOptions: CsrfGuardOptions = {
+    secret: CSRF_SECRET,
+    sessionCookieName: SESSION_COOKIE_NAME,
+    headerName: options.headerName,
+  };
+  const guards = options.guards ?? [AuthServerGuard, CsrfGuard];
+
+  const moduleRef = await Test.createTestingModule({
+    imports: [
+      RocketsCoreModule.forRoot({
+        auth: options.adapters.map((adapter) => defineAuthAdapter(adapter)),
+        resources: [buildOps()],
+        global: true,
+      }),
+    ],
+    providers: [
+      ...guards.map((guard) => ({ provide: APP_GUARD, useClass: guard })),
+      { provide: CSRF_GUARD_OPTIONS_TOKEN, useValue: csrfOptions },
+    ],
+  }).compile();
+
+  const app = moduleRef.createNestApplication();
+  try {
+    await app.init();
+  } catch (error) {
+    await app.close();
+    throw error;
+  }
+  return app;
+}
+
+describe('cookie-authenticated writes + CsrfGuard (e2e, issue #58)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const csrfOptions: CsrfGuardOptions = {
-      secret: CSRF_SECRET,
-      sessionCookieName: SESSION_COOKIE_NAME,
-    };
-
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        RocketsCoreModule.forRoot({
-          auth: defineAuthAdapter(SessionCookieAuthAdapter),
-          providers: [SessionCookieAuthAdapter],
-          resources: [buildOps()],
-          global: true,
-        }),
-      ],
-      providers: [
-        { provide: APP_GUARD, useClass: AuthServerGuard },
-        { provide: APP_GUARD, useClass: CsrfGuard },
-        { provide: CSRF_GUARD_OPTIONS_TOKEN, useValue: csrfOptions },
-      ],
-    }).compile();
-
-    app = moduleRef.createNestApplication();
-    await app.init();
+    // Bearer FIRST: a request carrying both credentials is a bearer
+    // request, and its cookie is incidental.
+    app = await boot({
+      adapters: [BearerAuthAdapter, SessionCookieAuthAdapter],
+    });
   });
 
   afterAll(async () => {
@@ -174,14 +255,83 @@ describe('session-cookie route policy + CsrfGuard (e2e, issue #58)', () => {
     expect(res.body).toEqual({ ok: true });
   });
 
-  it('an "internal" (undecorated) write authenticated the SAME way needs no CSRF token', async () => {
+  // The defect this suite pins: an ordinary write authenticated by the
+  // session cookie used to succeed with no token at all, because only
+  // `@AuthSession()` turned the check on.
+  it('rejects an ORDINARY write the session cookie authenticated when it has no CSRF token', async () => {
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .send({ name: 'x' })
+      .expect(403);
+  });
+
+  it('rejects an ordinary cookie-authenticated write with the WRONG CSRF token', async () => {
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .set('x-csrf-token', generateCsrfToken('sess-OTHER', CSRF_SECRET))
+      .send({ name: 'x' })
+      .expect(403);
+  });
+
+  it('accepts an ordinary cookie-authenticated write with a valid CSRF token', async () => {
     const res = await request(app.getHttpServer())
       .post('/profile/internalUpdate')
       .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
-      .send({ name: 'Bearer-style' })
+      .set('x-csrf-token', generateCsrfToken('sess-1', CSRF_SECRET))
+      .send({ name: 'Jane' })
       .expect(200);
 
-    expect(res.body).toEqual({ name: 'Bearer-style' });
+    expect(res.body).toEqual({ name: 'Jane' });
+  });
+
+  it('a GET on an ordinary route needs no CSRF token — safe methods are exempt', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/profile/internalRead')
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .expect(200);
+
+    expect(res.body).toEqual({ ok: true });
+  });
+
+  it('a bearer write carrying an incidental session cookie needs no CSRF token on an ordinary route', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Authorization', BEARER)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .send({ name: 'Bearer' })
+      .expect(200);
+
+    expect(res.body).toEqual({ name: 'Bearer' });
+  });
+
+  it('a bearer write with no cookie needs no CSRF token on an ordinary route', async () => {
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Authorization', BEARER)
+      .send({ name: 'Bearer' })
+      .expect(200);
+  });
+
+  // `@AuthSession()` is an explicit requirement: it still demands a token
+  // bound to the configured session cookie when a bearer header, not
+  // the cookie, authenticated the request.
+  it('a bearer write to an @AuthSession() route still requires the CSRF token', async () => {
+    await request(app.getHttpServer())
+      .post('/profile/update')
+      .set('Authorization', BEARER)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .send({ name: 'x' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/profile/update')
+      .set('Authorization', BEARER)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .set('x-csrf-token', generateCsrfToken('sess-1', CSRF_SECRET))
+      .send({ name: 'Jane' })
+      .expect(200);
   });
 
   // A valid token with garbage appended used to VERIFY: Buffer.from(hex)
@@ -236,30 +386,10 @@ describe('CsrfGuard with a mixed-case headerName (e2e, issue #58)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const csrfOptions: CsrfGuardOptions = {
-      secret: CSRF_SECRET,
-      sessionCookieName: SESSION_COOKIE_NAME,
+    app = await boot({
+      adapters: [SessionCookieAuthAdapter],
       headerName: 'X-CSRF-Token',
-    };
-
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        RocketsCoreModule.forRoot({
-          auth: defineAuthAdapter(SessionCookieAuthAdapter),
-          providers: [SessionCookieAuthAdapter],
-          resources: [buildOps()],
-          global: true,
-        }),
-      ],
-      providers: [
-        { provide: APP_GUARD, useClass: AuthServerGuard },
-        { provide: APP_GUARD, useClass: CsrfGuard },
-        { provide: CSRF_GUARD_OPTIONS_TOKEN, useValue: csrfOptions },
-      ],
-    }).compile();
-
-    app = moduleRef.createNestApplication();
-    await app.init();
+    });
   });
 
   afterAll(async () => {
@@ -296,5 +426,168 @@ describe('CsrfGuard with a mixed-case headerName (e2e, issue #58)', () => {
       .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
       .send({ name: 'x' })
       .expect(403);
+  });
+});
+
+/**
+ * Adapter order decides which credential authenticated a request that
+ * carries both — and with it whether CSRF applies.
+ */
+describe('CsrfGuard with the cookie adapter FIRST in the chain (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    app = await boot({
+      adapters: [SessionCookieAuthAdapter, BearerAuthAdapter],
+    });
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  it('treats a request carrying both credentials as cookie-authenticated', async () => {
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Authorization', BEARER)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .send({ name: 'x' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Authorization', BEARER)
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .set('x-csrf-token', generateCsrfToken('sess-1', CSRF_SECRET))
+      .send({ name: 'Jane' })
+      .expect(200);
+  });
+
+  it('a bearer-only write still needs no CSRF token', async () => {
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Authorization', BEARER)
+      .send({ name: 'Bearer' })
+      .expect(200);
+  });
+});
+
+/**
+ * A custom adapter on a cookie the guard's `sessionCookieName` does not
+ * name: the token must bind to the cookie that AUTHENTICATED the
+ * request, so a token minted for a decoy `__session` value never passes.
+ */
+describe('CsrfGuard with a custom cookie adapter (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    app = await boot({ adapters: [CustomCookieAuthAdapter] });
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  it.each(['/profile/internalUpdate', '/profile/update'])(
+    '%s: rejects a missing token and a token bound to a decoy cookie',
+    async (path) => {
+      await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', `${CUSTOM_COOKIE_NAME}=s-1`)
+        .send({ name: 'x' })
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .post(path)
+        .set(
+          'Cookie',
+          `${CUSTOM_COOKIE_NAME}=s-1; ${SESSION_COOKIE_NAME}=decoy`,
+        )
+        .set('x-csrf-token', generateCsrfToken('decoy', CSRF_SECRET))
+        .send({ name: 'x' })
+        .expect(403);
+    },
+  );
+
+  it.each(['/profile/internalUpdate', '/profile/update'])(
+    '%s: accepts a token bound to the authenticating cookie',
+    async (path) => {
+      const res = await request(app.getHttpServer())
+        .post(path)
+        .set(
+          'Cookie',
+          `${CUSTOM_COOKIE_NAME}=s-1; ${SESSION_COOKIE_NAME}=decoy`,
+        )
+        .set('x-csrf-token', generateCsrfToken('s-1', CSRF_SECRET))
+        .send({ name: 'Jane' })
+        .expect(200);
+
+      expect(res.body).toEqual({ name: 'Jane' });
+    },
+  );
+
+  it('a GET authenticated by the custom cookie needs no CSRF token', async () => {
+    await request(app.getHttpServer())
+      .get('/profile/internalRead')
+      .set('Cookie', `${CUSTOM_COOKIE_NAME}=s-1`)
+      .expect(200);
+  });
+});
+
+/**
+ * A declared cookie integration fails CLOSED when its CSRF protection is
+ * missing or runs before the authentication guard has said which cookie
+ * authenticated the request.
+ */
+describe('cookie auth without working CSRF protection fails closed (e2e)', () => {
+  let app: INestApplication | undefined;
+
+  afterEach(async () => {
+    if (app) await app.close();
+    app = undefined;
+  });
+
+  it('refuses to boot with a cookie adapter and no CSRF guard', async () => {
+    await expect(
+      boot({
+        adapters: [SessionCookieAuthAdapter],
+        guards: [AuthServerGuard],
+      }),
+    ).rejects.toThrow(
+      /SessionCookieAuthAdapter authenticates with a cookie .*registers no global CSRF guard/,
+    );
+  });
+
+  it('refuses to boot when CsrfGuard runs BEFORE AuthServerGuard', async () => {
+    await expect(
+      boot({
+        adapters: [SessionCookieAuthAdapter],
+        guards: [CsrfGuard, AuthServerGuard],
+      }),
+    ).rejects.toThrow(/CsrfGuard\) runs BEFORE the authentication guard/);
+  });
+
+  it('boots a bearer-only chain with no CSRF guard', async () => {
+    app = await boot({
+      adapters: [BearerAuthAdapter],
+      guards: [AuthServerGuard],
+    });
+
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Authorization', BEARER)
+      .send({ name: 'Bearer' })
+      .expect(200);
+  });
+
+  it('rejects a cookie success from an adapter that did not declare usesCookieCredential', async () => {
+    app = await boot({ adapters: [UndeclaredCookieAuthAdapter] });
+
+    await request(app.getHttpServer())
+      .post('/profile/internalUpdate')
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .set('x-csrf-token', generateCsrfToken('sess-1', CSRF_SECRET))
+      .send({ name: 'x' })
+      .expect(500);
   });
 });

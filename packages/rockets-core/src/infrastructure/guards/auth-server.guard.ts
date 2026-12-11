@@ -3,6 +3,7 @@ import {
   CanActivate,
   ExecutionContext,
   UnauthorizedException,
+  InternalServerErrorException,
   Inject,
   Logger,
 } from '@nestjs/common';
@@ -13,6 +14,7 @@ import type {
 } from '../../domain/interfaces/auth-adapter.interface';
 import type { AuthorizedUser } from '../../domain/interfaces/auth-user.interface';
 import { AUTH_ADAPTERS_TOKEN } from '../../rockets-core.constants';
+import { setAuthCookieCredential } from '../auth/auth-cookie-credential';
 
 /**
  * Shape of the native HTTP request as seen by the guard.
@@ -79,6 +81,23 @@ export class AuthServerGuard implements CanActivate {
           `Adapter ${adapterName} rejected the credential: ${result.error.message}`,
         );
         throw result.error;
+      }
+
+      if (result.cookie !== undefined) {
+        // The boot audit requires a CSRF guard only for adapters that
+        // declare `usesCookieCredential`. A cookie success from one that
+        // did not would reach the handler with that check never made, so
+        // the request fails closed instead.
+        if (adapter.usesCookieCredential !== true) {
+          this.logger.error(
+            `Adapter ${adapterName} authenticated with cookie ` +
+              `"${result.cookie.name}" but does not declare ` +
+              '`usesCookieCredential: true`; rejecting the request.',
+          );
+          throw new InternalServerErrorException();
+        }
+        // `CsrfGuard` binds its check to exactly this cookie.
+        setAuthCookieCredential(native, result.cookie);
       }
 
       this.logger.debug(`Adapter ${adapterName} authenticated the request`);

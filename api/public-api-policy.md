@@ -85,6 +85,15 @@ consumer-migration obligations below apply from 1.0 onward.
   `CrudResponsePaginatedDto`, and `CrudInvalidResponseDto` removed. Wire
   shapes are unchanged; the note for consumers is in
   `packages/rockets-server-auth/CHANGELOG.md`.
+- `AuthAdapterInterface` gains optional `usesCookieCredential`, and the
+  `AuthAttemptResult` success variant gains optional
+  `cookie: AuthCookieCredential` (newly exported). Additive: existing
+  adapters still type-check. Behavior change: `CsrfGuard` now checks every
+  state-changing request a reported cookie authenticated, not only
+  `@AuthSession()` routes, and binds the token to that cookie; a chain
+  with a declared cookie adapter fails the boot (`requireCsrf`) without a
+  global CSRF guard after the authentication guard. A custom cookie
+  adapter must declare and report its cookie to be protected.
 
 ## Updating the report
 

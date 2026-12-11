@@ -61,13 +61,13 @@
         "name": "AuthAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AuthAdapterInterface {\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n}"
+        "signature": "export interface AuthAdapterInterface {\n    readonly usesCookieCredential?: boolean;\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n}"
       },
       {
         "name": "AuthAttemptResult",
         "kind": "type",
         "runtime": false,
-        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
+        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n    readonly cookie?: AuthCookieCredential;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
       },
       {
         "name": "AuthBootstrap",
@@ -777,7 +777,7 @@
         "name": "FirebaseSessionCookieAdapter",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class FirebaseSessionCookieAdapter implements AuthAdapterInterface {\n    private readonly verifier;\n    private readonly userResolver;\n    private readonly logger;\n    private readonly cookieName;\n    private readonly checkRevoked;\n    constructor(verifier: FirebaseSessionCookieVerifierInterface, userResolver: FirebaseUserResolverInterface, options: FirebaseAuthModuleOptions);\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n    private validateCookie;\n    private verifyOrThrow;\n}"
+        "signature": "export declare class FirebaseSessionCookieAdapter implements AuthAdapterInterface {\n    private readonly verifier;\n    private readonly userResolver;\n    readonly usesCookieCredential = true;\n    private readonly logger;\n    private readonly cookieName;\n    private readonly checkRevoked;\n    constructor(verifier: FirebaseSessionCookieVerifierInterface, userResolver: FirebaseUserResolverInterface, options: FirebaseAuthModuleOptions);\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n    private validateCookie;\n    private verifyOrThrow;\n}"
       },
       {
         "name": "FirebaseSessionCookieConfig",
@@ -2233,13 +2233,13 @@
         "name": "AuthAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AuthAdapterInterface {\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n}"
+        "signature": "export interface AuthAdapterInterface {\n    readonly usesCookieCredential?: boolean;\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n}"
       },
       {
         "name": "AuthAttemptResult",
         "kind": "type",
         "runtime": false,
-        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
+        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n    readonly cookie?: AuthCookieCredential;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
       },
       {
         "name": "AuthBootstrap",
@@ -2258,6 +2258,12 @@
         "kind": "interface",
         "runtime": false,
         "signature": "export interface AuthBootstrapIdentity {\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n}"
+      },
+      {
+        "name": "AuthCookieCredential",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface AuthCookieCredential {\n    readonly name: string;\n    readonly value: string;\n}"
       },
       {
         "name": "AuthPublic",
@@ -2425,7 +2431,7 @@
         "name": "CsrfGuard",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class CsrfGuard implements CanActivate {\n    private readonly reflector;\n    private readonly options;\n    private readonly headerName;\n    private readonly headerLookup;\n    constructor(reflector: Reflector, options: CsrfGuardOptions);\n    canActivate(context: ExecutionContext): boolean;\n}"
+        "signature": "export declare class CsrfGuard implements CanActivate {\n    private readonly reflector;\n    private readonly options;\n    private readonly headerName;\n    private readonly headerLookup;\n    constructor(reflector: Reflector, options: CsrfGuardOptions);\n    canActivate(context: ExecutionContext): boolean;\n    private isSessionRoute;\n}"
       },
       {
         "name": "CsrfGuardOptions",
@@ -3091,7 +3097,7 @@
         "name": "RouteAuditService",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RouteAuditService {\n    private readonly discoveryService;\n    private readonly metadataScanner;\n    private readonly applicationConfig;\n    private readonly policy?;\n    constructor(discoveryService: DiscoveryService, metadataScanner: MetadataScanner, applicationConfig: ApplicationConfig, policy?: RoutePolicy | undefined);\n    onApplicationBootstrap(): void;\n    audit(): RouteAuditReport;\n    private scanControllers;\n    private resolveGlobalGuards;\n}"
+        "signature": "export declare class RouteAuditService {\n    private readonly discoveryService;\n    private readonly metadataScanner;\n    private readonly applicationConfig;\n    private readonly policy?;\n    private readonly adapters?;\n    constructor(discoveryService: DiscoveryService, metadataScanner: MetadataScanner, applicationConfig: ApplicationConfig, policy?: RoutePolicy | undefined, adapters?: ReadonlyArray<AuthAdapterInterface> | undefined);\n    onApplicationBootstrap(): void;\n    audit(): RouteAuditReport;\n    private scanControllers;\n    private resolveGlobalGuards;\n}"
       },
       {
         "name": "RouteAuthState",

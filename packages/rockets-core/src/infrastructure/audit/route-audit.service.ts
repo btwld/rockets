@@ -6,10 +6,13 @@ import {
 } from '@nestjs/core';
 import { AccessControlGuard } from '@concepta/nestjs-access-control';
 
+import type { AuthAdapterInterface } from '../../domain/interfaces/auth-adapter.interface';
+import { AUTH_ADAPTERS_TOKEN } from '../../rockets-core.constants';
 import { AuthServerGuard } from '../guards/auth-server.guard';
 import { CsrfGuard } from '../guards/csrf.guard';
 import { collectRouteAudit, type ControllerScan } from './collect-route-audit';
 import {
+  cookieCredentialViolations,
   evaluateRoutePolicy,
   formatPolicyViolations,
   openResponseViolations,
@@ -44,17 +47,27 @@ export class RouteAuditService {
     @Optional()
     @Inject(ROCKETS_ROUTE_POLICY_TOKEN)
     private readonly policy?: RoutePolicy,
+    @Optional()
+    @Inject(AUTH_ADAPTERS_TOKEN)
+    private readonly adapters?: ReadonlyArray<AuthAdapterInterface>,
   ) {}
 
   /**
-   * Two layers. The schema-pipe check is always on — a parameter that
-   * declares a schema and is validated by nothing is a defect in any
-   * app, so it needs no policy to be declared. The policy rules run only
-   * when the app declared one.
+   * Two layers. The cookie-CSRF and schema-pipe checks are always on —
+   * a cookie-authenticated app with no CSRF guard after its auth guard,
+   * or a parameter that declares a schema and is validated by nothing,
+   * is a defect in any app, so neither needs a policy to be declared.
+   * The policy rules run only when the app declared one.
    */
   onApplicationBootstrap(): void {
     const report = this.audit();
     const violations = [
+      ...cookieCredentialViolations({
+        cookieAdapters: (this.adapters ?? [])
+          .filter((adapter) => adapter.usesCookieCredential === true)
+          .map((adapter) => adapter.constructor.name),
+        guards: this.resolveGlobalGuards(),
+      }),
       ...schemaPipeViolations(report, this.policy),
       ...openResponseViolations(report),
       ...(this.policy ? evaluateRoutePolicy(report, this.policy) : []),
