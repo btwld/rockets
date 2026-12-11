@@ -5,7 +5,6 @@ export { RocketsCoreModule } from './rockets-core.module';
 export type {
   AuthAdapterInterface,
   AuthAttemptResult,
-  AuthCookieCredential,
   AuthRequest,
 } from './domain/interfaces/auth-adapter.interface';
 export type { AuthorizedUser } from './domain/interfaces/auth-user.interface';

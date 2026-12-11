@@ -6,8 +6,10 @@ import {
 } from '@nestjs/core';
 import { AccessControlGuard } from '@concepta/nestjs-access-control';
 
-import type { AuthAdapterInterface } from '../../domain/interfaces/auth-adapter.interface';
-import { AUTH_ADAPTERS_TOKEN } from '../../rockets-core.constants';
+import {
+  COOKIE_CSRF_WIRING_TOKEN,
+  CookieCsrfWiring,
+} from '../auth/cookie-csrf-wiring';
 import { AuthServerGuard } from '../guards/auth-server.guard';
 import { CsrfGuard } from '../guards/csrf.guard';
 import { collectRouteAudit, type ControllerScan } from './collect-route-audit';
@@ -48,8 +50,8 @@ export class RouteAuditService {
     @Inject(ROCKETS_ROUTE_POLICY_TOKEN)
     private readonly policy?: RoutePolicy,
     @Optional()
-    @Inject(AUTH_ADAPTERS_TOKEN)
-    private readonly adapters?: ReadonlyArray<AuthAdapterInterface>,
+    @Inject(COOKIE_CSRF_WIRING_TOKEN)
+    private readonly cookieCsrf?: CookieCsrfWiring,
   ) {}
 
   /**
@@ -61,13 +63,14 @@ export class RouteAuditService {
    */
   onApplicationBootstrap(): void {
     const report = this.audit();
+    const cookieViolations = cookieCredentialViolations({
+      cookieAdapters: (this.cookieCsrf?.cookieAdapters ?? []).map(
+        (adapter) => adapter.name,
+      ),
+      guards: this.resolveGlobalGuards(),
+    });
     const violations = [
-      ...cookieCredentialViolations({
-        cookieAdapters: (this.adapters ?? [])
-          .filter((adapter) => adapter.usesCookieCredential === true)
-          .map((adapter) => adapter.constructor.name),
-        guards: this.resolveGlobalGuards(),
-      }),
+      ...cookieViolations,
       ...schemaPipeViolations(report, this.policy),
       ...openResponseViolations(report),
       ...(this.policy ? evaluateRoutePolicy(report, this.policy) : []),
@@ -75,6 +78,8 @@ export class RouteAuditService {
     if (violations.length > 0) {
       throw new Error(formatPolicyViolations(violations));
     }
+    // Only now may `AuthServerGuard` accept cookie-authenticated writes.
+    this.cookieCsrf?.markVerified();
   }
 
   /**
@@ -147,6 +152,8 @@ export class RouteAuditService {
     readonly isAuth: boolean;
     readonly isAcl: boolean;
     readonly isCsrf: boolean;
+    readonly runsAdapterChain: boolean;
+    readonly verifiesCookieCredential: boolean;
   }> {
     const recognised = this.policy?.authGuards ?? [];
     const recognisedAcl = this.policy?.aclGuards ?? [];
@@ -156,6 +163,8 @@ export class RouteAuditService {
       isAuth: boolean;
       isAcl: boolean;
       isCsrf: boolean;
+      runsAdapterChain: boolean;
+      verifiesCookieCredential: boolean;
     }> = [];
 
     for (const instance of this.applicationConfig.getGlobalGuards()) {
@@ -172,6 +181,10 @@ export class RouteAuditService {
         isCsrf:
           instance instanceof CsrfGuard ||
           recognisedCsrf.some((type) => instance instanceof type),
+        // The cookie check needs the exact classes: only AuthServerGuard
+        // runs the adapter chain, only CsrfGuard binds to its credential.
+        runsAdapterChain: instance instanceof AuthServerGuard,
+        verifiesCookieCredential: instance instanceof CsrfGuard,
       });
     }
 
@@ -205,6 +218,17 @@ export class RouteAuditService {
             CsrfGuard,
             ...recognisedCsrf,
           ]),
+        // A TRANSIENT global guard does not run for a singleton
+        // controller (Nest resolves request guards only for a non-static
+        // context), so it is no proof of app-wide coverage either way.
+        runsAdapterChain:
+          isClass &&
+          !wrapper.isTransient &&
+          isOrExtends(metatype as Type<unknown>, [AuthServerGuard]),
+        verifiesCookieCredential:
+          isClass &&
+          !wrapper.isTransient &&
+          isOrExtends(metatype as Type<unknown>, [CsrfGuard]),
       });
     }
 

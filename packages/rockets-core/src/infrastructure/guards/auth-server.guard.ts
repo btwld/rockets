@@ -6,15 +6,23 @@ import {
   InternalServerErrorException,
   Inject,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { isAuthPublic } from '@concepta/nestjs-authentication';
 import type {
   AuthAdapterInterface,
+  AuthCookieCredential,
   AuthRequest,
 } from '../../domain/interfaces/auth-adapter.interface';
 import type { AuthorizedUser } from '../../domain/interfaces/auth-user.interface';
 import { AUTH_ADAPTERS_TOKEN } from '../../rockets-core.constants';
 import { setAuthCookieCredential } from '../auth/auth-cookie-credential';
+import {
+  COOKIE_CSRF_WIRING_TOKEN,
+  CookieCsrfWiring,
+  declaresCookieCredential,
+} from '../auth/cookie-csrf-wiring';
+import { isCsrfSafeMethod } from './csrf.guard';
 
 /**
  * Shape of the native HTTP request as seen by the guard.
@@ -22,6 +30,7 @@ import { setAuthCookieCredential } from '../auth/auth-cookie-credential';
  * Express/Fastify types.
  */
 interface NativeRequest {
+  method?: string;
   headers?: Record<string, string | string[] | undefined>;
   query?: Record<string, string | string[] | undefined>;
   user?: AuthorizedUser;
@@ -34,6 +43,9 @@ export class AuthServerGuard implements CanActivate {
   constructor(
     @Inject(AUTH_ADAPTERS_TOKEN)
     private readonly adapters: ReadonlyArray<AuthAdapterInterface>,
+    @Optional()
+    @Inject(COOKIE_CSRF_WIRING_TOKEN)
+    private readonly cookieCsrf?: CookieCsrfWiring,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -83,22 +95,7 @@ export class AuthServerGuard implements CanActivate {
         throw result.error;
       }
 
-      if (result.cookie !== undefined) {
-        // The boot audit requires a CSRF guard only for adapters that
-        // declare `usesCookieCredential`. A cookie success from one that
-        // did not would reach the handler with that check never made, so
-        // the request fails closed instead.
-        if (adapter.usesCookieCredential !== true) {
-          this.logger.error(
-            `Adapter ${adapterName} authenticated with cookie ` +
-              `"${result.cookie.name}" but does not declare ` +
-              '`usesCookieCredential: true`; rejecting the request.',
-          );
-          throw new InternalServerErrorException();
-        }
-        // `CsrfGuard` binds its check to exactly this cookie.
-        setAuthCookieCredential(native, result.cookie);
-      }
+      this.checkCookieCredential(adapter, result.cookie, native);
 
       this.logger.debug(`Adapter ${adapterName} authenticated the request`);
       native.user = result.user;
@@ -106,5 +103,58 @@ export class AuthServerGuard implements CanActivate {
     }
 
     throw new UnauthorizedException('Authentication failed');
+  }
+
+  /**
+   * Fails closed on a state-changing request whose credential source
+   * cannot be CSRF-verified, and records the authenticating cookie for
+   * `CsrfGuard`. Safe methods are never rejected here: CSRF does not
+   * apply to them.
+   */
+  private checkCookieCredential(
+    adapter: AuthAdapterInterface,
+    cookie: AuthCookieCredential | null | undefined,
+    native: NativeRequest,
+  ): void {
+    const adapterName = adapter.constructor.name;
+    const declared = declaresCookieCredential(adapter.constructor);
+    const unsafe = !isCsrfSafeMethod(native.method);
+
+    if (declared && cookie === undefined && unsafe) {
+      // A cookie-declaring adapter must say which credential it used;
+      // an omitted source would let a cookie-authenticated write skip CSRF.
+      this.rejectMisconfigured(
+        `Adapter ${adapterName} declares \`usesCookieCredential\` but ` +
+          'returned no `cookie` (report the cookie, or `cookie: null` for ' +
+          'a non-cookie credential)',
+      );
+    }
+    if (cookie === undefined || cookie === null) return;
+
+    if (unsafe && !declared) {
+      this.rejectMisconfigured(
+        `Adapter ${adapterName} authenticated with cookie "${cookie.name}" ` +
+          'but its class does not declare ' +
+          '`static readonly usesCookieCredential = true`',
+      );
+    }
+    if (unsafe && this.cookieCsrf?.isVerifiedFor(adapter) !== true) {
+      // Registered by hand (no `RocketsCoreModule` audit), or the audit
+      // never ran: nothing proved a CSRF guard runs after this one.
+      this.rejectMisconfigured(
+        `Adapter ${adapterName} authenticated a write with cookie ` +
+          `"${cookie.name}", but no boot audit verified that \`CsrfGuard\` ` +
+          'runs globally after `AuthServerGuard` for it',
+      );
+    }
+    if (declared) {
+      // `CsrfGuard` binds its check to exactly this cookie.
+      setAuthCookieCredential(native, cookie);
+    }
+  }
+
+  private rejectMisconfigured(reason: string): never {
+    this.logger.error(`${reason}; rejecting the request.`);
+    throw new InternalServerErrorException();
   }
 }

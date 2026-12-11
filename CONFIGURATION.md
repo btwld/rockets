@@ -2099,13 +2099,15 @@ Three details that are enforced rather than advisory:
   decoding rather than accepting a valid prefix with anything appended.
 
 **Cookie adapters — how a custom adapter participates.** An adapter
-whose credential is a cookie declares it and reports the cookie it used
-on every success that cookie produced:
+whose credential is a cookie declares it on the CLASS and reports its
+credential source on every success: the cookie it used, or `cookie: null`
+when another credential (a bearer header the same adapter also accepts)
+authenticated the request:
 
 ```ts
 @Injectable()
 export class MySessionAdapter implements AuthAdapterInterface {
-  readonly usesCookieCredential = true;
+  static readonly usesCookieCredential = true;
 
   async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
     const sid = extractCookie(request, 'sid');
@@ -2118,22 +2120,36 @@ export class MySessionAdapter implements AuthAdapterInterface {
 
 Both halves are enforced, and both fail closed:
 
-- **At boot**, any adapter in the `auth` chain that declares
-  `usesCookieCredential` requires a recognised CSRF guard (`CsrfGuard`,
-  or a class in `routePolicy.csrfGuards`) registered GLOBALLY and
-  running AFTER the authentication guard. Missing, or registered before
-  `AuthServerGuard`, the boot fails with a `requireCsrf` violation. This
-  check is always on — it needs no `routePolicy`.
-- **Per request**, `AuthServerGuard` rejects (500) a success that
-  reports `cookie` from an adapter that did not declare
-  `usesCookieCredential`: the boot check never saw it.
+- **At boot**, any adapter class in the `auth` configuration that
+  declares `usesCookieCredential` requires the built-in `CsrfGuard`
+  registered as a GLOBAL, non-transient guard running AFTER the final
+  global `AuthServerGuard` (the guard that runs the adapter chain and
+  records the cookie). Missing, transient, or ordered before
+  `AuthServerGuard`, the boot fails with a `requireCsrf` violation. A
+  custom guard in `routePolicy.csrfGuards` does NOT satisfy this check —
+  nothing says it binds to the authenticating cookie — and another
+  guard in `routePolicy.authGuards` does not stand in for
+  `AuthServerGuard`. This check is always on — it needs no
+  `routePolicy`. The declaration is static so the check works for a
+  request-scoped adapter too.
+- **Per request**, on `POST`/`PUT`/`PATCH`/`DELETE`, `AuthServerGuard`
+  rejects (500): a success that reports `cookie` from an adapter class
+  that does not declare `usesCookieCredential`; a success from a
+  declaring adapter that omits `cookie`; and a cookie success whose
+  wiring the boot audit did not verify — which includes registering
+  `AuthServerGuard` and `AUTH_ADAPTERS_TOKEN` by hand instead of through
+  `RocketsCoreModule` / `RocketsModule`. `GET`/`HEAD`/`OPTIONS` are never
+  rejected for this.
 
 What core cannot check is the other direction: an adapter that
 authenticates with a cookie but never says so is a bearer adapter as
 far as CSRF is concerned. `FirebaseSessionCookieAdapter` declares and
 reports its cookie.
 
-**`requireCsrf` — making `@AuthSession()` enforce something.** The
+**`requireCsrf` — the opt-in audit of `@AuthSession()` routes.** It is
+separate from the mandatory check above: that one protects every write a
+declared cookie adapter authenticates; this one only asks whether
+annotated routes have a CSRF guard at all. The
 decorator is inert metadata until a guard reads it: an app can mark every
 cookie-authenticated write `@AuthSession()`, never register `CsrfGuard`,
 and boot perfectly clean with no CSRF check anywhere. Declaring
@@ -2157,7 +2173,9 @@ fail-open-shaped:
   It cannot verify the other direction — that every route which *should*
   be `@AuthSession()` is decorated — because nothing in the metadata
   says which routes are cookie-authenticated. Marking session routes is
-  still the author's call, and CSRF protection remains opt-in overall.
+  still the author's call. This only concerns annotated routes: writes a
+  declared cookie adapter authenticates are protected regardless, by the
+  mandatory check above.
 - It only sees **global** guards (`APP_GUARD`, including request-scoped
   ones). A `@UseGuards(MyCsrfGuard)` on a controller is invisible to the
   audit, so listing that class in `csrfGuards` will not satisfy the

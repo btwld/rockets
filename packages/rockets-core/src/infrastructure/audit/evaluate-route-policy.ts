@@ -323,11 +323,14 @@ export function schemaPipeViolations(
 
 /**
  * Always-on rule, independent of any declared policy: an adapter chain
- * that can authenticate with a cookie (`usesCookieCredential`) needs a
- * recognised CSRF guard registered GLOBALLY and running AFTER an
- * authentication guard. Absent, nothing stops a cross-site form post
- * carrying the cookie; ordered first, the CSRF guard runs before the
- * cookie that authenticated the request is known and lets it through.
+ * that can authenticate with a cookie (a class declaring
+ * `usesCookieCredential`) needs the built-in `CsrfGuard` registered
+ * GLOBALLY and running AFTER the final global `AuthServerGuard` — the
+ * guard that runs the adapter chain and records which cookie
+ * authenticated the request. A custom guard in `routePolicy.csrfGuards`
+ * does not count here: nothing says it binds to that cookie. Absent, a
+ * cross-site form post carrying the cookie is accepted; ordered first,
+ * `CsrfGuard` runs before the cookie is known and lets it through.
  *
  * `guards` must be in execution order — singleton global guards first,
  * then request-scoped ones, which is how Nest runs them.
@@ -336,33 +339,38 @@ export function cookieCredentialViolations(args: {
   readonly cookieAdapters: readonly string[];
   readonly guards: ReadonlyArray<{
     readonly name: string;
-    readonly isAuth: boolean;
-    readonly isCsrf: boolean;
+    readonly runsAdapterChain: boolean;
+    readonly verifiesCookieCredential: boolean;
   }>;
 }): readonly RoutePolicyViolation[] {
   if (args.cookieAdapters.length === 0) return [];
 
-  const firstAuth = args.guards.findIndex((guard) => guard.isAuth);
-  const csrfGuards = args.guards.filter((guard) => guard.isCsrf);
+  let lastChain = -1;
+  args.guards.forEach((guard, index) => {
+    if (guard.runsAdapterChain) lastChain = index;
+  });
+  const csrfGuards = args.guards.filter(
+    (guard) => guard.verifiesCookieCredential,
+  );
   if (
-    firstAuth !== -1 &&
-    args.guards.some((guard, index) => guard.isCsrf && index > firstAuth)
+    lastChain !== -1 &&
+    args.guards.some(
+      (guard, index) => guard.verifiesCookieCredential && index > lastChain,
+    )
   ) {
     return [];
   }
 
   const problem =
-    csrfGuards.length === 0
-      ? 'but the application registers no global CSRF guard, so a ' +
-        'cross-site request carrying that cookie is accepted.'
-      : firstAuth === -1
-      ? 'but no global authentication guard runs before the CSRF guard ' +
-        `(${csrfGuards.map((guard) => guard.name).join(', ')}), so it ` +
-        'never learns which cookie authenticated the request.'
-      : `but the CSRF guard (${csrfGuards
-          .map((guard) => guard.name)
-          .join(', ')}) runs BEFORE the authentication guard ` +
-        `(${args.guards[firstAuth].name}), so it never learns which ` +
+    lastChain === -1
+      ? 'but no global `AuthServerGuard` runs the adapter chain, so no ' +
+        'guard records which cookie authenticated the request.'
+      : csrfGuards.length === 0
+      ? 'but the application registers no global `CsrfGuard`, so a ' +
+        'cross-site request carrying that cookie is accepted. A guard ' +
+        'listed in `routePolicy.csrfGuards` does not count here.'
+      : `but \`CsrfGuard\` runs BEFORE the final \`AuthServerGuard\` ` +
+        `(${args.guards[lastChain].name}), so it never learns which ` +
         'cookie authenticated the request.';
 
   return [
@@ -374,9 +382,8 @@ export function cookieCredentialViolations(args: {
         `${args.cookieAdapters.join(', ')} authenticate${
           args.cookieAdapters.length === 1 ? 's' : ''
         } with a cookie (\`usesCookieCredential\`), ${problem} Register ` +
-        '`CsrfGuard` as an APP_GUARD AFTER `AuthServerGuard`, with ' +
-        '`CSRF_GUARD_OPTIONS_TOKEN`; a guard of your own must also be ' +
-        'listed in `routePolicy.csrfGuards`.',
+        '`CsrfGuard` as a singleton APP_GUARD AFTER `AuthServerGuard`, ' +
+        'with `CSRF_GUARD_OPTIONS_TOKEN`.',
     },
   ];
 }

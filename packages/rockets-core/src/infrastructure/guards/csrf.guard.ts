@@ -17,6 +17,14 @@ import { verifyCsrfToken } from '../auth/csrf-token';
 import { CSRF_GUARD_OPTIONS_TOKEN } from '../../rockets-core.constants';
 
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Whether `method` is exempt from CSRF (`GET`/`HEAD`/`OPTIONS`). Shared
+ * with `AuthServerGuard` so both guards agree on what a write is.
+ */
+export function isCsrfSafeMethod(method: string | undefined): boolean {
+  return SAFE_METHODS.has((method ?? 'GET').toUpperCase());
+}
 const DEFAULT_HEADER_NAME = 'x-csrf-token';
 
 /**
@@ -74,8 +82,8 @@ interface NativeRequest {
  * Register it ALONGSIDE `AuthServerGuard`, not instead of it, and AFTER
  * it: this guard authenticates nothing, and it learns which cookie
  * authenticated the request from `AuthServerGuard`. The route audit fails
- * the boot when a cookie adapter is in the chain and no CSRF guard runs
- * after the authentication guard. `GET`/`HEAD`/`OPTIONS` are exempt on
+ * the boot when a cookie adapter is in the chain and this guard does not
+ * run globally after `AuthServerGuard`. `GET`/`HEAD`/`OPTIONS` are exempt on
  * every route (per OWASP guidance: CSRF is a state-change attack, a safe
  * method has nothing to protect).
  *
@@ -132,8 +140,7 @@ export class CsrfGuard implements CanActivate {
       return true;
     }
 
-    const method = (request.method ?? 'GET').toUpperCase();
-    if (SAFE_METHODS.has(method)) {
+    if (isCsrfSafeMethod(request.method)) {
       return true;
     }
 

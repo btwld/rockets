@@ -40,8 +40,8 @@ export const DEFAULT_SESSION_COOKIE_NAME = '__session';
  * adapter authenticates the cookie and reports it, and `CsrfGuard`
  * verifies every state-changing request that cookie authenticated (a
  * browser attaches it cross-site; a bearer header it never does). With
- * this adapter in the chain and no CSRF guard after the auth guard, the
- * boot fails. See `CONFIGURATION.md` §7c.
+ * this adapter in the chain and no `CsrfGuard` after `AuthServerGuard`,
+ * the boot fails. See `CONFIGURATION.md` §7c.
  *
  * Only registered by `FirebaseAuthModule` when `sessionCookie` module
  * options are set — a bearer-only app that never configures it gets no
@@ -50,10 +50,10 @@ export const DEFAULT_SESSION_COOKIE_NAME = '__session';
 @Injectable()
 export class FirebaseSessionCookieAdapter implements AuthAdapterInterface {
   /**
-   * Declares the cookie credential to core: the boot fails unless a CSRF
-   * guard runs after the authentication guard.
+   * Declares the cookie credential to core: the boot fails unless
+   * `CsrfGuard` runs globally after `AuthServerGuard`.
    */
-  readonly usesCookieCredential = true;
+  static readonly usesCookieCredential = true;
   private readonly logger = new Logger(FirebaseSessionCookieAdapter.name);
   private readonly cookieName: string;
   private readonly checkRevoked: boolean;

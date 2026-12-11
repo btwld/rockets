@@ -17,9 +17,8 @@ export interface AuthRequest {
 }
 
 /**
- * The cookie that authenticated a request — reported by an adapter whose
- * credential a browser attaches on its own (see
- * {@link AuthAdapterInterface.usesCookieCredential}).
+ * The cookie that authenticated a request, reported by an adapter class
+ * that declares `static readonly usesCookieCredential = true`.
  *
  * `AuthServerGuard` carries it on the request so `CsrfGuard` enforces the
  * double-submit check on every state-changing request this cookie
@@ -41,8 +40,9 @@ export interface AuthCookieCredential {
  *   adapter). The guard moves on to the next adapter in the chain.
  * - `matched: true` + `user` — the adapter recognised AND validated
  *   the credential. The guard stops and stamps `req.user`. An adapter
- *   that authenticated with a cookie also returns `cookie`, which
- *   subjects the request to CSRF verification.
+ *   that declares `usesCookieCredential` must also say which credential
+ *   it used: `cookie` when a cookie authenticated the request (CSRF then
+ *   applies), `cookie: null` when another credential did.
  * - `matched: true` + `error` — the adapter recognised the credential
  *   format but rejected it (expired, revoked, bad signature, …).
  *   The guard stops with that exception. We deliberately do NOT try
@@ -53,8 +53,11 @@ export type AuthAttemptResult =
   | {
       readonly matched: true;
       readonly user: AuthorizedUser;
-      /** Set when a cookie authenticated the request; omit otherwise. */
-      readonly cookie?: AuthCookieCredential;
+      /**
+       * The authenticating cookie, or `null` for a non-cookie credential.
+       * Required on every success of a cookie-declaring adapter.
+       */
+      readonly cookie?: AuthCookieCredential | null;
     }
   | { readonly matched: true; readonly error: HttpException };
 
@@ -71,21 +74,15 @@ export type AuthAttemptResult =
  * stops on the first conclusive result. Core has NO knowledge of
  * wire formats — every format assumption is implemented inside
  * individual adapters.
+ *
+ * An adapter that can authenticate with a cookie declares it on the
+ * CLASS — `static readonly usesCookieCredential = true` — and reports
+ * its credential source on every success (`cookie` or `cookie: null`).
+ * The class declaration is static so the boot audit can read it from the
+ * `auth` configuration without resolving the adapter: the boot fails
+ * unless the built-in `CsrfGuard` runs globally after `AuthServerGuard`.
  */
 export interface AuthAdapterInterface {
-  /**
-   * `true` when this adapter can authenticate a request with a cookie.
-   *
-   * A browser attaches cookies to cross-site requests by itself, so a
-   * cookie-authenticated write is forgeable unless CSRF is enforced. The
-   * declaration makes that boot-checkable: an adapter chain containing a
-   * cookie adapter fails the boot unless a recognised CSRF guard is
-   * registered globally AFTER the authentication guard. Such an adapter
-   * must also return `cookie` from every success that the cookie produced
-   * — `AuthServerGuard` rejects a `cookie` result from an adapter that did
-   * not declare this, because the boot check never saw it.
-   */
-  readonly usesCookieCredential?: boolean;
   /**
    * Attempt to authenticate the incoming request.
    *
