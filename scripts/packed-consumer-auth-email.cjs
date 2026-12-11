@@ -8,23 +8,32 @@
 require('reflect-metadata');
 
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { isAbsolute, sep } = require('node:path');
+const { readFileSync, realpathSync } = require('node:fs');
+const { dirname, isAbsolute, sep } = require('node:path');
 const Handlebars = require('handlebars');
 const {
   RocketsAuthNotificationService,
   rocketsAuthOptionsDefaultConfig,
 } = require('@concepta/rockets-auth');
 
-const installRoot = `${sep}node_modules${sep}@concepta${sep}rockets-auth${sep}`;
+// Real path of the package this consumer installed. Comparing real paths
+// rejects a template path that reaches the workspace through a symlink.
+const installRoot = realpathSync(
+  dirname(require.resolve('@concepta/rockets-auth/package.json')),
+);
+assert.ok(
+  installRoot.includes(`${sep}node_modules${sep}@concepta${sep}rockets-auth`),
+  `@concepta/rockets-auth resolved outside node_modules: ${installRoot}`,
+);
 const defaults = rocketsAuthOptionsDefaultConfig.useFactory();
 const { templates } = defaults.email;
 
 function render(fileName, context) {
   assert.ok(isAbsolute(fileName), `${fileName} is not absolute`);
+  const realFileName = realpathSync(fileName);
   assert.ok(
-    fileName.includes(installRoot),
-    `${fileName} is not inside the installed @concepta/rockets-auth`,
+    realFileName.startsWith(`${installRoot}${sep}`),
+    `${realFileName} is not inside the installed package ${installRoot}`,
   );
   return Handlebars.compile(readFileSync(fileName, 'utf8'), {
     strict: false,
@@ -37,7 +46,11 @@ async function main() {
     passcode: 'OTP-PASSCODE-1',
     tokenUrl: 'https://app.test/OTP-PASSCODE-1',
   });
-  assert.match(otp, /OTP-PASSCODE-1/);
+  assert.match(
+    otp,
+    /Your verification code is: <strong>OTP-PASSCODE-1<\/strong>/,
+    'OTP does not show the passcode as its verification code',
+  );
   assert.doesNotMatch(otp, /src=""/, 'OTP renders an empty logo');
   assert.doesNotMatch(otp, /expire on \./, 'OTP renders an empty expiry');
 
