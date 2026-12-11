@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { describe, it, expect, afterEach } from 'vitest';
 import { rocketsAuthOptionsDefaultConfig } from './rockets-auth-options-default.config';
 
@@ -43,5 +45,19 @@ describe('rocketsAuthOptionsDefaultConfig', () => {
     expect(cfg.email?.tokenUrlFormatter?.('https://x', 'CODE')).toBe(
       'https://x/CODE',
     );
+  });
+
+  it('points every default template at a shipped, absolute asset path', () => {
+    const { templates } = rocketsAuthOptionsDefaultConfig.useFactory().email;
+    const fileNames = [
+      templates.sendOtp.fileName,
+      templates.invitation.fileName,
+      templates.invitationAccepted.fileName,
+    ];
+    expect(new Set(fileNames).size).toBe(3);
+    for (const fileName of fileNames) {
+      expect(isAbsolute(fileName)).toBe(true);
+      expect(existsSync(fileName)).toBe(true);
+    }
   });
 });

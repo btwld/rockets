@@ -78,18 +78,29 @@
         
         <p>You have received an invitation to join our platform. We're excited to have you on board!</p>
         
+        {{#if tokenUrl}}
         <p>To complete your registration and accept this invitation, please click the button below:</p>
         
         <div class="cta-container">
             <a href="{{tokenUrl}}" class="cta-button">Accept Invitation</a>
         </div>
+        {{else}}
+        <p>To complete your registration and accept this invitation, use the following details:</p>
         
-        <p class="expiry">This invitation link will expire on <strong>{{tokenExp}}</strong></p>
+        <p>Invitation code: <strong>{{code}}</strong></p>
+        <p>Passcode: <strong>{{passcode}}</strong></p>
+        {{/if}}
+        
+        {{#if tokenExp}}
+        <p class="expiry">This invitation will expire on <strong>{{tokenExp}}</strong></p>
+        {{/if}}
         
         <div class="footer">
             <p>If you didn't expect this invitation, you can safely ignore this email.</p>
+            {{#if tokenUrl}}
             <p>If you're having trouble with the button above, copy and paste the following URL into your web browser:</p>
             <p style="word-break: break-all; font-size: 0.8em;">{{tokenUrl}}</p>
+            {{/if}}
         </div>
     </div>
 </body>
