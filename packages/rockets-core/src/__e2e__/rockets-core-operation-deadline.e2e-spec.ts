@@ -121,9 +121,14 @@ function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** Held by the request-scoped provider factory and by the output refinement. */
+/** Held by the request-scoped provider factory, the output refinement, and a handler. */
 let providerGate = createGate();
 let outputGate = createGate();
+let handlerGate = createGate();
+let handlerFinished = createGate();
+/** How many times the held output refinement ran, and whether it rejects. */
+let outputRuns = 0;
+let outputRejects = false;
 let heldRequest: http.IncomingMessage | undefined;
 let handlerConstructed = createGate();
 let handlerStarts = 0;
@@ -143,8 +148,10 @@ class HeldDiHandler {
 }
 
 const heldOutput = z.object({ ok: z.boolean() }).refine(async () => {
+  outputRuns += 1;
   outputGate.enter();
   await outputGate.released;
+  if (outputRejects) throw new Error('boom-from-validator');
   return true;
 });
 
@@ -227,6 +234,18 @@ const deadlineOps = operationResource({
       deadlineMs: 5000,
       output: heldOutput,
       handler: () => ({ ok: true }),
+    }),
+    // The handler itself is held past the deadline; once released, it
+    // returns a value that must never reach output validation.
+    heldHandlerDeadline: op.read({
+      path: 'held-handler-deadline',
+      deadlineMs: 30,
+      output: heldOutput,
+      handler: async () => {
+        await handlerGate.released;
+        handlerFinished.enter();
+        return { ok: true };
+      },
     }),
     // Starts immediately and rejects after the deadline already answered
     // 504 — nothing awaits it by then except the race's observer.
@@ -339,6 +358,10 @@ describe('operationResource deadline / disconnect signal (e2e, issue #78)', () =
   beforeEach(() => {
     providerGate = createGate();
     outputGate = createGate();
+    handlerGate = createGate();
+    handlerFinished = createGate();
+    outputRuns = 0;
+    outputRejects = false;
     handlerConstructed = createGate();
     heldRequest = undefined;
     handlerStarts = 0;
@@ -348,6 +371,7 @@ describe('operationResource deadline / disconnect signal (e2e, issue #78)', () =
     // Never leave server work parked on a gate past its test.
     providerGate.release();
     outputGate.release();
+    handlerGate.release();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(unhandledRejections).toEqual([]);
   });
@@ -451,6 +475,38 @@ describe('operationResource deadline / disconnect signal (e2e, issue #78)', () =
 
     const res = await within(response, 1000, '504 while validation is held');
     expect(res.status).toBe(504);
+  });
+
+  it('handles a held output validator that rejects after the 504, running it once', async () => {
+    outputRejects = true;
+    const response = request(app.getHttpServer())
+      .get('/deadline-ops/held-output-deadline')
+      .then((res) => res);
+    await within(outputGate.entered, 1000, 'output validation entry');
+
+    const res = await within(response, 1000, '504 while validation is held');
+    expect(res.status).toBe(504);
+
+    outputGate.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(outputRuns).toBe(1);
+    expect(unhandledRejections).toEqual([]);
+  });
+
+  it('never starts output validation for a handler that finishes after its 504', async () => {
+    const res = await within(
+      request(app.getHttpServer())
+        .get('/deadline-ops/held-handler-deadline')
+        .then((r) => r),
+      1000,
+      '504 while the handler is held',
+    );
+    expect(res.status).toBe(504);
+
+    handlerGate.release();
+    await within(handlerFinished.entered, 1000, 'handler completion');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(outputRuns).toBe(0);
   });
 
   it('returns the validated output when held validation completes inside the deadline', async () => {

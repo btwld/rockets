@@ -316,11 +316,15 @@ async function applyOutputSchema(
   if (value === null || value === undefined) {
     throw outputValidationError(label, `handler returned ${String(value)}`);
   }
-  const result = await schema['~standard'].validate(value);
-  if (result.issues !== undefined) {
-    throw outputValidationError(label, result.issues);
+  // One async parse, not Standard Schema `validate`: zod's `validate`
+  // tries a sync parse first and retries async, so an async refinement
+  // runs twice and the first run's promise is never observed — its later
+  // rejection is a process-level unhandled rejection.
+  const result = await schema.safeParseAsync(value);
+  if (!result.success) {
+    throw outputValidationError(label, result.error.issues);
   }
-  return result.value;
+  return result.data;
 }
 
 /**
@@ -940,6 +944,8 @@ function attachOperationMethod(
       if (operation.output === false) {
         return result;
       }
+      // A handler that finished after its 504 must not start validation.
+      assertNotCancelled();
       return await applyOutputSchema(operation.output, result, label);
     };
 
