@@ -17,13 +17,32 @@ export interface AuthRequest {
 }
 
 /**
+ * The cookie that authenticated a request, reported by an adapter class
+ * that declares `static readonly usesCookieCredential = true`.
+ *
+ * `AuthServerGuard` carries it on the request so `CsrfGuard` enforces the
+ * double-submit check on every state-changing request this cookie
+ * authenticated, and verifies the token against THIS cookie value rather
+ * than whatever cookie its own options name.
+ */
+export interface AuthCookieCredential {
+  /** Name of the cookie the adapter read. */
+  readonly name: string;
+  /** The exact value the adapter validated. */
+  readonly value: string;
+}
+
+/**
  * Outcome of one adapter's attempt to authenticate a request.
  *
  * - `matched: false` — the adapter looked at the request and decided
  *   it is not for it (e.g. no `X-API-Key` header for an API-key
  *   adapter). The guard moves on to the next adapter in the chain.
  * - `matched: true` + `user` — the adapter recognised AND validated
- *   the credential. The guard stops and stamps `req.user`.
+ *   the credential. The guard stops and stamps `req.user`. An adapter
+ *   that declares `usesCookieCredential` must also say which credential
+ *   it used: `cookie` when a cookie authenticated the request (CSRF then
+ *   applies), `cookie: null` when another credential did.
  * - `matched: true` + `error` — the adapter recognised the credential
  *   format but rejected it (expired, revoked, bad signature, …).
  *   The guard stops with that exception. We deliberately do NOT try
@@ -31,7 +50,15 @@ export interface AuthRequest {
  */
 export type AuthAttemptResult =
   | { readonly matched: false }
-  | { readonly matched: true; readonly user: AuthorizedUser }
+  | {
+      readonly matched: true;
+      readonly user: AuthorizedUser;
+      /**
+       * The authenticating cookie, or `null` for a non-cookie credential.
+       * Required on every success of a cookie-declaring adapter.
+       */
+      readonly cookie?: AuthCookieCredential | null;
+    }
   | { readonly matched: true; readonly error: HttpException };
 
 /**
@@ -47,6 +74,14 @@ export type AuthAttemptResult =
  * stops on the first conclusive result. Core has NO knowledge of
  * wire formats — every format assumption is implemented inside
  * individual adapters.
+ *
+ * An adapter that can authenticate with a cookie declares it on the
+ * CLASS — `static readonly usesCookieCredential = true` — and reports
+ * its credential source on every success (`cookie` or `cookie: null`).
+ * The boot audit and `AuthServerGuard` both read it from the adapter
+ * instance Nest resolves (a `useClass` subclass inherits it): the boot
+ * fails unless the built-in `CsrfGuard` runs globally after
+ * `AuthServerGuard`.
  */
 export interface AuthAdapterInterface {
   /**

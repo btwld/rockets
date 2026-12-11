@@ -390,7 +390,13 @@ describe(FirebaseSessionCookieAdapter.name, () => {
       });
 
       const result = await adapter.authenticate(makeRequest('__session=valid'));
-      expect(result).toMatchObject({ matched: true });
+      // The cookie is reported so CsrfGuard binds its check to it, and the
+      // adapter declares it so the boot requires a CSRF guard.
+      expect(FirebaseSessionCookieAdapter.usesCookieCredential).toBe(true);
+      expect(result).toMatchObject({
+        matched: true,
+        cookie: { name: '__session', value: 'valid' },
+      });
       if ('user' in result) {
         expect(result.user.id).toBe('fb-uid-123');
         expect(result.user.email).toBe('jane@example.com');
