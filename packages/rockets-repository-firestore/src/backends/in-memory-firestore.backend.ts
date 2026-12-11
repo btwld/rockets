@@ -11,19 +11,68 @@ import type {
 } from '../interfaces/firestore-backend.interface';
 import type { FirestoreQueryBranch } from '../interfaces/firestore-query.interface';
 import type { FirestoreTransactionHandle } from '../interfaces/firestore-transaction-handle.interface';
-import type { FirestoreWritePrecondition } from '../interfaces/firestore-write.interface';
-import { isFirestoreIncrementSentinel } from '../interfaces/firestore-write.interface';
+import {
+  isFirestoreIncrementSentinel,
+  toFirestoreTimestampParts,
+  type FirestoreTimestampLike,
+  type FirestoreWritePrecondition,
+} from '../interfaces/firestore-write.interface';
 import { applyFirestorePostFilters } from '../repository/firestore-post-filter';
 import { applyFirestoreFilters } from '../repository/firestore-row-filter';
 import { sortFirestoreRows } from '../repository/firestore-sort';
 import { FirestoreTransactionWriteCounter } from '../transaction/firestore-transaction-write-counter';
+import { firestoreValuesEqual } from '../repository/firestore-value';
+import {
+  applyFirestoreUpdateLeaves,
+  firestoreUpdateLeaves,
+} from '../utils/firestore-merge.util';
 
 type TimedCollectionStore = Map<string, StoredDocument>;
 type TimedStoreMap = Map<string, TimedCollectionStore>;
 
 interface StoredDocument {
   readonly data: Record<string, unknown>;
-  readonly updateTime: Date;
+  /** Update time at Firestore precision (seconds + nanoseconds). */
+  readonly updateTime: FirestoreTimestampLike;
+}
+
+const NANOS_PER_SECOND = 1_000_000_000;
+/** Firestore update times have microsecond precision. */
+const UPDATE_TIME_STEP_NANOS = 1_000;
+
+function compareTimestamps(
+  left: FirestoreTimestampLike,
+  right: FirestoreTimestampLike,
+): number {
+  return left.seconds !== right.seconds
+    ? left.seconds - right.seconds
+    : left.nanoseconds - right.nanoseconds;
+}
+
+/**
+ * Issues strictly increasing update times, like Firestore does per document:
+ * two writes in the same millisecond still get distinct times, so a
+ * `lastUpdateTime` read before the second one is stale.
+ */
+class UpdateClock {
+  private last: FirestoreTimestampLike = { seconds: 0, nanoseconds: 0 };
+
+  next(): FirestoreTimestampLike {
+    const now = toFirestoreTimestampParts(new Date());
+    if (compareTimestamps(now, this.last) > 0) {
+      this.last = now;
+    } else {
+      const nanoseconds = this.last.nanoseconds + UPDATE_TIME_STEP_NANOS;
+      this.last =
+        nanoseconds < NANOS_PER_SECOND
+          ? { seconds: this.last.seconds, nanoseconds }
+          : {
+              seconds: this.last.seconds + 1,
+              nanoseconds: nanoseconds - NANOS_PER_SECOND,
+            };
+    }
+    return this.last;
+  }
 }
 
 function cloneStores(source: TimedStoreMap): TimedStoreMap {
@@ -33,7 +82,7 @@ function cloneStores(source: TimedStoreMap): TimedStoreMap {
     for (const [id, row] of docs) {
       cloned.set(id, {
         data: { ...row.data },
-        updateTime: new Date(row.updateTime.getTime()),
+        updateTime: row.updateTime,
       });
     }
     next.set(collection, cloned);
@@ -65,18 +114,154 @@ function applyWriteData(
       const currentNumber = typeof existing === 'number' ? existing : 0;
       base[key] = currentNumber + value.__firestoreIncrement;
     } else {
-      base[key] = value;
+      base[key] = merge ? mergeMapValue(base[key], value) : value;
     }
   }
   return base;
 }
 
-function assertPrecondition(
-  collection: string,
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * `set({ merge: true })` below the top level, as Admin applies it: a
+ * non-empty plain map merges into the stored map; anything else (an empty
+ * map included) replaces the value. Increments are applied at the top level
+ * only, as before — a nested sentinel is stored as given, as Admin's
+ * top-level serialisation stores it.
+ */
+function mergeMapValue(existing: unknown, value: unknown): unknown {
+  if (
+    !isPlainRecord(value) ||
+    isFirestoreIncrementSentinel(value) ||
+    Object.keys(value).length === 0
+  ) {
+    return value;
+  }
+  const next: Record<string, unknown> = isPlainRecord(existing)
+    ? { ...existing }
+    : {};
+  for (const [key, child] of Object.entries(value)) {
+    next[key] = mergeMapValue(next[key], child);
+  }
+  return next;
+}
+
+/**
+ * The stored document after a `set`. A preconditioned merge has update
+ * semantics and applies field paths like Admin `update()` (see
+ * {@link firestoreUpdateLeaves}); every other `set` keeps the top-level
+ * merge above.
+ */
+function setDocumentData(
+  current: StoredDocument | undefined,
   documentId: string,
-  existing: StoredDocument | undefined,
+  data: Record<string, unknown>,
+  merge: boolean,
+  precondition: FirestoreWritePrecondition | undefined,
+): Record<string, unknown> {
+  const next =
+    precondition !== undefined
+      ? applyFirestoreUpdateLeaves(current?.data, firestoreUpdateLeaves(data))
+      : applyWriteData(current?.data, data, merge);
+  return { ...next, id: documentId };
+}
+
+/**
+ * Firestore keeps a document's update time when a write leaves its data
+ * unchanged, so a `lastUpdateTime` read before a no-op write still matches.
+ */
+function nextUpdateTime(
+  current: StoredDocument | undefined,
+  data: Record<string, unknown>,
+  clock: UpdateClock,
+): FirestoreTimestampLike {
+  return current !== undefined && storedValuesIdentical(current.data, data)
+    ? current.updateTime
+    : clock.next();
+}
+
+/**
+ * A time value at Firestore precision: a `Date` (milliseconds) or an SDK
+ * `Timestamp`-like value carrying `seconds` and `nanoseconds`.
+ */
+function storedTime(value: unknown): FirestoreTimestampLike | undefined {
+  if (value instanceof Date) {
+    // Unvalidated: a stored value is compared, never rejected. An invalid
+    // Date yields NaN parts, which compare unequal.
+    const millis = value.getTime();
+    const seconds = Math.floor(millis / 1000);
+    return { seconds, nanoseconds: (millis - seconds * 1000) * 1_000_000 };
+  }
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'toDate' in value &&
+    typeof value.toDate === 'function' &&
+    'seconds' in value &&
+    typeof value.seconds === 'number' &&
+    'nanoseconds' in value &&
+    typeof value.nanoseconds === 'number'
+  ) {
+    return { seconds: value.seconds, nanoseconds: value.nanoseconds };
+  }
+  return undefined;
+}
+
+/**
+ * Whether a write left the stored data unchanged. Times are compared to the
+ * nanosecond — `firestoreValuesEqual` compares them as millisecond `Date`s,
+ * which would keep the version across a sub-millisecond change.
+ */
+function storedValuesIdentical(left: unknown, right: unknown): boolean {
+  const leftTime = storedTime(left);
+  const rightTime = storedTime(right);
+  if (leftTime !== undefined || rightTime !== undefined) {
+    return (
+      leftTime !== undefined &&
+      rightTime !== undefined &&
+      compareTimestamps(leftTime, rightTime) === 0
+    );
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => storedValuesIdentical(value, right[index]))
+    );
+  }
+  if (isPlainRecord(left) || isPlainRecord(right)) {
+    if (!isPlainRecord(left) || !isPlainRecord(right)) {
+      return false;
+    }
+    const keys = Object.keys(left);
+    return (
+      keys.length === Object.keys(right).length &&
+      keys.every(
+        (key) =>
+          Object.prototype.hasOwnProperty.call(right, key) &&
+          storedValuesIdentical(left[key], right[key]),
+      )
+    );
+  }
+  return firestoreValuesEqual(left, right);
+}
+
+/**
+ * Shape checks that Admin performs before it contacts the server, so a
+ * malformed precondition is rejected the same way whether or not the
+ * document exists.
+ */
+function assertPreconditionShape(
   precondition: FirestoreWritePrecondition | undefined,
   mode: 'set' | 'delete',
+  merge: boolean,
 ): void {
   if (precondition === undefined) {
     return;
@@ -89,12 +274,34 @@ function assertPrecondition(
       'Firestore precondition cannot set both lastUpdateTime and exists',
     );
   }
+  if (precondition.exists === false && mode === 'set') {
+    throw new FirestoreInvalidPreconditionException(
+      'Firestore set/update precondition cannot require exists: false — use create()',
+    );
+  }
+  if (precondition.lastUpdateTime !== undefined) {
+    toFirestoreTimestampParts(precondition.lastUpdateTime);
+  }
+  if (mode === 'set' && !merge) {
+    throw new FirestoreInvalidPreconditionException(
+      'Firestore preconditioned set requires merge: true (update semantics)',
+    );
+  }
+}
+
+function assertPrecondition(
+  collection: string,
+  documentId: string,
+  existing: StoredDocument | undefined,
+  precondition: FirestoreWritePrecondition | undefined,
+  mode: 'set' | 'delete',
+  merge = true,
+): void {
+  assertPreconditionShape(precondition, mode, merge);
+  if (precondition === undefined) {
+    return;
+  }
   if (precondition.exists === false) {
-    if (mode === 'set') {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore set/update precondition cannot require exists: false — use create()',
-      );
-    }
     if (existing !== undefined) {
       throw new FirestorePreconditionFailedException(collection, documentId);
     }
@@ -110,7 +317,10 @@ function assertPrecondition(
   if (
     precondition.lastUpdateTime !== undefined &&
     (existing === undefined ||
-      existing.updateTime.getTime() !== precondition.lastUpdateTime.getTime())
+      compareTimestamps(
+        existing.updateTime,
+        toFirestoreTimestampParts(precondition.lastUpdateTime),
+      ) !== 0)
   ) {
     throw new FirestorePreconditionFailedException(collection, documentId);
   }
@@ -120,7 +330,10 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
   private wrote = false;
   private readonly writes = new FirestoreTransactionWriteCounter();
 
-  constructor(private readonly stores: TimedStoreMap) {}
+  constructor(
+    private readonly stores: TimedStoreMap,
+    private readonly clock: UpdateClock,
+  ) {}
 
   async get(
     collection: string,
@@ -148,7 +361,7 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
     this.writes.recordWrite();
     store.set(documentId, {
       data: applyWriteData(undefined, { ...data, id: documentId }, false),
-      updateTime: new Date(),
+      updateTime: this.clock.next(),
     });
     this.wrote = true;
   }
@@ -162,19 +375,25 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
   ): Promise<void> {
     const store = collectionStore(this.stores, collection);
     const current = store.get(documentId);
-    if (precondition !== undefined && !merge) {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore preconditioned set requires merge: true (update semantics)',
-      );
-    }
-    assertPrecondition(collection, documentId, current, precondition, 'set');
+    assertPrecondition(
+      collection,
+      documentId,
+      current,
+      precondition,
+      'set',
+      merge,
+    );
+    const next = setDocumentData(
+      current,
+      documentId,
+      data,
+      merge,
+      precondition,
+    );
     this.writes.recordWrite();
     store.set(documentId, {
-      data: {
-        ...applyWriteData(current?.data, data, merge),
-        id: documentId,
-      },
-      updateTime: new Date(),
+      data: next,
+      updateTime: nextUpdateTime(current, next, this.clock),
     });
     this.wrote = true;
   }
@@ -269,6 +488,7 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
 export class InMemoryFirestoreBackend implements FirestoreBackend {
   private stores: TimedStoreMap = new Map();
   private generation = 0;
+  private readonly clock = new UpdateClock();
 
   private rootCollectionStore(collection: string): TimedCollectionStore {
     return collectionStore(this.stores, collection);
@@ -290,18 +510,24 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
   ): Promise<void> {
     const store = this.rootCollectionStore(collection);
     const current = store.get(documentId);
-    if (precondition !== undefined && !merge) {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore preconditioned set requires merge: true (update semantics)',
-      );
-    }
-    assertPrecondition(collection, documentId, current, precondition, 'set');
+    assertPrecondition(
+      collection,
+      documentId,
+      current,
+      precondition,
+      'set',
+      merge,
+    );
+    const next = setDocumentData(
+      current,
+      documentId,
+      data,
+      merge,
+      precondition,
+    );
     store.set(documentId, {
-      data: {
-        ...applyWriteData(current?.data, data, merge),
-        id: documentId,
-      },
-      updateTime: new Date(),
+      data: next,
+      updateTime: nextUpdateTime(current, next, this.clock),
     });
     this.generation += 1;
   }
@@ -318,7 +544,7 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
     }
     store.set(documentId, {
       data: applyWriteData(undefined, { ...data, id: documentId }, false),
-      updateTime: new Date(),
+      updateTime: this.clock.next(),
     });
     this.generation += 1;
   }
@@ -375,7 +601,7 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
   ): Promise<T> {
     const startedAt = this.generation;
     const working = cloneStores(this.stores);
-    const handle = new InMemoryFirestoreTransactionHandle(working);
+    const handle = new InMemoryFirestoreTransactionHandle(working, this.clock);
     const result = await fn(handle);
     if (this.generation !== startedAt) {
       throw new Error(
@@ -413,7 +639,7 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
             { ...operation.data, id: operation.id },
             false,
           ),
-          updateTime: new Date(),
+          updateTime: this.clock.next(),
         });
       } else {
         store.delete(operation.id);

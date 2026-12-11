@@ -1,6 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import {
+  Injectable,
+  UnauthorizedException,
+  type INestApplication,
+} from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import {
+  AuthServerGuard,
+  defineAuthAdapter,
+  defineResource,
+  extractBearerToken,
+  OwnerScopeHook,
+  OwnerStampHook,
+  RocketsCoreModule,
+  type AuthAdapterInterface,
+  type AuthAttemptResult,
+  type AuthRequest,
+  withOpenApi,
+} from '@concepta/rockets-core';
+import request from 'supertest';
+import { z } from 'zod';
 import { Test } from '@nestjs/testing';
 import {
   getDynamicRepositoryToken,
@@ -13,7 +35,10 @@ import {
 import { AdminFirestoreBackend } from '../backends/admin-firestore.backend';
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
+import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
 import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
+import { firestoreIncrement } from '../interfaces/firestore-write.interface';
+import { defineFirestoreRepository } from '../integration/define-firestore-repository';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import type { FirestoreBranchQueryOptions } from '../interfaces/firestore-backend.interface';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
@@ -555,5 +580,527 @@ describe('Firestore repository ambient transaction (emulator)', () => {
         }),
       ]),
     );
+  });
+});
+
+describe('Firestore partial writes (emulator)', () => {
+  const admin = new AdminFirestoreBackend();
+
+  class NoteEntity {
+    id!: string;
+    title!: string;
+    body!: string;
+    profile?: { name?: string; bio?: string };
+    stats?: { n?: number; name?: string };
+    count?: number;
+    'stats.n'?: number;
+    'id.label'?: string;
+    dateRemoved!: Date | null;
+  }
+
+  beforeAll(() => {
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      throw new Error(
+        'Run this suite with `corepack yarn test:firestore-emulator`.',
+      );
+    }
+    if (getApps().length === 0) initializeApp({ projectId: 'demo-rockets' });
+  });
+
+  afterAll(async () => {
+    for (const app of getApps()) await deleteApp(app);
+  });
+
+  async function setup() {
+    const collection = `partial-${randomUUID()}`;
+    const wired = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'note',
+              entity: NoteEntity,
+              collection,
+              softDeleteField: 'dateRemoved',
+            },
+          ],
+          { backend: admin },
+        ),
+      ],
+    }).compile();
+    const repo = wired.get<RepositoryInterface<NoteEntity>>(
+      getDynamicRepositoryToken('note'),
+    );
+    if (!isFirestoreRepository<NoteEntity>(repo)) {
+      throw new Error('expected FirestoreRepository');
+    }
+    await repo.create({
+      id: 'n1',
+      title: 'Title',
+      body: 'Body',
+      profile: { name: 'Ada', bio: 'Engineer' },
+      stats: { n: 8, name: 'A' },
+      count: 5,
+    });
+    const read = async (): Promise<NoteEntity> => {
+      const row = await repo.findOne({
+        where: Where.eq('id', 'n1'),
+        withDeleted: true,
+      });
+      if (row === null) throw new Error('n1 missing');
+      return row;
+    };
+    const updateTime = async () => {
+      const snap = await getFirestore().collection(collection).doc('n1').get();
+      if (snap.updateTime === undefined) throw new Error('n1 missing');
+      return snap.updateTime;
+    };
+    return { collection, repo, read, updateTime };
+  }
+
+  it('keeps edits from two stale readers, including nested fields', async () => {
+    const { collection, repo, read } = await setup();
+    const first = await read();
+    const second = await read();
+
+    await repo.update(first, { title: 'First', profile: { name: 'Grace' } });
+    const returned = await repo.update(second, {
+      body: 'Second',
+      profile: { bio: 'Admiral' },
+    });
+
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'First',
+      body: 'Second',
+      profile: { name: 'Grace', bio: 'Admiral' },
+    });
+    expect(returned).toMatchObject({
+      title: 'Title',
+      body: 'Second',
+      profile: { name: 'Ada', bio: 'Admiral' },
+    });
+  });
+
+  it('fails instead of recreating a concurrently removed document', async () => {
+    const { collection, repo, read } = await setup();
+    const stale = await read();
+    await admin.delete(collection, 'n1');
+
+    await expect(repo.update(stale, { title: 'Ghost' })).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    await expect(repo.softDelete(stale)).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    await expect(
+      repo.restore({ ...stale, dateRemoved: new Date() }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await admin.get(collection, 'n1')).toBeNull();
+  });
+
+  it('soft delete and restore write only the marker', async () => {
+    const { collection, repo, read } = await setup();
+    const stale = await read();
+    await repo.update(await read(), { title: 'Edited' });
+
+    const removed = await repo.softDelete(stale);
+    expect(removed).toMatchObject({ title: 'Title' });
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'Edited',
+      dateRemoved: expect.any(Date),
+    });
+
+    const restored = await repo.restore(removed);
+    expect(restored.dateRemoved).toBeNull();
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'Edited',
+      dateRemoved: null,
+    });
+  });
+
+  it('returns the patched entity inside a transaction without a read-back', async () => {
+    const { collection, repo, read } = await setup();
+
+    const result = await repo.transaction(async () => {
+      const row = await read();
+      const one = await repo.update(row, { title: 'One' });
+      const two = await repo.update(one, { profile: { bio: 'Two' } });
+      return repo.softDelete(two);
+    });
+
+    expect(result).toMatchObject({
+      title: 'One',
+      profile: { name: 'Ada', bio: 'Two' },
+      dateRemoved: expect.any(Date),
+    });
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'One',
+      profile: { name: 'Ada', bio: 'Two' },
+      dateRemoved: expect.any(Date),
+    });
+  });
+
+  it('honours a sub-millisecond lastUpdateTime and rejects a stale one', async () => {
+    const { repo, read, updateTime } = await setup();
+    // Microsecond update times are rarely whole milliseconds; make bounded
+    // value-changing writes until this one is not, so both checks run.
+    let current = await updateTime();
+    for (
+      let attempt = 0;
+      attempt < 10 && current.nanoseconds % 1_000_000 === 0;
+      attempt += 1
+    ) {
+      await repo.update(await read(), { body: `Body ${attempt}` });
+      current = await updateTime();
+    }
+    expect(current.nanoseconds % 1_000_000).not.toBe(0);
+
+    // One microsecond earlier — what a reader holding an older version has.
+    const offByOne =
+      current.nanoseconds >= 1_000
+        ? { seconds: current.seconds, nanoseconds: current.nanoseconds - 1_000 }
+        : { seconds: current.seconds - 1, nanoseconds: 999_999_000 };
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Off by one' },
+        { precondition: { lastUpdateTime: offByOne } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    // Truncated to milliseconds, the same instant no longer matches.
+    // (Not `toDate()`: it rounds, and the emulator rejects a future time.)
+    const truncated = new Date(
+      current.seconds * 1000 + Math.floor(current.nanoseconds / 1_000_000),
+    );
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Date' },
+        { precondition: { lastUpdateTime: truncated } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Exact' },
+      { precondition: { lastUpdateTime: current } },
+    );
+    expect((await read()).title).toBe('Exact');
+
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Replay' },
+        { precondition: { lastUpdateTime: current } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('treats an empty precondition as exists: true and translates a commit-time failure', async () => {
+    const { collection, repo, read } = await setup();
+    const stale = await read();
+    await repo.create({ id: 'other', title: 'Before', body: 'B' });
+    await admin.delete(collection, 'n1');
+
+    await expect(
+      repo.updateWithPrecondition(
+        stale,
+        { title: 'Ghost' },
+        { precondition: {} },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await admin.get(collection, 'n1')).toBeNull();
+
+    // Inside a transaction the server checks the precondition at commit,
+    // after the body returned; the outer promise carries the same exception
+    // and the transaction's other write is rolled back.
+    await expect(
+      repo.transaction(async () => {
+        await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+        await repo.updateWithPrecondition(
+          stale,
+          { title: 'Ghost' },
+          { precondition: {} },
+        );
+      }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    await expect(
+      repo.transaction(async () => {
+        await repo.update(stale, { title: 'Ghost' });
+      }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await admin.get(collection, 'n1')).toBeNull();
+    expect(await admin.get(collection, 'other')).toMatchObject({
+      title: 'Before',
+    });
+  });
+
+  it('increments a dotted field path inside its map', async () => {
+    const { collection, repo, read } = await setup();
+
+    await repo.increment(
+      await read(),
+      'stats.n' as keyof NoteEntity & string,
+      2,
+    );
+
+    const stored = await admin.get(collection, 'n1');
+    expect(stored?.stats).toEqual({ n: 10, name: 'A' });
+    expect(stored).not.toHaveProperty(['stats.n']);
+  });
+
+  it('skips omitted nested leaves but replaces a field with an explicit empty map', async () => {
+    const { collection, repo, read } = await setup();
+
+    const returned = await repo.update(await read(), {
+      stats: { n: undefined, name: 'B' },
+    });
+    expect((await admin.get(collection, 'n1'))?.stats).toEqual({
+      n: 8,
+      name: 'B',
+    });
+    expect(returned.stats).toEqual({ n: 8, name: 'B' });
+
+    await repo.update(await read(), { profile: {} });
+    expect((await admin.get(collection, 'n1'))?.profile).toEqual({});
+  });
+
+  it('keeps a lastUpdateTime valid across a no-op write, ordinary and transactional', async () => {
+    const { repo, read, updateTime } = await setup();
+    const before = await updateTime();
+
+    await repo.update(await read(), { title: 'Title' });
+    await repo.transaction(async () => {
+      await repo.update(await read(), { title: 'Title' });
+    });
+    expect((await updateTime()).isEqual(before)).toBe(true);
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Changed' },
+      { precondition: { lastUpdateTime: before } },
+    );
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Again' },
+        { precondition: { lastUpdateTime: before } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('returns the incremented number, not the sentinel, inside a transaction', async () => {
+    const { collection, repo, read } = await setup();
+
+    const returned = await repo.transaction(async () =>
+      repo.update(await read(), {
+        count: firestoreIncrement(3) as unknown as number,
+      }),
+    );
+
+    expect(returned.count).toBe(8);
+    expect((await admin.get(collection, 'n1'))?.count).toBe(8);
+  });
+
+  it('rejects a malformed timestamp before checking existence, on both backends', async () => {
+    const malformed = [
+      { seconds: 253_402_300_800, nanoseconds: 0 },
+      { seconds: 1.5, nanoseconds: 0 },
+      { seconds: 1, nanoseconds: -1 },
+      new Date(Date.UTC(10_000, 0, 1)),
+    ];
+    for (const backend of [admin, new InMemoryFirestoreBackend()]) {
+      for (const lastUpdateTime of malformed) {
+        await expect(
+          backend.set(`malformed-${randomUUID()}`, 'missing', { a: 1 }, true, {
+            lastUpdateTime,
+          }),
+        ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+      }
+    }
+  });
+
+  it('A: keeps top-level keys literal in a patch, while increment takes a path', async () => {
+    const { collection, repo } = await setup();
+    const dual = await repo.create({
+      id: 'dual',
+      title: 'Dual',
+      body: 'Body',
+      stats: { n: 8 },
+      'stats.n': 1,
+    });
+    const raw = getFirestore().collection(collection).doc('dual');
+
+    await repo.update(dual, { 'stats.n': 2, 'id.label': 'label' });
+    expect((await raw.get()).data()).toMatchObject({
+      id: 'dual',
+      stats: { n: 8 },
+      'stats.n': 2,
+      'id.label': 'label',
+    });
+
+    await repo.increment(dual, 'stats.n', 2);
+    expect((await raw.get()).data()).toMatchObject({
+      id: 'dual',
+      stats: { n: 10 },
+      'stats.n': 2,
+    });
+  });
+
+  it('B: an upsert merges nested maps instead of replacing them', async () => {
+    const { collection, repo } = await setup();
+
+    await repo.upsert({ id: 'n1', profile: { name: 'Grace' } });
+
+    expect((await admin.get(collection, 'n1'))?.profile).toEqual({
+      name: 'Grace',
+      bio: 'Engineer',
+    });
+  });
+
+  it('C: an empty patch stays a conditional write, after a write and with an exact time', async () => {
+    const { collection, repo, read, updateTime } = await setup();
+    await repo.create({ id: 'other', title: 'Before', body: 'B' });
+    const before = await updateTime();
+
+    await repo.transaction(async () => {
+      const row = await read();
+      await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+      await repo.update(row, {});
+    });
+    expect(await admin.get(collection, 'other')).toMatchObject({
+      title: 'After',
+    });
+
+    const kept = await repo.updateWithPrecondition(
+      await read(),
+      {},
+      { precondition: { lastUpdateTime: before } },
+    );
+    expect(kept).toMatchObject({ id: 'n1', title: 'Title' });
+    expect((await updateTime()).isEqual(before)).toBe(true);
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'Title',
+      body: 'Body',
+    });
+
+    const older =
+      before.nanoseconds >= 1_000
+        ? { seconds: before.seconds, nanoseconds: before.nanoseconds - 1_000 }
+        : { seconds: before.seconds - 1, nanoseconds: 999_999_000 };
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        {},
+        { precondition: { lastUpdateTime: older } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+
+    const stale = await read();
+    await admin.delete(collection, 'n1');
+    await expect(repo.update(stale, {})).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    expect(await admin.get(collection, 'n1')).toBeNull();
+  });
+});
+
+describe('Firestore partial writes through hooks and ctx (emulator)', () => {
+  class OwnedNoteEntity {
+    id!: string;
+    body!: string;
+    userId!: string;
+  }
+
+  const noteResponseSchema = withOpenApi(
+    z.object({ id: z.string(), body: z.string(), userId: z.string() }),
+    'FirestoreEmulatorHookNoteResponseDto',
+  );
+  const noteUpdateSchema = withOpenApi(
+    z.object({ body: z.string().optional() }),
+    'FirestoreEmulatorHookNoteUpdateDto',
+  );
+
+  @Injectable()
+  class BearerUserAdapter implements AuthAdapterInterface {
+    async authenticate(authRequest: AuthRequest): Promise<AuthAttemptResult> {
+      const token = extractBearerToken(authRequest);
+      if (token === null) return { matched: false };
+      return token === 'u1'
+        ? { matched: true, user: { id: token, sub: token } }
+        : { matched: true, error: new UnauthorizedException() };
+    }
+  }
+
+  // The default key (`ownedNote`) is also the collection; the hooks bind
+  // to it, so the document id is what keeps runs apart.
+  const collection = 'ownedNote';
+  const documentId = `ext-${randomUUID()}`;
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      throw new Error(
+        'Run this suite with `corepack yarn test:firestore-emulator`.',
+      );
+    }
+    if (getApps().length === 0) initializeApp({ projectId: 'demo-rockets' });
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        RocketsCoreModule.forRoot({
+          auth: defineAuthAdapter(BearerUserAdapter),
+          providers: [BearerUserAdapter],
+          repository: defineFirestoreRepository({
+            backend: new AdminFirestoreBackend(),
+          }),
+          resources: [
+            defineResource<OwnedNoteEntity>({
+              entity: OwnedNoteEntity,
+              path: 'emulator-hook-notes',
+              hooks: [
+                OwnerStampHook.for(OwnedNoteEntity),
+                OwnerScopeHook.for(OwnedNoteEntity),
+              ],
+              operations: {
+                read: { output: noteResponseSchema },
+                update: { input: noteUpdateSchema, output: noteResponseSchema },
+              },
+            }),
+          ],
+          global: true,
+        }),
+      ],
+      providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+    for (const firebaseApp of getApps()) await deleteApp(firebaseApp);
+  });
+
+  it('stores exactly the hook-adjusted fields on an externally created document', async () => {
+    // Created outside Rockets: no `id` field, and an owner the hook re-stamps.
+    const ref = getFirestore().collection(collection).doc(documentId);
+    await ref.set({ body: 'Before', userId: 'u1', extra: 'kept' });
+
+    const response = await request(app.getHttpServer())
+      .patch(`/emulator-hook-notes/${documentId}`)
+      .set('Authorization', 'Bearer u1')
+      .send({ body: 'After' })
+      .expect(200);
+
+    expect(noteResponseSchema.parse(response.body)).toEqual({
+      id: documentId,
+      body: 'After',
+      userId: 'u1',
+    });
+    expect((await ref.get()).data()).toEqual({
+      body: 'After',
+      userId: 'u1',
+      extra: 'kept',
+    });
   });
 });

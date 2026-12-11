@@ -1,0 +1,552 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Test } from '@nestjs/testing';
+import { Timestamp } from 'firebase-admin/firestore';
+import {
+  getDynamicRepositoryToken,
+  Where,
+  type RepositoryInterface,
+} from '@concepta/nestjs-repository';
+
+import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
+import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
+import { firestoreIncrement } from '../interfaces/firestore-write.interface';
+import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
+import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
+import { FirestoreRepositoryModule } from '../firestore-repository.module';
+import {
+  FirestoreRepository,
+  isFirestoreRepository,
+} from '../repository/firestore-repository';
+
+class NoteEntity {
+  id!: string;
+  title!: string;
+  body!: string;
+  profile?: { name?: string; bio?: string };
+  stats?: { n?: number; name?: string };
+  count?: number;
+  'stats.n'?: number;
+  'id.label'?: string;
+  at?: Timestamp;
+  dateRemoved!: Date | null;
+}
+
+class SluggedEntity {
+  id!: string;
+  slug!: string;
+  title!: string;
+  dateRemoved!: Date | null;
+}
+
+/**
+ * The repository's increment patch, typed as the entity's update payload:
+ * the sentinel stands in for the number it adds.
+ */
+function incrementBy(delta: number): number {
+  return firestoreIncrement(delta) as unknown as number;
+}
+
+const COLLECTION = 'partial-notes';
+
+async function setup() {
+  const backend = new InMemoryFirestoreBackend();
+  const moduleRef = await Test.createTestingModule({
+    imports: [
+      FirestoreRepositoryModule.forFeature(
+        [
+          {
+            key: 'note',
+            entity: NoteEntity,
+            collection: COLLECTION,
+            softDeleteField: 'dateRemoved',
+          },
+          {
+            key: 'slugged',
+            entity: SluggedEntity,
+            collection: 'partial-slugged',
+            softDeleteField: 'dateRemoved',
+            uniqueDocumentIdField: 'slug',
+          },
+        ],
+        { backend },
+      ),
+    ],
+  }).compile();
+  const repo = moduleRef.get<RepositoryInterface<NoteEntity>>(
+    getDynamicRepositoryToken('note'),
+  );
+  if (!isFirestoreRepository<NoteEntity>(repo)) {
+    throw new Error('expected FirestoreRepository');
+  }
+  await repo.create({
+    id: 'n1',
+    title: 'Title',
+    body: 'Body',
+    profile: { name: 'Ada', bio: 'Engineer' },
+    stats: { n: 8, name: 'A' },
+    count: 5,
+  });
+  const read = async (): Promise<NoteEntity> => {
+    const row = await repo.findOne({
+      where: Where.eq('id', 'n1'),
+      withDeleted: true,
+    });
+    if (row === null) throw new Error('n1 missing');
+    return row;
+  };
+  const slugged = moduleRef.get<RepositoryInterface<SluggedEntity>>(
+    getDynamicRepositoryToken('slugged'),
+  );
+  return {
+    backend,
+    repo: repo as FirestoreRepository<NoteEntity>,
+    slugged,
+    read,
+  };
+}
+
+describe('Firestore partial writes (e2e)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps both edits when two stale readers update different fields', async () => {
+    const { backend, repo, read } = await setup();
+    const first = await read();
+    const second = await read();
+
+    await repo.update(first, { title: 'First' });
+    const returned = await repo.update(second, { body: 'Second' });
+
+    expect(await backend.get(COLLECTION, 'n1')).toMatchObject({
+      title: 'First',
+      body: 'Second',
+    });
+    // The returned entity is the caller's entity plus its own patch — no
+    // read-back, so the other writer's title is not reflected.
+    expect(returned).toMatchObject({ title: 'Title', body: 'Second' });
+  });
+
+  it('deep-merges nested fields edited by two stale readers', async () => {
+    const { backend, repo, read } = await setup();
+    const first = await read();
+    const second = await read();
+
+    await repo.update(first, { profile: { name: 'Grace' } });
+    const returned = await repo.update(second, { profile: { bio: 'Admiral' } });
+
+    expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({
+      name: 'Grace',
+      bio: 'Admiral',
+    });
+    expect(returned.profile).toEqual({ name: 'Ada', bio: 'Admiral' });
+  });
+
+  it('fails instead of recreating a concurrently removed document', async () => {
+    const { backend, repo, read } = await setup();
+    const stale = await read();
+    await backend.delete(COLLECTION, 'n1');
+
+    await expect(repo.update(stale, { title: 'Ghost' })).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    await expect(repo.softDelete(stale)).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    await expect(
+      repo.restore({ ...stale, dateRemoved: new Date() }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await backend.get(COLLECTION, 'n1')).toBeNull();
+  });
+
+  it('soft delete and restore write only the marker', async () => {
+    const { backend, repo, read } = await setup();
+    const stale = await read();
+    await repo.update(await read(), { title: 'Edited' });
+
+    const removed = await repo.softDelete(stale);
+    expect(removed.dateRemoved).toBeInstanceOf(Date);
+    expect(removed.title).toBe('Title');
+    expect(await backend.get(COLLECTION, 'n1')).toMatchObject({
+      title: 'Edited',
+      dateRemoved: expect.any(Date),
+    });
+    await expect(repo.find()).resolves.toEqual([]);
+
+    await repo.update(await read(), { body: 'Edited too' }, { force: true });
+    const restored = await repo.restore(removed);
+    expect(restored).toMatchObject({ title: 'Title', dateRemoved: null });
+    expect(await backend.get(COLLECTION, 'n1')).toMatchObject({
+      title: 'Edited',
+      body: 'Edited too',
+      dateRemoved: null,
+    });
+    await expect(repo.find()).resolves.toHaveLength(1);
+  });
+
+  it('returns the patched entity inside a transaction without reading after a write', async () => {
+    const { backend, repo, read } = await setup();
+
+    const [updated, again, removed] = await repo.transaction(async () => {
+      const row = await read();
+      const one = await repo.update(row, { title: 'One' });
+      // A second write after the first: any read-back would throw
+      // FIRESTORE_TRANSACTION_READ_AFTER_WRITE.
+      const two = await repo.update(one, { profile: { bio: 'Two' } });
+      const three = await repo.softDelete(two);
+      return [one, two, three] as const;
+    });
+
+    expect(updated).toMatchObject({ title: 'One', body: 'Body' });
+    expect(again).toMatchObject({
+      title: 'One',
+      profile: { name: 'Ada', bio: 'Two' },
+    });
+    expect(removed.dateRemoved).toBeInstanceOf(Date);
+    expect(await backend.get(COLLECTION, 'n1')).toMatchObject({
+      title: 'One',
+      profile: { name: 'Ada', bio: 'Two' },
+      dateRemoved: expect.any(Date),
+    });
+  });
+
+  it('compares lastUpdateTime to the nanosecond', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+    // Same millisecond as the create: the backend issues the next
+    // microsecond, as Firestore gives every write a distinct update time.
+    await repo.update(await read(), { title: 'Second write' });
+    const seconds = Math.floor(now.getTime() / 1000);
+    const current = { seconds, nanoseconds: 6_001_000 };
+
+    // A Date cannot express the sub-millisecond part, so it is stale.
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Date' },
+        { precondition: { lastUpdateTime: now } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Off by one' },
+        {
+          precondition: {
+            lastUpdateTime: { seconds, nanoseconds: 6_000_999 },
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Exact' },
+      { precondition: { lastUpdateTime: current } },
+    );
+    expect((await read()).title).toBe('Exact');
+
+    // The successful write moved the update time on: the same value is stale.
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Replay' },
+        { precondition: { lastUpdateTime: current } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('still accepts a millisecond Date that matches exactly', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Date CAS' },
+      { precondition: { lastUpdateTime: now } },
+    );
+    expect((await read()).title).toBe('Date CAS');
+  });
+
+  it('rejects a malformed timestamp', async () => {
+    const { repo, read } = await setup();
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Bad' },
+        {
+          precondition: {
+            lastUpdateTime: { seconds: 1, nanoseconds: 1_000_000_000 },
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+  });
+
+  // Review findings on #145, one block each.
+
+  it('treats an empty precondition as exists: true, also inside a transaction', async () => {
+    const { backend, repo, read } = await setup();
+    const stale = await read();
+    await backend.create(COLLECTION, 'other', { id: 'other', title: 'Before' });
+    await backend.delete(COLLECTION, 'n1');
+
+    await expect(
+      repo.updateWithPrecondition(
+        stale,
+        { title: 'Ghost' },
+        { precondition: {} },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await backend.get(COLLECTION, 'n1')).toBeNull();
+
+    // The other write in the same transaction is rolled back.
+    await expect(
+      repo.transaction(async () => {
+        await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+        await repo.updateWithPrecondition(
+          stale,
+          { title: 'Ghost' },
+          { precondition: {} },
+        );
+      }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await backend.get(COLLECTION, 'n1')).toBeNull();
+    expect(await backend.get(COLLECTION, 'other')).toMatchObject({
+      title: 'Before',
+    });
+  });
+
+  it('increments a dotted field path inside its map, like Admin update()', async () => {
+    const { backend, repo, read } = await setup();
+
+    await repo.increment(
+      await read(),
+      'stats.n' as keyof NoteEntity & string,
+      2,
+    );
+
+    const stored = await backend.get(COLLECTION, 'n1');
+    expect(stored?.stats).toEqual({ n: 10, name: 'A' });
+    expect(stored).not.toHaveProperty(['stats.n']);
+  });
+
+  it('writes only effective fields, never id, and keeps the resolved id on the return value', async () => {
+    const { backend, repo, slugged, read } = await setup();
+
+    // A patch the hooks left empty still requires the document.
+    const unchanged = await repo.update(await read(), {});
+    expect(unchanged).toMatchObject({ id: 'n1', title: 'Title' });
+    const stale = await read();
+    await backend.delete(COLLECTION, 'n1');
+    await expect(repo.update(stale, {})).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+
+    // The id derived from `uniqueDocumentIdField` survives soft delete.
+    const created = await slugged.create({ slug: 'abc', title: 'Slug' });
+    const removed = await slugged.softDelete({
+      slug: 'abc',
+      title: 'Slug',
+      dateRemoved: null,
+    } as SluggedEntity);
+    expect(removed.id).toBe(created.id);
+    expect(removed.dateRemoved).toBeInstanceOf(Date);
+  });
+
+  it('skips omitted nested leaves but replaces a field with an explicit empty map', async () => {
+    const { backend, repo, read } = await setup();
+
+    const returned = await repo.update(await read(), {
+      stats: { n: undefined, name: 'B' },
+    });
+    expect((await backend.get(COLLECTION, 'n1'))?.stats).toEqual({
+      n: 8,
+      name: 'B',
+    });
+    expect(returned.stats).toEqual({ n: 8, name: 'B' });
+
+    await repo.update(await read(), { profile: {} });
+    expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({});
+  });
+
+  it('keeps the update time across a no-op write, ordinary and transactional', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+    const created = {
+      seconds: Math.floor(now.getTime() / 1000),
+      nanoseconds: 6_000_000,
+    };
+
+    await repo.update(await read(), { title: 'Title' });
+    await repo.transaction(async () => {
+      await repo.update(await read(), { title: 'Title' });
+    });
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Changed' },
+      { precondition: { lastUpdateTime: created } },
+    );
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Again' },
+        { precondition: { lastUpdateTime: created } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('returns the incremented number, not the sentinel, inside a transaction', async () => {
+    const { backend, repo, read } = await setup();
+
+    const returned = await repo.transaction(async () =>
+      repo.update(await read(), { count: incrementBy(3) }),
+    );
+
+    expect(returned.count).toBe(8);
+    expect((await backend.get(COLLECTION, 'n1'))?.count).toBe(8);
+  });
+
+  it('keeps top-level handling for create, replace and batch create', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const nested = { stats: { n: firestoreIncrement(3) } };
+
+    await backend.create('raw', 'created', {
+      ...nested,
+      top: firestoreIncrement(2),
+    });
+    await backend.set('raw', 'replaced', nested, false);
+    await backend.writeBatch([
+      { op: 'create', collection: 'raw', id: 'batched', data: nested },
+    ]);
+
+    // Only top-level sentinels are applied; a nested one is stored as given,
+    // as the Admin backend's top-level serialisation stores it.
+    expect(await backend.get('raw', 'created')).toEqual({
+      id: 'created',
+      stats: { n: { __firestoreIncrement: 3 } },
+      top: 2,
+    });
+    for (const id of ['replaced', 'batched']) {
+      expect((await backend.get('raw', id))?.stats).toEqual({
+        n: { __firestoreIncrement: 3 },
+      });
+    }
+  });
+
+  it('rejects a malformed timestamp before checking existence', async () => {
+    const backend: FirestoreBackend = new InMemoryFirestoreBackend();
+    const malformed = [
+      { seconds: 253_402_300_800, nanoseconds: 0 },
+      { seconds: 1.5, nanoseconds: 0 },
+      { seconds: 1, nanoseconds: -1 },
+      new Date(Date.UTC(10_000, 0, 1)),
+    ];
+    for (const lastUpdateTime of malformed) {
+      await expect(
+        backend.set('raw', 'missing', { a: 1 }, true, { lastUpdateTime }),
+      ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+    }
+  });
+
+  // Second review of #145.
+
+  it('A: keeps top-level keys literal in a patch, while increment takes a path', async () => {
+    const { backend, repo } = await setup();
+    const dual = await repo.create({
+      id: 'dual',
+      title: 'Dual',
+      body: 'Body',
+      stats: { n: 8 },
+      'stats.n': 1,
+    });
+
+    await repo.update(dual, { 'stats.n': 2, 'id.label': 'label' });
+    expect(await backend.get(COLLECTION, 'dual')).toMatchObject({
+      id: 'dual',
+      stats: { n: 8 },
+      'stats.n': 2,
+      'id.label': 'label',
+    });
+
+    await repo.increment(dual, 'stats.n', 2);
+    expect(await backend.get(COLLECTION, 'dual')).toMatchObject({
+      stats: { n: 10 },
+      'stats.n': 2,
+    });
+  });
+
+  it('B: an upsert merges nested maps instead of replacing them', async () => {
+    const { backend, repo } = await setup();
+
+    await repo.upsert({ id: 'n1', profile: { name: 'Grace' } });
+
+    expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({
+      name: 'Grace',
+      bio: 'Engineer',
+    });
+  });
+
+  it('C: an empty patch stays a conditional write, after a write and with an exact time', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { backend, repo, read } = await setup();
+    const created = {
+      seconds: Math.floor(now.getTime() / 1000),
+      nanoseconds: 6_000_000,
+    };
+    await backend.create(COLLECTION, 'other', { id: 'other', title: 'Before' });
+
+    await repo.transaction(async () => {
+      const row = await read();
+      await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+      await repo.update(row, {});
+    });
+    expect(await backend.get(COLLECTION, 'other')).toMatchObject({
+      title: 'After',
+    });
+
+    // The no-op kept the version, so the creation time is still exact.
+    const kept = await repo.updateWithPrecondition(
+      await read(),
+      {},
+      { precondition: { lastUpdateTime: created } },
+    );
+    expect(kept).toMatchObject({ id: 'n1', title: 'Title' });
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        {},
+        {
+          precondition: {
+            lastUpdateTime: { ...created, nanoseconds: 5_999_000 },
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('D: a sub-millisecond change to a stored Timestamp moves the update time', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+    const seconds = Math.floor(now.getTime() / 1000);
+    await repo.update(await read(), { at: new Timestamp(seconds, 1_000) });
+    // The update above was the second write in this millisecond.
+    const token = { seconds, nanoseconds: 6_001_000 };
+
+    await repo.update(await read(), { at: new Timestamp(seconds, 2_000) });
+
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Stale' },
+        { precondition: { lastUpdateTime: token } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+});
