@@ -123,8 +123,8 @@ pattern:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
-  @concepta/nestjs-repository@8.0.0-alpha.12 \
-  @concepta/nestjs-core@8.0.0-alpha.12 \
+  @concepta/nestjs-repository@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.13 \
   @nestjs/common @nestjs/core reflect-metadata rxjs \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   jsonwebtoken zod

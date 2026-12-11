@@ -71,6 +71,16 @@ consumer-migration obligations below apply from 1.0 onward.
   `EntityHookBase` directly must implement both. Deliberate: the
   alternative was leaving a documented protection that did not hold.
 
+- The upstream v8 line moves to `8.0.0-alpha.13`. Re-exported upstream
+  declarations change with it: `WhereClause` adds `WhereNever`,
+  `Where.never()` is new and `Where.or()` returns `WhereCompound | WhereNever`
+  (an empty `or()` is the "match nothing" sentinel), `defineOverlay` takes an
+  optional options argument, and the TypeORM re-exports gain
+  `TypeOrmRepository.neverWhere()` and
+  `TypeOrmTransactionFactory.supportsConcurrentTransactions`. Code that
+  narrows the `Where.or()` result to `WhereCompound`, or a third-party adapter
+  that translates `WhereClause`, must handle the new member; the adapter
+  migration rule is in `CONFIGURATION.md` §8.
 - `@concepta/rockets-core` exports `UserMetadataRepository<Row>`, the one
   user-metadata writer. Core's `UpsertUserMetadataHandler` and auth's
   `USER_METADATA_REPOSITORY_TOKEN` binding both delegate to it, and auth

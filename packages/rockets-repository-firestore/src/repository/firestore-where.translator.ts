@@ -4,6 +4,7 @@ import {
   isPairCondition,
   isWhereCompound,
   isWhereCondition,
+  isWhereNever,
   WhereCompoundOperator,
   WhereOperator,
   type WhereClause,
@@ -26,14 +27,29 @@ const RANGE_OPS: ReadonlySet<FirestoreFilterOp> = new Set([
   '!=',
 ]);
 
-/** Builds one conjunctive branch from DNF conditions (use with `RepositoryAdapter.toDnf`). */
-export function translateDnfBranch(
-  conditions: readonly WhereCondition[],
-): FirestoreQueryBranch {
-  return mergeAndBranch([...conditions]);
+/**
+ * Translates the output of `RepositoryAdapter.toDnf` into Firestore branches.
+ * A branch holding `Where.never()` matches nothing and yields no branch, so
+ * an all-false clause yields `[]` and the query runners return empty without
+ * a backend read. Never narrow the leaves to conditions first: dropping the
+ * sentinel would leave an unrestricted branch.
+ */
+export function translateDnf(
+  dnf: readonly (readonly WhereClause[])[],
+): FirestoreQueryBranch[] {
+  return dnf.flatMap((leaves) =>
+    leaves.some(isWhereNever) ? [] : [translateDnfBranch(leaves)],
+  );
 }
 
-/** @deprecated Prefer `toDnf` + {@link translateDnfBranch} in the repository. */
+/** Builds one conjunctive branch from DNF conditions (use with `RepositoryAdapter.toDnf`). */
+export function translateDnfBranch(
+  conditions: readonly WhereClause[],
+): FirestoreQueryBranch {
+  return mergeAndBranch(conditions);
+}
+
+/** @deprecated Prefer `toDnf` + {@link translateDnf} in the repository. */
 export function translateWhereClause(
   clause?: WhereClause,
 ): FirestoreQueryBranch[] {
@@ -41,11 +57,19 @@ export function translateWhereClause(
     return [{ filters: [], postFilters: [] }];
   }
 
+  // An explicit empty predicate matches nothing — it must not fall through
+  // to the unrestricted branch at the end.
+  if (isFalseClause(clause)) {
+    return [];
+  }
+
   if (
     isWhereCompound(clause) &&
     clause.operator === WhereCompoundOperator.AND
   ) {
-    return [mergeAndBranch(clause.conditions)];
+    return clause.conditions.some(isFalseClause)
+      ? []
+      : [mergeAndBranch(clause.conditions)];
   }
 
   if (
@@ -66,6 +90,14 @@ export function translateWhereClause(
   }
 
   return [{ filters: [], postFilters: [] }];
+}
+
+/** `Where.never()`, or a compound with no operands (empty OR / empty AND). */
+function isFalseClause(clause: WhereClause): boolean {
+  return (
+    isWhereNever(clause) ||
+    (isWhereCompound(clause) && clause.conditions.length === 0)
+  );
 }
 
 function mergeAndBranch(
@@ -91,6 +123,11 @@ function mergeAndBranch(
       merged.push(...branch.filters);
       postFilters.push(...branch.postFilters);
       continue;
+    }
+    if (isWhereNever(child)) {
+      throw new Error(
+        'Firestore adapter: a Where.never() branch matches nothing; translate it with translateDnf().',
+      );
     }
     throw new Error(
       'Firestore adapter: nested compounds inside AND must be flattened via RepositoryAdapter.toDnf().',

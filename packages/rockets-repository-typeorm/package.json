@@ -52,7 +52,7 @@
     "test": "cd ../.. && ./node_modules/.bin/vitest run --project unit packages/rockets-repository-typeorm"
   },
   "dependencies": {
-    "@concepta/nestjs-repository-typeorm": "8.0.0-alpha.12",
+    "@concepta/nestjs-repository-typeorm": "8.0.0-alpha.13",
     "@concepta/rockets-core": "workspace:^"
   },
   "devDependencies": {
@@ -68,7 +68,7 @@
     "@nestjs/common": "^12.0.1",
     "@nestjs/typeorm": "^12.0.1",
     "reflect-metadata": "^0.1.13 || ^0.2.0",
-    "typeorm": "^0.3.0",
+    "typeorm": "^0.3.31 || ~1.0.0",
     "zod": "^4.0.0"
   },
   "peerDependenciesMeta": {
