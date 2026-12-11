@@ -2120,18 +2120,20 @@ export class MySessionAdapter implements AuthAdapterInterface {
 
 Both halves are enforced, and both fail closed:
 
-- **At boot**, any adapter class in the `auth` configuration that
-  declares `usesCookieCredential` requires the built-in `CsrfGuard`
+- **At boot**, any adapter the `auth` chain resolves to (a `useClass`
+  subclass or factory instance included) whose class declares
+  `usesCookieCredential` requires the built-in `CsrfGuard`
   registered as a GLOBAL, non-transient guard running AFTER the final
   global `AuthServerGuard` (the guard that runs the adapter chain and
-  records the cookie). Missing, transient, or ordered before
+  records the cookie; a transient one counts, since it runs last on
+  request-scoped controllers). Missing, transient, or ordered before
   `AuthServerGuard`, the boot fails with a `requireCsrf` violation. A
   custom guard in `routePolicy.csrfGuards` does NOT satisfy this check —
   nothing says it binds to the authenticating cookie — and another
   guard in `routePolicy.authGuards` does not stand in for
   `AuthServerGuard`. This check is always on — it needs no
-  `routePolicy`. The declaration is static so the check works for a
-  request-scoped adapter too.
+  `routePolicy`. A request-scoped chain is resolved once, outside any
+  request, for this check.
 - **Per request**, on `POST`/`PUT`/`PATCH`/`DELETE`, `AuthServerGuard`
   rejects (500): a success that reports `cookie` from an adapter class
   that does not declare `usesCookieCredential`; a success from a

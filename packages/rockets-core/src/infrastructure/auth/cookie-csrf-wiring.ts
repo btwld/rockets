@@ -1,5 +1,3 @@
-import type { Type } from '@nestjs/common';
-
 import type { AuthAdapterInterface } from '../../domain/interfaces/auth-adapter.interface';
 
 /** DI token for the app's {@link CookieCsrfWiring}. Internal to core. */
@@ -7,9 +5,9 @@ export const COOKIE_CSRF_WIRING_TOKEN = Symbol('ROCKETS_COOKIE_CSRF_WIRING');
 
 /**
  * Whether an adapter CLASS declares
- * `static readonly usesCookieCredential = true`. Read from the class,
- * never an instance, so the audit can check it without resolving a
- * (possibly request-scoped) adapter.
+ * `static readonly usesCookieCredential = true`. Both the boot audit
+ * and `AuthServerGuard` pass the RESOLVED adapter's class, so they read
+ * the declaration from the same place.
  */
 export function declaresCookieCredential(adapterClass: object): boolean {
   return (
@@ -19,9 +17,16 @@ export function declaresCookieCredential(adapterClass: object): boolean {
 }
 
 /**
- * The cookie-declaring adapter classes in the `auth` configuration, and
- * whether the boot audit verified that the built-in `CsrfGuard` runs
- * globally after `AuthServerGuard` for them.
+ * The cookie-declaring adapters of the audited chain, recorded by the
+ * route audit once it verified that the built-in `CsrfGuard` runs
+ * globally after `AuthServerGuard`.
+ *
+ * The audit resolves the chain exactly as Nest supplies it (`useClass`
+ * subclass, factory, request scope), so the declaration is read from the
+ * resolved instances at boot, the same place `AuthServerGuard` reads it
+ * per request. Entries are those instances' classes rather than the
+ * instances themselves: a request-scoped adapter is a new instance on
+ * every request.
  *
  * `AuthServerGuard` rejects a state-changing cookie success unless this
  * says so for the adapter that produced it. An app that registers the
@@ -29,21 +34,18 @@ export function declaresCookieCredential(adapterClass: object): boolean {
  * verified wiring and its cookie-authenticated writes fail closed.
  */
 export class CookieCsrfWiring {
-  private verified = false;
-
-  constructor(
-    readonly cookieAdapters: ReadonlyArray<Type<AuthAdapterInterface>>,
-  ) {}
+  private verifiedClasses: ReadonlySet<object> | undefined;
 
   /** Called by the route audit once the guard ordering check passed. */
-  markVerified(): void {
-    this.verified = true;
+  markVerified(chain: ReadonlyArray<AuthAdapterInterface>): void {
+    this.verifiedClasses = new Set(
+      chain
+        .map((adapter) => adapter.constructor)
+        .filter(declaresCookieCredential),
+    );
   }
 
   isVerifiedFor(adapter: AuthAdapterInterface): boolean {
-    return (
-      this.verified &&
-      this.cookieAdapters.some((type) => type === adapter.constructor)
-    );
+    return this.verifiedClasses?.has(adapter.constructor) === true;
   }
 }

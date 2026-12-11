@@ -90,7 +90,7 @@ consumer-migration obligations below apply from 1.0 onward.
   through it, not exported by name). Additive: existing adapters still
   type-check. A cookie adapter declares itself with a static class
   property, `static readonly usesCookieCredential = true`, which core
-  reads from the `auth` configuration. Behavior change: `CsrfGuard` now
+  reads from the resolved adapter instances. Behavior change: `CsrfGuard` now
   checks every state-changing request a reported cookie authenticated,
   not only `@AuthSession()` routes, and binds the token to that cookie; a
   declared cookie adapter fails the boot (`requireCsrf`) unless the

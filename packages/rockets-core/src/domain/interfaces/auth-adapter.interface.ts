@@ -78,9 +78,10 @@ export type AuthAttemptResult =
  * An adapter that can authenticate with a cookie declares it on the
  * CLASS — `static readonly usesCookieCredential = true` — and reports
  * its credential source on every success (`cookie` or `cookie: null`).
- * The class declaration is static so the boot audit can read it from the
- * `auth` configuration without resolving the adapter: the boot fails
- * unless the built-in `CsrfGuard` runs globally after `AuthServerGuard`.
+ * The boot audit and `AuthServerGuard` both read it from the adapter
+ * instance Nest resolves (a `useClass` subclass inherits it): the boot
+ * fails unless the built-in `CsrfGuard` runs globally after
+ * `AuthServerGuard`.
  */
 export interface AuthAdapterInterface {
   /**

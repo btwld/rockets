@@ -3091,7 +3091,7 @@
         "name": "RouteAuditService",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RouteAuditService {\n    private readonly discoveryService;\n    private readonly metadataScanner;\n    private readonly applicationConfig;\n    private readonly policy?;\n    private readonly cookieCsrf?;\n    constructor(discoveryService: DiscoveryService, metadataScanner: MetadataScanner, applicationConfig: ApplicationConfig, policy?: RoutePolicy | undefined, cookieCsrf?: CookieCsrfWiring | undefined);\n    onApplicationBootstrap(): void;\n    audit(): RouteAuditReport;\n    private scanControllers;\n    private resolveGlobalGuards;\n}"
+        "signature": "export declare class RouteAuditService {\n    private readonly discoveryService;\n    private readonly metadataScanner;\n    private readonly applicationConfig;\n    private readonly moduleRef;\n    private readonly policy?;\n    private readonly cookieCsrf?;\n    constructor(discoveryService: DiscoveryService, metadataScanner: MetadataScanner, applicationConfig: ApplicationConfig, moduleRef: ModuleRef, policy?: RoutePolicy | undefined, cookieCsrf?: CookieCsrfWiring | undefined);\n    onApplicationBootstrap(): Promise<void>;\n    audit(): RouteAuditReport;\n    private scanControllers;\n    private resolveGlobalGuards;\n}"
       },
       {
         "name": "RouteAuthState",
@@ -5959,7 +5959,7 @@
       {
         "name": "CookieCsrfWiring",
         "kind": "class",
-        "signature": "export declare class CookieCsrfWiring {\n    readonly cookieAdapters: ReadonlyArray<Type<AuthAdapterInterface>>;\n    private verified;\n    constructor(cookieAdapters: ReadonlyArray<Type<AuthAdapterInterface>>);\n    markVerified(): void;\n    isVerifiedFor(adapter: AuthAdapterInterface): boolean;\n}",
+        "signature": "export declare class CookieCsrfWiring {\n    private verifiedClasses;\n    markVerified(chain: ReadonlyArray<AuthAdapterInterface>): void;\n    isVerifiedFor(adapter: AuthAdapterInterface): boolean;\n}",
         "referencedBy": [
           "AuthServerGuard",
           "RouteAuditService"

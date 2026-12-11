@@ -19,6 +19,7 @@ import {
   INestApplication,
   Options,
   Post,
+  type Provider,
   Scope,
   type Type,
 } from '@nestjs/common';
@@ -43,6 +44,7 @@ import {
   type CsrfGuardOptions,
 } from '../infrastructure/guards/csrf.guard';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
+import type { AuthBootstrap } from '../domain/interfaces/auth-bootstrap.interface';
 import { operationResource } from '../zod/zod-operation-resource';
 import { AuthSession } from '../decorators/auth-session.decorator';
 import {
@@ -190,6 +192,40 @@ class MethodProbeController {
   }
 }
 
+/** A valid subclass Nest supplies for the configured class via `useClass`. */
+@Injectable()
+class SubclassedCookieAuthAdapter extends SessionCookieAuthAdapter {}
+
+/** `AuthServerGuard`, but transient: runs only for request-scoped controllers. */
+@Injectable({ scope: Scope.TRANSIENT })
+class TransientAuthServerGuard extends AuthServerGuard {}
+
+/** A request-scoped controller — the one transient global guards run for. */
+@ApiTags('csrf-request-scoped-e2e')
+@Controller({ path: 'scoped', scope: Scope.REQUEST })
+class RequestScopedProbeController {
+  @Post()
+  @ApiOkResponse({ description: 'probe' })
+  post(): { ok: boolean } {
+    return { ok: true };
+  }
+}
+
+/** Supplies `provider` for the class token `adapter` in its own host module. */
+function bootstrapWith(
+  adapter: Type<AuthAdapterInterface>,
+  provider: Provider,
+): AuthBootstrap {
+  return {
+    adapter,
+    forRoot: () => ({
+      module: class AuthAdapterOverrideHostModule {},
+      providers: [provider],
+      exports: [adapter],
+    }),
+  };
+}
+
 /** Reports a cookie WITHOUT declaring `usesCookieCredential`. */
 @Injectable()
 class UndeclaredCookieAuthAdapter implements AuthAdapterInterface {
@@ -245,6 +281,8 @@ const buildOps = () =>
 
 interface BootOptions {
   readonly adapters: ReadonlyArray<Type<AuthAdapterInterface>>;
+  /** Replaces `adapters` with hand-built bootstraps. */
+  readonly bootstraps?: ReadonlyArray<AuthBootstrap>;
   /** Global guards, in registration (= execution) order. */
   readonly guards?: ReadonlyArray<Type<unknown>>;
   readonly headerName?: string;
@@ -263,7 +301,9 @@ async function boot(options: BootOptions): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [
       RocketsCoreModule.forRoot({
-        auth: options.adapters.map((adapter) => defineAuthAdapter(adapter)),
+        auth:
+          options.bootstraps ??
+          options.adapters.map((adapter) => defineAuthAdapter(adapter)),
         resources: [buildOps()],
         routePolicy: options.routePolicy,
         global: true,
@@ -774,6 +814,70 @@ describe('cookie auth without working CSRF protection fails closed (e2e)', () =>
         guards: [AuthServerGuard, TransientCsrfGuard],
       }),
     ).rejects.toThrow(/registers no global `CsrfGuard`/);
+  });
+
+  it('accepts a protected write from an adapter subclass supplied via useClass', async () => {
+    app = await boot({
+      adapters: [],
+      bootstraps: [
+        bootstrapWith(SessionCookieAuthAdapter, {
+          provide: SessionCookieAuthAdapter,
+          useClass: SubclassedCookieAuthAdapter,
+        }),
+      ],
+      controllers: [MethodProbeController],
+    });
+
+    await request(app.getHttpServer())
+      .post('/probe')
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .set('x-csrf-token', generateCsrfToken('sess-1', CSRF_SECRET))
+      .expect(201);
+  });
+
+  // The configured class token (a bearer adapter) declares nothing; the
+  // instance the factory supplies does. Boot and request both read the
+  // resolved instance, so CSRF is required and an omitted source fails.
+  it('reads the declaration from a factory-supplied adapter instance', async () => {
+    const factoryBootstrap = () =>
+      bootstrapWith(BearerAuthAdapter, {
+        provide: BearerAuthAdapter,
+        useFactory: () => new OmittingCookieAuthAdapter(),
+      });
+
+    await expect(
+      boot({
+        adapters: [],
+        bootstraps: [factoryBootstrap()],
+        guards: [AuthServerGuard],
+      }),
+    ).rejects.toThrow(
+      /OmittingCookieAuthAdapter authenticates with a cookie .*registers no global `CsrfGuard`/,
+    );
+
+    app = await boot({
+      adapters: [],
+      bootstraps: [factoryBootstrap()],
+      controllers: [MethodProbeController],
+    });
+    await request(app.getHttpServer())
+      .post('/probe')
+      .set('Cookie', `${SESSION_COOKIE_NAME}=sess-1`)
+      .set('x-csrf-token', generateCsrfToken('sess-1', CSRF_SECRET))
+      .expect(500);
+  });
+
+  // On a request-scoped controller Nest runs the transient AuthServerGuard
+  // after every singleton guard — after CsrfGuard has already passed the
+  // request with no recorded cookie.
+  it('refuses to boot when a transient AuthServerGuard runs after CsrfGuard (request-scoped controller)', async () => {
+    await expect(
+      boot({
+        adapters: [SessionCookieAuthAdapter],
+        guards: [AuthServerGuard, CsrfGuard, TransientAuthServerGuard],
+        controllers: [RequestScopedProbeController],
+      }),
+    ).rejects.toThrow(/`CsrfGuard` runs BEFORE the final `AuthServerGuard`/);
   });
 
   it('rejects cookie-authenticated writes when the guards are registered by hand', async () => {

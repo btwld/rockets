@@ -34,7 +34,6 @@ import { AuthServerGuard } from './infrastructure/guards/auth-server.guard';
 import {
   COOKIE_CSRF_WIRING_TOKEN,
   CookieCsrfWiring,
-  declaresCookieCredential,
 } from './infrastructure/auth/cookie-csrf-wiring';
 import {
   DEFAULT_ROUTE_POLICY,
@@ -486,12 +485,9 @@ function buildAuthChainProviders(
       useFactory: collectAdapters,
       inject: [...chain],
     },
-    // Static, from the adapter classes: a singleton value, so injecting
-    // it never makes the route audit request-scoped.
-    {
-      provide: COOKIE_CSRF_WIRING_TOKEN,
-      useValue: new CookieCsrfWiring(chain.filter(declaresCookieCredential)),
-    },
+    // A singleton value, so injecting it never makes the route audit
+    // request-scoped; the audit fills it from the resolved chain.
+    { provide: COOKIE_CSRF_WIRING_TOKEN, useValue: new CookieCsrfWiring() },
   ];
 }
 
