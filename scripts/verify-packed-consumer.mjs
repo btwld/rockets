@@ -170,8 +170,13 @@ function assertConceptaCoreInstance(root) {
   if (typeof expected !== 'string') {
     throw new Error(`@concepta/rockets-core must declare a ${name} peer.`);
   }
+  // Count physical copies, not versions: two directories holding the same
+  // version are still two module instances.
   const versions = resolvedVersions(root, name);
-  if (versions.size !== 1 || !versions.has(expected)) {
+  const copies = new Set(
+    [...versions.values()].flat().map((path) => realpathSync(join(root, path))),
+  );
+  if (copies.size !== 1 || !versions.has(expected)) {
     throw new Error(
       `${name} must install exactly once at ${expected}; found ` +
         `${JSON.stringify(Object.fromEntries(versions))}.`,
@@ -199,6 +204,7 @@ function assertConceptaCoreInstance(root) {
         );
         if (
           manifest.dependencies?.[name] !== undefined ||
+          manifest.optionalDependencies?.[name] !== undefined ||
           manifest.peerDependencies?.[name] !== undefined
         ) {
           dependents.push(child);

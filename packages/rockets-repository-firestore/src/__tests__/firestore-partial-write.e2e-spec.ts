@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import { Timestamp } from 'firebase-admin/firestore';
-import { RuntimeException } from '@concepta/nestjs-core';
+import { AppContextHost, RuntimeException } from '@concepta/nestjs-core';
 import {
   getDynamicRepositoryToken,
   RowScopeOperation,
@@ -587,11 +587,12 @@ describe('Firestore partial writes (e2e)', () => {
     const { backend, repo, read } = await setup();
     const scope = new StampingRowScope();
     repo.setRowScope(scope);
+    const ctx = AppContextHost.from();
 
     await repo.updateWithPrecondition(
       await read(),
       { title: 'Allowed' },
-      { precondition: { exists: true } },
+      { precondition: { exists: true }, ctx },
     );
     expect(scope.writes.map((write) => write.operation)).toEqual([
       RowScopeOperation.UPDATE,
@@ -604,7 +605,7 @@ describe('Firestore partial writes (e2e)', () => {
       repo.updateWithPrecondition(
         await read(),
         { title: 'Denied' },
-        { precondition: { exists: true } },
+        { precondition: { exists: true }, ctx },
       ),
     ).rejects.toBeInstanceOf(RowScopeDeniedError);
     expect(await backend.get(COLLECTION, 'n1')).toEqual(before);
@@ -614,10 +615,15 @@ describe('Firestore partial writes (e2e)', () => {
       repo.updateWithPrecondition(
         await read(),
         { title: 'Stale' },
-        { precondition: { lastUpdateTime: { seconds: 1, nanoseconds: 0 } } },
+        {
+          precondition: { lastUpdateTime: { seconds: 1, nanoseconds: 0 } },
+          ctx,
+        },
       ),
     ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
     expect(await backend.get(COLLECTION, 'n1')).toEqual(before);
     expect(scope.writes).toHaveLength(3);
+    // Each write reached the scope with the caller's context.
+    for (const write of scope.writes) expect(write.ctx).toBe(ctx);
   });
 });
