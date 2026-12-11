@@ -21,7 +21,11 @@ import { applyFirestorePostFilters } from '../repository/firestore-post-filter';
 import { applyFirestoreFilters } from '../repository/firestore-row-filter';
 import { sortFirestoreRows } from '../repository/firestore-sort';
 import { FirestoreTransactionWriteCounter } from '../transaction/firestore-transaction-write-counter';
-import { mergeFirestorePatch } from '../utils/firestore-merge.util';
+import { firestoreValuesEqual } from '../repository/firestore-value';
+import {
+  applyFirestoreUpdateLeaves,
+  firestoreUpdateLeaves,
+} from '../utils/firestore-merge.util';
 
 type TimedCollectionStore = Map<string, StoredDocument>;
 type TimedStoreMap = Map<string, TimedCollectionStore>;
@@ -103,23 +107,62 @@ function applyWriteData(
   data: Record<string, unknown>,
   merge: boolean,
 ): Record<string, unknown> {
-  return mergeFirestorePatch(
-    merge ? current : undefined,
-    data,
-    (value, existing) =>
-      isFirestoreIncrementSentinel(value)
-        ? (typeof existing === 'number' ? existing : 0) +
-          value.__firestoreIncrement
-        : value,
-  );
+  const base = merge && current ? { ...current } : {};
+  for (const [key, value] of Object.entries(data)) {
+    if (isFirestoreIncrementSentinel(value)) {
+      const existing = base[key];
+      const currentNumber = typeof existing === 'number' ? existing : 0;
+      base[key] = currentNumber + value.__firestoreIncrement;
+    } else {
+      base[key] = value;
+    }
+  }
+  return base;
 }
 
-function assertPrecondition(
-  collection: string,
+/**
+ * The stored document after a `set`. A preconditioned merge has update
+ * semantics and applies field paths like Admin `update()` (see
+ * {@link firestoreUpdateLeaves}); every other `set` keeps the top-level
+ * merge above.
+ */
+function setDocumentData(
+  current: StoredDocument | undefined,
   documentId: string,
-  existing: StoredDocument | undefined,
+  data: Record<string, unknown>,
+  merge: boolean,
+  precondition: FirestoreWritePrecondition | undefined,
+): Record<string, unknown> {
+  const next =
+    precondition !== undefined
+      ? applyFirestoreUpdateLeaves(current?.data, firestoreUpdateLeaves(data))
+      : applyWriteData(current?.data, data, merge);
+  return { ...next, id: documentId };
+}
+
+/**
+ * Firestore keeps a document's update time when a write leaves its data
+ * unchanged, so a `lastUpdateTime` read before a no-op write still matches.
+ */
+function nextUpdateTime(
+  current: StoredDocument | undefined,
+  data: Record<string, unknown>,
+  clock: UpdateClock,
+): FirestoreTimestampLike {
+  return current !== undefined && firestoreValuesEqual(current.data, data)
+    ? current.updateTime
+    : clock.next();
+}
+
+/**
+ * Shape checks that Admin performs before it contacts the server, so a
+ * malformed precondition is rejected the same way whether or not the
+ * document exists.
+ */
+function assertPreconditionShape(
   precondition: FirestoreWritePrecondition | undefined,
   mode: 'set' | 'delete',
+  merge: boolean,
 ): void {
   if (precondition === undefined) {
     return;
@@ -132,12 +175,34 @@ function assertPrecondition(
       'Firestore precondition cannot set both lastUpdateTime and exists',
     );
   }
+  if (precondition.exists === false && mode === 'set') {
+    throw new FirestoreInvalidPreconditionException(
+      'Firestore set/update precondition cannot require exists: false — use create()',
+    );
+  }
+  if (precondition.lastUpdateTime !== undefined) {
+    toFirestoreTimestampParts(precondition.lastUpdateTime);
+  }
+  if (mode === 'set' && !merge) {
+    throw new FirestoreInvalidPreconditionException(
+      'Firestore preconditioned set requires merge: true (update semantics)',
+    );
+  }
+}
+
+function assertPrecondition(
+  collection: string,
+  documentId: string,
+  existing: StoredDocument | undefined,
+  precondition: FirestoreWritePrecondition | undefined,
+  mode: 'set' | 'delete',
+  merge = true,
+): void {
+  assertPreconditionShape(precondition, mode, merge);
+  if (precondition === undefined) {
+    return;
+  }
   if (precondition.exists === false) {
-    if (mode === 'set') {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore set/update precondition cannot require exists: false — use create()',
-      );
-    }
     if (existing !== undefined) {
       throw new FirestorePreconditionFailedException(collection, documentId);
     }
@@ -211,19 +276,25 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
   ): Promise<void> {
     const store = collectionStore(this.stores, collection);
     const current = store.get(documentId);
-    if (precondition !== undefined && !merge) {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore preconditioned set requires merge: true (update semantics)',
-      );
-    }
-    assertPrecondition(collection, documentId, current, precondition, 'set');
+    assertPrecondition(
+      collection,
+      documentId,
+      current,
+      precondition,
+      'set',
+      merge,
+    );
+    const next = setDocumentData(
+      current,
+      documentId,
+      data,
+      merge,
+      precondition,
+    );
     this.writes.recordWrite();
     store.set(documentId, {
-      data: {
-        ...applyWriteData(current?.data, data, merge),
-        id: documentId,
-      },
-      updateTime: this.clock.next(),
+      data: next,
+      updateTime: nextUpdateTime(current, next, this.clock),
     });
     this.wrote = true;
   }
@@ -340,18 +411,24 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
   ): Promise<void> {
     const store = this.rootCollectionStore(collection);
     const current = store.get(documentId);
-    if (precondition !== undefined && !merge) {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore preconditioned set requires merge: true (update semantics)',
-      );
-    }
-    assertPrecondition(collection, documentId, current, precondition, 'set');
+    assertPrecondition(
+      collection,
+      documentId,
+      current,
+      precondition,
+      'set',
+      merge,
+    );
+    const next = setDocumentData(
+      current,
+      documentId,
+      data,
+      merge,
+      precondition,
+    );
     store.set(documentId, {
-      data: {
-        ...applyWriteData(current?.data, data, merge),
-        id: documentId,
-      },
-      updateTime: this.clock.next(),
+      data: next,
+      updateTime: nextUpdateTime(current, next, this.clock),
     });
     this.generation += 1;
   }

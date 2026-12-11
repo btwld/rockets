@@ -29,6 +29,8 @@ import {
 import { FIRESTORE_DEFAULT_TRANSACTION_KEY } from '../constants/firestore-transaction.constants';
 import { FIRESTORE_MAX_BATCH_WRITES } from '../constants/firestore-transaction.constants';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
+import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
+import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import type {
   FirestoreOrderBy,
@@ -37,10 +39,14 @@ import type {
 import type { FirestoreTransactionHandle } from '../interfaces/firestore-transaction-handle.interface';
 import {
   firestoreIncrement,
+  toFirestoreTimestampParts,
   type FirestoreWritePrecondition,
 } from '../interfaces/firestore-write.interface';
 import { deriveFirestoreDocumentId } from '../utils/firestore-deterministic-id';
-import { mergeFirestorePatch } from '../utils/firestore-merge.util';
+import {
+  applyFirestoreUpdateLeaves,
+  firestoreUpdateLeaves,
+} from '../utils/firestore-merge.util';
 import { resolveSoftDeleteFieldFromMetadata } from './firestore-entity-metadata';
 import { runFirestoreCount, runFirestoreQuery } from './firestore-query-runner';
 import { translateDnfBranch } from './firestore-where.translator';
@@ -286,13 +292,16 @@ export class FirestoreRepository<
   /**
    * Writes ONLY the hook-adjusted patch (`data`), never the caller's loaded
    * entity: a stale reader must not overwrite fields another writer changed
-   * since it read. Nested maps deep-merge (`profile.name` leaves
-   * `profile.bio`). The document must exist — a document removed
-   * concurrently fails with `FirestorePreconditionFailedException` instead
-   * of being recreated from the patch. An explicit `precondition` replaces
-   * that default `exists: true` (a `lastUpdateTime` implies existence).
+   * since it read. Fields follow {@link firestoreUpdateLeaves}: nested maps
+   * deep-merge (`profile.name` leaves `profile.bio`), omitted (`undefined`)
+   * fields are not written, and `id` is never written — it is the document
+   * id. The document must exist — a document removed concurrently fails
+   * with `FirestorePreconditionFailedException` instead of being recreated
+   * from the patch. A `precondition` with `exists` or `lastUpdateTime` set
+   * replaces that default `exists: true`; an empty one does not.
    *
-   * The returned entity is `entity` with the patch merged in the same way,
+   * The returned entity is `entity` with the patch applied the same way
+   * (increments resolved against the caller's value) and the resolved `id`,
    * computed locally WITHOUT reading the document back — Firestore forbids
    * reads after writes inside a transaction, and outside one a re-read would
    * be a second, non-atomic round trip. Fields another writer changed are
@@ -313,8 +322,7 @@ export class FirestoreRepository<
     options?: FirestoreRepositoryUpdateOptions<Entity>,
   ): Promise<Entity> {
     const id = this.resolveId(entity);
-    // `id` rides along so a patch that hooks emptied still checks existence.
-    const patch = this.toStore({ ...data, id } as DeepPartial<Entity>);
+    const { id: _documentId, ...patch } = this.toStore(data);
     return this.writePatch(entity, id, patch, options);
   }
 
@@ -472,7 +480,12 @@ export class FirestoreRepository<
    * Shared partial write behind update / soft delete / restore (the latter
    * two send only the soft-delete marker): writes `patch` with update
    * semantics — the document must exist — and returns `entity` with the
-   * patch merged locally, without a read-back (see {@link doUpdate}).
+   * patch applied locally, without a read-back (see {@link doUpdate}).
+   *
+   * A patch with no field to write (hooks emptied it, or every value was
+   * omitted) writes nothing; existence is then checked with a read, which
+   * inside a transaction must come before its first write. A
+   * `lastUpdateTime` cannot be checked by a read, so it needs a field.
    */
   private async writePatch(
     entity: Entity,
@@ -483,15 +496,50 @@ export class FirestoreRepository<
       readonly precondition?: FirestoreWritePrecondition;
     },
   ): Promise<Entity> {
+    const requested = options?.precondition;
+    const precondition: FirestoreWritePrecondition =
+      requested?.exists !== undefined || requested?.lastUpdateTime !== undefined
+        ? requested
+        : { exists: true };
+    const leaves = firestoreUpdateLeaves(patch);
     const client = await this.resolveClient(options?.ctx);
-    await client.set(
-      this.options.collection,
+    if (leaves.length > 0) {
+      await client.set(this.options.collection, id, patch, true, precondition);
+    } else {
+      await this.assertExistsForEmptyPatch(client, id, precondition);
+    }
+    return this.fromStore({
+      ...applyFirestoreUpdateLeaves({ ...entity }, leaves),
       id,
-      patch,
-      true,
-      options?.precondition ?? { exists: true },
-    );
-    return this.fromStore(mergeFirestorePatch({ ...entity }, patch));
+    });
+  }
+
+  private async assertExistsForEmptyPatch(
+    client: StoreClient,
+    id: string,
+    precondition: FirestoreWritePrecondition,
+  ): Promise<void> {
+    if (precondition.lastUpdateTime !== undefined) {
+      // Same rejection order as a write: malformed time, then the conflict.
+      toFirestoreTimestampParts(precondition.lastUpdateTime);
+      throw new FirestoreInvalidPreconditionException(
+        precondition.exists !== undefined
+          ? 'Firestore precondition cannot set both lastUpdateTime and exists'
+          : 'Firestore lastUpdateTime precondition needs at least one field to write',
+      );
+    }
+    if (precondition.exists !== true) {
+      throw new FirestoreInvalidPreconditionException(
+        'Firestore set/update precondition cannot require exists: false — use create()',
+      );
+    }
+    const existing = await client.get(this.options.collection, id);
+    if (existing === null) {
+      throw new FirestorePreconditionFailedException(
+        this.options.collection,
+        id,
+      );
+    }
   }
 
   private async resolveClient(ctx?: PlainLiteralObject): Promise<StoreClient> {

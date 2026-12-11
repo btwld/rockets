@@ -55,15 +55,21 @@ export interface FirestoreWritePrecondition {
 
 const NANOS_PER_MILLI = 1_000_000;
 const MAX_NANOS = 999_999_999;
+/** Firestore's timestamp range: 0001-01-01T00:00:00Z … 9999-12-31T23:59:59Z. */
+const MIN_SECONDS = -62_135_596_800;
+const MAX_SECONDS = 253_402_300_799;
 
 /**
  * Validated seconds/nanoseconds of a `lastUpdateTime`. A `Date` contributes
- * its milliseconds; a {@link FirestoreTimestampLike} is taken as is. Shared
- * by both backends so the in-memory one needs no Admin SDK.
+ * its milliseconds; a {@link FirestoreTimestampLike} is taken as is. Both
+ * forms are held to Firestore's range, so every backend rejects a malformed
+ * value with the same exception. Shared by both backends so the in-memory
+ * one needs no Admin SDK.
  */
 export function toFirestoreTimestampParts(
   value: Date | FirestoreTimestampLike,
 ): FirestoreTimestampLike {
+  let parts: FirestoreTimestampLike;
   if (value instanceof Date) {
     const millis = value.getTime();
     if (!Number.isFinite(millis)) {
@@ -72,21 +78,25 @@ export function toFirestoreTimestampParts(
       );
     }
     const seconds = Math.floor(millis / 1000);
-    return {
+    parts = {
       seconds,
       nanoseconds: (millis - seconds * 1000) * NANOS_PER_MILLI,
     };
+  } else {
+    parts = { seconds: value.seconds, nanoseconds: value.nanoseconds };
   }
-  const { seconds, nanoseconds } = value;
   if (
-    !Number.isSafeInteger(seconds) ||
-    !Number.isInteger(nanoseconds) ||
-    nanoseconds < 0 ||
-    nanoseconds > MAX_NANOS
+    !Number.isInteger(parts.seconds) ||
+    parts.seconds < MIN_SECONDS ||
+    parts.seconds > MAX_SECONDS ||
+    !Number.isInteger(parts.nanoseconds) ||
+    parts.nanoseconds < 0 ||
+    parts.nanoseconds > MAX_NANOS
   ) {
     throw new FirestoreInvalidPreconditionException(
-      'Firestore lastUpdateTime needs integer seconds and nanoseconds in [0, 999999999]',
+      'Firestore lastUpdateTime must be between 0001-01-01 and 9999-12-31 ' +
+        'with integer nanoseconds in [0, 999999999]',
     );
   }
-  return { seconds, nanoseconds };
+  return parts;
 }

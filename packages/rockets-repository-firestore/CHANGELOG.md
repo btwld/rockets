@@ -17,27 +17,40 @@
 - `update`, `softDelete`, and `restore` write only what changed: the
   hook-adjusted patch for `update`, the soft-delete marker for the other two.
   They used to write the caller's whole loaded entity back, so two readers
-  editing different fields lost one edit. Nested maps deep-merge whether or
-  not a precondition is given (`updateWithPrecondition` used to replace a
-  map-valued field wholesale), and a key containing a dot is one field name,
-  not a path.
+  editing different fields lost one edit. `id` is never written (it is the
+  document id), and an omitted (`undefined`) field, nested or not, is not
+  written. Nested maps deep-merge whether or not a precondition is given
+  (`updateWithPrecondition` used to replace a map-valued field wholesale); an
+  explicit empty map still replaces the field. A top-level key containing a
+  dot is a field path, as in Admin `update()`.
 - These three paths now require the document to exist. A document removed
   between read and write fails with `FirestorePreconditionFailedException`
-  instead of being recreated from the stale entity. An explicit
-  `precondition` replaces that default.
-- The returned entity is the caller's entity with the patch merged in,
-  computed without reading the document back (Firestore forbids reads after
-  writes inside a transaction). Fields another writer changed are kept in
+  instead of being recreated from the stale entity, including when a
+  transaction commits. A precondition with `exists` or `lastUpdateTime`
+  replaces that default; an empty `{}` does not. A patch with nothing to
+  write checks existence with a read, which inside a transaction must come
+  before its first write.
+- The returned entity is the caller's entity with the patch applied and the
+  resolved `id`, computed without reading the document back (Firestore
+  forbids reads after writes inside a transaction). Increments resolve
+  against the caller's value. Fields another writer changed are kept in
   storage but are not reflected in the return value.
-- `FirestoreWritePrecondition.lastUpdateTime` also accepts a
-  `FirestoreTimestampLike` (`{ seconds, nanoseconds }`; an Admin `Timestamp`
-  fits). A `Date` keeps only milliseconds, so it could never match a
-  Firestore update time with a sub-millisecond part. `Date` is still
-  accepted.
-- `InMemoryFirestoreBackend` matches the Admin SDK more closely. Merge writes
-  deep-merge nested maps. Update times are nanosecond-precise and strictly
-  increasing per backend, so two writes in the same millisecond no longer
-  share an update time and a stale `lastUpdateTime` fails.
+- `FirestoreWritePrecondition.lastUpdateTime` also accepts
+  `{ seconds, nanoseconds }` (an Admin `Timestamp` fits). A `Date` keeps only
+  milliseconds, so it could never match a Firestore update time with a
+  sub-millisecond part. `Date` is still accepted. Code that reads
+  `lastUpdateTime` must now narrow it (`instanceof Date`) before calling
+  `getTime()`. Both backends reject a time outside Firestore's range, or with
+  non-integer or out-of-range parts, with
+  `FirestoreInvalidPreconditionException` before checking existence.
+- A precondition the Admin server rejects at transaction commit surfaces as
+  `FirestorePreconditionFailedException` instead of a raw gRPC error.
+- `InMemoryFirestoreBackend` matches the Admin SDK more closely on
+  preconditioned writes: they apply field paths and deep-merge like Admin
+  `update()`. Update times are nanosecond-precise and strictly increasing per
+  backend, so two writes in the same millisecond no longer share an update
+  time. A write that leaves the data unchanged keeps the update time, as
+  Firestore does.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

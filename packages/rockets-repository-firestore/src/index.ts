@@ -12,7 +12,6 @@ export type {
 export type { FirestoreTransactionHandle } from './interfaces/firestore-transaction-handle.interface';
 export type {
   FirestoreIncrementSentinel,
-  FirestoreTimestampLike,
   FirestoreWritePrecondition,
 } from './interfaces/firestore-write.interface';
 export {

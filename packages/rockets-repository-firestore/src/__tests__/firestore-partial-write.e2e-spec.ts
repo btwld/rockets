@@ -7,6 +7,8 @@ import {
 } from '@concepta/nestjs-repository';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
+import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
+import { firestoreIncrement } from '../interfaces/firestore-write.interface';
 import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
 import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
@@ -20,7 +22,24 @@ class NoteEntity {
   title!: string;
   body!: string;
   profile?: { name?: string; bio?: string };
+  stats?: { n?: number; name?: string };
+  count?: number;
   dateRemoved!: Date | null;
+}
+
+class SluggedEntity {
+  id!: string;
+  slug!: string;
+  title!: string;
+  dateRemoved!: Date | null;
+}
+
+/**
+ * The repository's increment patch, typed as the entity's update payload:
+ * the sentinel stands in for the number it adds.
+ */
+function incrementBy(delta: number): number {
+  return firestoreIncrement(delta) as unknown as number;
 }
 
 const COLLECTION = 'partial-notes';
@@ -36,6 +55,13 @@ async function setup() {
             entity: NoteEntity,
             collection: COLLECTION,
             softDeleteField: 'dateRemoved',
+          },
+          {
+            key: 'slugged',
+            entity: SluggedEntity,
+            collection: 'partial-slugged',
+            softDeleteField: 'dateRemoved',
+            uniqueDocumentIdField: 'slug',
           },
         ],
         { backend },
@@ -53,6 +79,8 @@ async function setup() {
     title: 'Title',
     body: 'Body',
     profile: { name: 'Ada', bio: 'Engineer' },
+    stats: { n: 8, name: 'A' },
+    count: 5,
   });
   const read = async (): Promise<NoteEntity> => {
     const row = await repo.findOne({
@@ -62,7 +90,15 @@ async function setup() {
     if (row === null) throw new Error('n1 missing');
     return row;
   };
-  return { backend, repo: repo as FirestoreRepository<NoteEntity>, read };
+  const slugged = moduleRef.get<RepositoryInterface<SluggedEntity>>(
+    getDynamicRepositoryToken('slugged'),
+  );
+  return {
+    backend,
+    repo: repo as FirestoreRepository<NoteEntity>,
+    slugged,
+    read,
+  };
 }
 
 describe('Firestore partial writes (e2e)', () => {
@@ -243,5 +279,173 @@ describe('Firestore partial writes (e2e)', () => {
         },
       ),
     ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+  });
+
+  // Review findings on #145, one block each.
+
+  it('treats an empty precondition as exists: true, also inside a transaction', async () => {
+    const { backend, repo, read } = await setup();
+    const stale = await read();
+    await backend.create(COLLECTION, 'other', { id: 'other', title: 'Before' });
+    await backend.delete(COLLECTION, 'n1');
+
+    await expect(
+      repo.updateWithPrecondition(
+        stale,
+        { title: 'Ghost' },
+        { precondition: {} },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await backend.get(COLLECTION, 'n1')).toBeNull();
+
+    // The other write in the same transaction is rolled back.
+    await expect(
+      repo.transaction(async () => {
+        await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+        await repo.updateWithPrecondition(
+          stale,
+          { title: 'Ghost' },
+          { precondition: {} },
+        );
+      }),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect(await backend.get(COLLECTION, 'n1')).toBeNull();
+    expect(await backend.get(COLLECTION, 'other')).toMatchObject({
+      title: 'Before',
+    });
+  });
+
+  it('increments a dotted field path inside its map, like Admin update()', async () => {
+    const { backend, repo, read } = await setup();
+
+    await repo.increment(
+      await read(),
+      'stats.n' as keyof NoteEntity & string,
+      2,
+    );
+
+    const stored = await backend.get(COLLECTION, 'n1');
+    expect(stored?.stats).toEqual({ n: 10, name: 'A' });
+    expect(stored).not.toHaveProperty(['stats.n']);
+  });
+
+  it('writes only effective fields, never id, and keeps the resolved id on the return value', async () => {
+    const { backend, repo, slugged, read } = await setup();
+
+    // A patch the hooks left empty still requires the document.
+    const unchanged = await repo.update(await read(), {});
+    expect(unchanged).toMatchObject({ id: 'n1', title: 'Title' });
+    const stale = await read();
+    await backend.delete(COLLECTION, 'n1');
+    await expect(repo.update(stale, {})).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+
+    // The id derived from `uniqueDocumentIdField` survives soft delete.
+    const created = await slugged.create({ slug: 'abc', title: 'Slug' });
+    const removed = await slugged.softDelete({
+      slug: 'abc',
+      title: 'Slug',
+      dateRemoved: null,
+    } as SluggedEntity);
+    expect(removed.id).toBe(created.id);
+    expect(removed.dateRemoved).toBeInstanceOf(Date);
+  });
+
+  it('skips omitted nested leaves but replaces a field with an explicit empty map', async () => {
+    const { backend, repo, read } = await setup();
+
+    const returned = await repo.update(await read(), {
+      stats: { n: undefined, name: 'B' },
+    });
+    expect((await backend.get(COLLECTION, 'n1'))?.stats).toEqual({
+      n: 8,
+      name: 'B',
+    });
+    expect(returned.stats).toEqual({ n: 8, name: 'B' });
+
+    await repo.update(await read(), { profile: {} });
+    expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({});
+  });
+
+  it('keeps the update time across a no-op write, ordinary and transactional', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+    const created = {
+      seconds: Math.floor(now.getTime() / 1000),
+      nanoseconds: 6_000_000,
+    };
+
+    await repo.update(await read(), { title: 'Title' });
+    await repo.transaction(async () => {
+      await repo.update(await read(), { title: 'Title' });
+    });
+
+    await repo.updateWithPrecondition(
+      await read(),
+      { title: 'Changed' },
+      { precondition: { lastUpdateTime: created } },
+    );
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Again' },
+        { precondition: { lastUpdateTime: created } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('returns the incremented number, not the sentinel, inside a transaction', async () => {
+    const { backend, repo, read } = await setup();
+
+    const returned = await repo.transaction(async () =>
+      repo.update(await read(), { count: incrementBy(3) }),
+    );
+
+    expect(returned.count).toBe(8);
+    expect((await backend.get(COLLECTION, 'n1'))?.count).toBe(8);
+  });
+
+  it('keeps top-level handling for create, replace and batch create', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const nested = { stats: { n: firestoreIncrement(3) } };
+
+    await backend.create('raw', 'created', {
+      ...nested,
+      top: firestoreIncrement(2),
+    });
+    await backend.set('raw', 'replaced', nested, false);
+    await backend.writeBatch([
+      { op: 'create', collection: 'raw', id: 'batched', data: nested },
+    ]);
+
+    // Only top-level sentinels are applied; a nested one is stored as given,
+    // as the Admin backend's top-level serialisation stores it.
+    expect(await backend.get('raw', 'created')).toEqual({
+      id: 'created',
+      stats: { n: { __firestoreIncrement: 3 } },
+      top: 2,
+    });
+    for (const id of ['replaced', 'batched']) {
+      expect((await backend.get('raw', id))?.stats).toEqual({
+        n: { __firestoreIncrement: 3 },
+      });
+    }
+  });
+
+  it('rejects a malformed timestamp before checking existence', async () => {
+    const backend: FirestoreBackend = new InMemoryFirestoreBackend();
+    const malformed = [
+      { seconds: 253_402_300_800, nanoseconds: 0 },
+      { seconds: 1.5, nanoseconds: 0 },
+      { seconds: 1, nanoseconds: -1 },
+      new Date(Date.UTC(10_000, 0, 1)),
+    ];
+    for (const lastUpdateTime of malformed) {
+      await expect(
+        backend.set('raw', 'missing', { a: 1 }, true, { lastUpdateTime }),
+      ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+    }
   });
 });

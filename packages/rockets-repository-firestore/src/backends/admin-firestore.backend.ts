@@ -36,7 +36,7 @@ import { applyFirestoreFilters } from '../repository/firestore-row-filter';
 import { sortFirestoreRows } from '../repository/firestore-sort';
 import { normalizeFirestoreValue } from '../repository/firestore-value';
 import { FirestoreTransactionWriteCounter } from '../transaction/firestore-transaction-write-counter';
-import { firestorePatchFieldPaths } from '../utils/firestore-merge.util';
+import { firestoreUpdateLeaves } from '../utils/firestore-merge.util';
 import { toAdminPrecondition } from '../utils/firestore-precondition.util';
 
 const GET_ALL_CHUNK = 300;
@@ -109,16 +109,17 @@ function serialise(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
- * Admin `update()` arguments for a partial patch: one `FieldPath` per leaf,
- * so nested maps deep-merge exactly like `set({ merge: true })` instead of
- * being replaced wholesale, and a key containing a dot stays one segment.
+ * Admin `update()` arguments for a partial patch: one `FieldPath` per leaf
+ * of {@link firestoreUpdateLeaves}. Top-level keys stay dotted field paths,
+ * as in Admin's own object form, nested maps deep-merge instead of being
+ * replaced wholesale, and omitted (`undefined`) leaves are dropped.
  * Shape: `field, value, ...moreFieldsAndValues, precondition`.
  */
 function updateArguments(
   data: Record<string, unknown>,
   precondition: Precondition,
 ): [FieldPath, unknown, ...unknown[]] {
-  const [first, ...rest] = firestorePatchFieldPaths(data);
+  const [first, ...rest] = firestoreUpdateLeaves(data);
   if (first === undefined) {
     throw new FirestoreInvalidPreconditionException(
       'Firestore update requires at least one field',
@@ -157,6 +158,11 @@ function normalise(
 
 class AdminFirestoreTransactionHandle implements FirestoreTransactionHandle {
   private readonly writes = new FirestoreTransactionWriteCounter();
+  /** Documents written with a precondition, checked by the server at commit. */
+  readonly preconditioned: Array<{
+    readonly collection: string;
+    readonly documentId: string;
+  }> = [];
 
   constructor(
     private readonly transaction: Transaction,
@@ -214,6 +220,7 @@ class AdminFirestoreTransactionHandle implements FirestoreTransactionHandle {
       }
       const [field, value, ...more] = updateArguments(data, adminPrecondition);
       this.transaction.update(ref, field, value, ...more);
+      this.preconditioned.push({ collection, documentId });
       return;
     }
     this.transaction.set(ref, serialise(data), { merge });
@@ -229,6 +236,7 @@ class AdminFirestoreTransactionHandle implements FirestoreTransactionHandle {
     const adminPrecondition = toAdminPrecondition(precondition, 'delete');
     if (adminPrecondition) {
       this.transaction.delete(ref, adminPrecondition);
+      this.preconditioned.push({ collection, documentId });
     } else {
       this.transaction.delete(ref);
     }
@@ -515,9 +523,35 @@ export class AdminFirestoreBackend implements FirestoreBackend {
     fn: (tx: FirestoreTransactionHandle) => Promise<T>,
   ): Promise<T> {
     const db = this.db();
-    return db.runTransaction(async (transaction) =>
-      fn(new AdminFirestoreTransactionHandle(transaction, db)),
-    );
+    let attempt: AdminFirestoreTransactionHandle | undefined;
+    let committing = false;
+    try {
+      return await db.runTransaction(async (transaction) => {
+        committing = false;
+        attempt = new AdminFirestoreTransactionHandle(transaction, db);
+        const result = await fn(attempt);
+        committing = true;
+        return result;
+      });
+    } catch (error) {
+      // Preconditions on transactional writes are checked when the SDK
+      // commits, after `fn` returned; translate that failure here, as the
+      // non-transactional `set` / `delete` do. Errors thrown by `fn` itself
+      // (including reads) pass through untouched.
+      const written = attempt?.preconditioned ?? [];
+      if (
+        committing &&
+        written.length > 0 &&
+        isPreconditionedWriteFailure(error, {})
+      ) {
+        const [first] = written;
+        throw new FirestorePreconditionFailedException(
+          first.collection,
+          written.length === 1 ? first.documentId : 'unknown',
+        );
+      }
+      throw error;
+    }
   }
 
   async writeBatch(

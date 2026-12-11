@@ -124,15 +124,20 @@ client-side (cost scales with matches, not the page size).
 hook-adjusted patch for `update`, the soft-delete marker for the other two.
 They never write back the entity you loaded, so two stale readers editing
 different fields both keep their edit. The write uses Admin `update()` with
-one field path per leaf, so nested maps deep-merge (`{ profile: { bio } }`
-leaves `profile.name` alone), an empty map replaces the field, and a key
-containing a dot is one field name, not a path. The document must exist: one
-removed since you read it fails with `FirestorePreconditionFailedException`
-instead of being recreated. An explicit `precondition` replaces that
-`exists: true` default. The returned entity is the one you passed with the
-patch merged in. It is computed without reading the document back (Firestore
-forbids reads after writes in a transaction), so fields another writer
-changed are in storage but not in the return value.
+one field path per leaf. Nested maps deep-merge (`{ profile: { bio } }` leaves
+`profile.name` alone), an explicit empty map replaces the field, an omitted
+(`undefined`) field is not written, and `id` is never written. A top-level
+key containing a dot is a field path, as in Admin `update()`. The document
+must exist: one removed since you read it fails with
+`FirestorePreconditionFailedException` instead of being recreated, also at
+transaction commit. A precondition with `exists` or `lastUpdateTime` replaces
+that `exists: true` default; an empty `{}` does not. A patch with nothing to
+write checks existence with a read instead, which inside a transaction must
+come before its first write. The returned entity is the one you passed with
+the patch applied (increments resolved against your value) and the resolved
+`id`. It is computed without reading the document back (Firestore forbids
+reads after writes in a transaction), so fields another writer changed are in
+storage but not in the return value.
 
 Tier-1 uniqueness: set `uniqueDocumentIdField` (or a single-column
 `uniqueConstraints` entry) on the `forFeature` / entity registration row —
