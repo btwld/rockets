@@ -126,14 +126,15 @@ They never write back the entity you loaded, so two stale readers editing
 different fields both keep their edit. The write uses Admin `update()` with
 one field path per leaf. Nested maps deep-merge (`{ profile: { bio } }` leaves
 `profile.name` alone), an explicit empty map replaces the field, an omitted
-(`undefined`) field is not written, and `id` is never written. A top-level
-key containing a dot is a field path, as in Admin `update()`. The document
+(`undefined`) field is not written, and `id` is never written. A key
+containing a dot is one field name, as in `set({ merge: true })`;
+`increment(entity, 'stats.n', …)` takes a path. The document
 must exist: one removed since you read it fails with
 `FirestorePreconditionFailedException` instead of being recreated, also at
 transaction commit. A precondition with `exists` or `lastUpdateTime` replaces
 that `exists: true` default; an empty `{}` does not. A patch with nothing to
-write checks existence with a read instead, which inside a transaction must
-come before its first write. The returned entity is the one you passed with
+write is still a conditional write that changes nothing, so its precondition
+is checked without a read. The returned entity is the one you passed with
 the patch applied (increments resolved against your value) and the resolved
 `id`. It is computed without reading the document back (Firestore forbids
 reads after writes in a transaction), so fields another writer changed are in

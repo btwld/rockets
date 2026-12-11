@@ -593,6 +593,8 @@ describe('Firestore partial writes (emulator)', () => {
     profile?: { name?: string; bio?: string };
     stats?: { n?: number; name?: string };
     count?: number;
+    'stats.n'?: number;
+    'id.label'?: string;
     dateRemoved!: Date | null;
   }
 
@@ -916,6 +918,90 @@ describe('Firestore partial writes (emulator)', () => {
         ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
       }
     }
+  });
+
+  it('A: keeps top-level keys literal in a patch, while increment takes a path', async () => {
+    const { collection, repo } = await setup();
+    const dual = await repo.create({
+      id: 'dual',
+      title: 'Dual',
+      body: 'Body',
+      stats: { n: 8 },
+      'stats.n': 1,
+    });
+    const raw = getFirestore().collection(collection).doc('dual');
+
+    await repo.update(dual, { 'stats.n': 2, 'id.label': 'label' });
+    expect((await raw.get()).data()).toMatchObject({
+      id: 'dual',
+      stats: { n: 8 },
+      'stats.n': 2,
+      'id.label': 'label',
+    });
+
+    await repo.increment(dual, 'stats.n', 2);
+    expect((await raw.get()).data()).toMatchObject({
+      id: 'dual',
+      stats: { n: 10 },
+      'stats.n': 2,
+    });
+  });
+
+  it('B: an upsert merges nested maps instead of replacing them', async () => {
+    const { collection, repo } = await setup();
+
+    await repo.upsert({ id: 'n1', profile: { name: 'Grace' } });
+
+    expect((await admin.get(collection, 'n1'))?.profile).toEqual({
+      name: 'Grace',
+      bio: 'Engineer',
+    });
+  });
+
+  it('C: an empty patch stays a conditional write, after a write and with an exact time', async () => {
+    const { collection, repo, read, updateTime } = await setup();
+    await repo.create({ id: 'other', title: 'Before', body: 'B' });
+    const before = await updateTime();
+
+    await repo.transaction(async () => {
+      const row = await read();
+      await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+      await repo.update(row, {});
+    });
+    expect(await admin.get(collection, 'other')).toMatchObject({
+      title: 'After',
+    });
+
+    const kept = await repo.updateWithPrecondition(
+      await read(),
+      {},
+      { precondition: { lastUpdateTime: before } },
+    );
+    expect(kept).toMatchObject({ id: 'n1', title: 'Title' });
+    expect((await updateTime()).isEqual(before)).toBe(true);
+    expect(await admin.get(collection, 'n1')).toMatchObject({
+      title: 'Title',
+      body: 'Body',
+    });
+
+    const older =
+      before.nanoseconds >= 1_000
+        ? { seconds: before.seconds, nanoseconds: before.nanoseconds - 1_000 }
+        : { seconds: before.seconds - 1, nanoseconds: 999_999_000 };
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        {},
+        { precondition: { lastUpdateTime: older } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+
+    const stale = await read();
+    await admin.delete(collection, 'n1');
+    await expect(repo.update(stale, {})).rejects.toBeInstanceOf(
+      FirestorePreconditionFailedException,
+    );
+    expect(await admin.get(collection, 'n1')).toBeNull();
   });
 });
 

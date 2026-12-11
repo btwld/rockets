@@ -21,15 +21,16 @@
   document id), and an omitted (`undefined`) field, nested or not, is not
   written. Nested maps deep-merge whether or not a precondition is given
   (`updateWithPrecondition` used to replace a map-valued field wholesale); an
-  explicit empty map still replaces the field. A top-level key containing a
-  dot is a field path, as in Admin `update()`.
+  explicit empty map still replaces the field. A key containing a dot is one
+  field name, as in `set({ merge: true })`; `increment(entity, 'stats.n', …)`
+  still takes a path.
 - These three paths now require the document to exist. A document removed
   between read and write fails with `FirestorePreconditionFailedException`
   instead of being recreated from the stale entity, including when a
   transaction commits. A precondition with `exists` or `lastUpdateTime`
   replaces that default; an empty `{}` does not. A patch with nothing to
-  write checks existence with a read, which inside a transaction must come
-  before its first write.
+  write is still sent as a conditional write that changes nothing, so its
+  precondition is checked without a read.
 - The returned entity is the caller's entity with the patch applied and the
   resolved `id`, computed without reading the document back (Firestore
   forbids reads after writes inside a transaction). Increments resolve
@@ -45,12 +46,11 @@
   `FirestoreInvalidPreconditionException` before checking existence.
 - A precondition the Admin server rejects at transaction commit surfaces as
   `FirestorePreconditionFailedException` instead of a raw gRPC error.
-- `InMemoryFirestoreBackend` matches the Admin SDK more closely on
-  preconditioned writes: they apply field paths and deep-merge like Admin
-  `update()`. Update times are nanosecond-precise and strictly increasing per
-  backend, so two writes in the same millisecond no longer share an update
-  time. A write that leaves the data unchanged keeps the update time, as
-  Firestore does.
+- `InMemoryFirestoreBackend` matches the Admin SDK more closely: merge writes
+  deep-merge nested maps. Update times are nanosecond-precise and strictly
+  increasing per backend, so two writes in the same millisecond no longer share
+  an update time. A write that leaves the data unchanged keeps the update time,
+  as Firestore does.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

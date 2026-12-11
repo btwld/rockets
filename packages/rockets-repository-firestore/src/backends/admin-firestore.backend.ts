@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { getApp } from 'firebase-admin/app';
 import {
   FieldPath,
@@ -121,9 +122,18 @@ function updateArguments(
 ): [FieldPath, unknown, ...unknown[]] {
   const [first, ...rest] = firestoreUpdateLeaves(data);
   if (first === undefined) {
-    throw new FirestoreInvalidPreconditionException(
-      'Firestore update requires at least one field',
-    );
+    // A conditional write that changes nothing. The SDK refuses an update
+    // with no fields ("At least one field must be updated"), so this deletes
+    // a field that cannot exist: its name embeds a fresh random UUID, and
+    // `__…__` names are reserved by the server. Deleting an absent field
+    // leaves the data, and therefore the update time, as they were, while the
+    // server still checks the precondition (a missing document or stale
+    // `lastUpdateTime` fails).
+    return [
+      new FieldPath(`rockets-noop-${randomUUID()}`),
+      FieldValue.delete(),
+      precondition,
+    ];
   }
   const more: unknown[] = [];
   for (const { path, value } of rest) {

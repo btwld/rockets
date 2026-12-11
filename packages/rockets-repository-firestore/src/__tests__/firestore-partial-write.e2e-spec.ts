@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
+import { Timestamp } from 'firebase-admin/firestore';
 import {
   getDynamicRepositoryToken,
   Where,
@@ -24,6 +25,9 @@ class NoteEntity {
   profile?: { name?: string; bio?: string };
   stats?: { n?: number; name?: string };
   count?: number;
+  'stats.n'?: number;
+  'id.label'?: string;
+  at?: Timestamp;
   dateRemoved!: Date | null;
 }
 
@@ -447,5 +451,102 @@ describe('Firestore partial writes (e2e)', () => {
         backend.set('raw', 'missing', { a: 1 }, true, { lastUpdateTime }),
       ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
     }
+  });
+
+  // Second review of #145.
+
+  it('A: keeps top-level keys literal in a patch, while increment takes a path', async () => {
+    const { backend, repo } = await setup();
+    const dual = await repo.create({
+      id: 'dual',
+      title: 'Dual',
+      body: 'Body',
+      stats: { n: 8 },
+      'stats.n': 1,
+    });
+
+    await repo.update(dual, { 'stats.n': 2, 'id.label': 'label' });
+    expect(await backend.get(COLLECTION, 'dual')).toMatchObject({
+      id: 'dual',
+      stats: { n: 8 },
+      'stats.n': 2,
+      'id.label': 'label',
+    });
+
+    await repo.increment(dual, 'stats.n', 2);
+    expect(await backend.get(COLLECTION, 'dual')).toMatchObject({
+      stats: { n: 10 },
+      'stats.n': 2,
+    });
+  });
+
+  it('B: an upsert merges nested maps instead of replacing them', async () => {
+    const { backend, repo } = await setup();
+
+    await repo.upsert({ id: 'n1', profile: { name: 'Grace' } });
+
+    expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({
+      name: 'Grace',
+      bio: 'Engineer',
+    });
+  });
+
+  it('C: an empty patch stays a conditional write, after a write and with an exact time', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { backend, repo, read } = await setup();
+    const created = {
+      seconds: Math.floor(now.getTime() / 1000),
+      nanoseconds: 6_000_000,
+    };
+    await backend.create(COLLECTION, 'other', { id: 'other', title: 'Before' });
+
+    await repo.transaction(async () => {
+      const row = await read();
+      await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+      await repo.update(row, {});
+    });
+    expect(await backend.get(COLLECTION, 'other')).toMatchObject({
+      title: 'After',
+    });
+
+    // The no-op kept the version, so the creation time is still exact.
+    const kept = await repo.updateWithPrecondition(
+      await read(),
+      {},
+      { precondition: { lastUpdateTime: created } },
+    );
+    expect(kept).toMatchObject({ id: 'n1', title: 'Title' });
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        {},
+        {
+          precondition: {
+            lastUpdateTime: { ...created, nanoseconds: 5_999_000 },
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+  });
+
+  it('D: a sub-millisecond change to a stored Timestamp moves the update time', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+    const seconds = Math.floor(now.getTime() / 1000);
+    await repo.update(await read(), { at: new Timestamp(seconds, 1_000) });
+    // The update above was the second write in this millisecond.
+    const token = { seconds, nanoseconds: 6_001_000 };
+
+    await repo.update(await read(), { at: new Timestamp(seconds, 2_000) });
+
+    await expect(
+      repo.updateWithPrecondition(
+        await read(),
+        { title: 'Stale' },
+        { precondition: { lastUpdateTime: token } },
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
   });
 });

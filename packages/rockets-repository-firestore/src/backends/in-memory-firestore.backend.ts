@@ -114,10 +114,42 @@ function applyWriteData(
       const currentNumber = typeof existing === 'number' ? existing : 0;
       base[key] = currentNumber + value.__firestoreIncrement;
     } else {
-      base[key] = value;
+      base[key] = merge ? mergeMapValue(base[key], value) : value;
     }
   }
   return base;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * `set({ merge: true })` below the top level, as Admin applies it: a
+ * non-empty plain map merges into the stored map; anything else (an empty
+ * map included) replaces the value. Increments are applied at the top level
+ * only, as before — a nested sentinel is stored as given, as Admin's
+ * top-level serialisation stores it.
+ */
+function mergeMapValue(existing: unknown, value: unknown): unknown {
+  if (
+    !isPlainRecord(value) ||
+    isFirestoreIncrementSentinel(value) ||
+    Object.keys(value).length === 0
+  ) {
+    return value;
+  }
+  const next: Record<string, unknown> = isPlainRecord(existing)
+    ? { ...existing }
+    : {};
+  for (const [key, child] of Object.entries(value)) {
+    next[key] = mergeMapValue(next[key], child);
+  }
+  return next;
 }
 
 /**
@@ -149,9 +181,76 @@ function nextUpdateTime(
   data: Record<string, unknown>,
   clock: UpdateClock,
 ): FirestoreTimestampLike {
-  return current !== undefined && firestoreValuesEqual(current.data, data)
+  return current !== undefined && storedValuesIdentical(current.data, data)
     ? current.updateTime
     : clock.next();
+}
+
+/**
+ * A time value at Firestore precision: a `Date` (milliseconds) or an SDK
+ * `Timestamp`-like value carrying `seconds` and `nanoseconds`.
+ */
+function storedTime(value: unknown): FirestoreTimestampLike | undefined {
+  if (value instanceof Date) {
+    // Unvalidated: a stored value is compared, never rejected. An invalid
+    // Date yields NaN parts, which compare unequal.
+    const millis = value.getTime();
+    const seconds = Math.floor(millis / 1000);
+    return { seconds, nanoseconds: (millis - seconds * 1000) * 1_000_000 };
+  }
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'toDate' in value &&
+    typeof value.toDate === 'function' &&
+    'seconds' in value &&
+    typeof value.seconds === 'number' &&
+    'nanoseconds' in value &&
+    typeof value.nanoseconds === 'number'
+  ) {
+    return { seconds: value.seconds, nanoseconds: value.nanoseconds };
+  }
+  return undefined;
+}
+
+/**
+ * Whether a write left the stored data unchanged. Times are compared to the
+ * nanosecond — `firestoreValuesEqual` compares them as millisecond `Date`s,
+ * which would keep the version across a sub-millisecond change.
+ */
+function storedValuesIdentical(left: unknown, right: unknown): boolean {
+  const leftTime = storedTime(left);
+  const rightTime = storedTime(right);
+  if (leftTime !== undefined || rightTime !== undefined) {
+    return (
+      leftTime !== undefined &&
+      rightTime !== undefined &&
+      compareTimestamps(leftTime, rightTime) === 0
+    );
+  }
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => storedValuesIdentical(value, right[index]))
+    );
+  }
+  if (isPlainRecord(left) || isPlainRecord(right)) {
+    if (!isPlainRecord(left) || !isPlainRecord(right)) {
+      return false;
+    }
+    const keys = Object.keys(left);
+    return (
+      keys.length === Object.keys(right).length &&
+      keys.every(
+        (key) =>
+          Object.prototype.hasOwnProperty.call(right, key) &&
+          storedValuesIdentical(left[key], right[key]),
+      )
+    );
+  }
+  return firestoreValuesEqual(left, right);
 }
 
 /**

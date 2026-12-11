@@ -29,8 +29,6 @@ import {
 import { FIRESTORE_DEFAULT_TRANSACTION_KEY } from '../constants/firestore-transaction.constants';
 import { FIRESTORE_MAX_BATCH_WRITES } from '../constants/firestore-transaction.constants';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
-import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
-import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import type {
   FirestoreOrderBy,
@@ -39,12 +37,12 @@ import type {
 import type { FirestoreTransactionHandle } from '../interfaces/firestore-transaction-handle.interface';
 import {
   firestoreIncrement,
-  toFirestoreTimestampParts,
   type FirestoreWritePrecondition,
 } from '../interfaces/firestore-write.interface';
 import { deriveFirestoreDocumentId } from '../utils/firestore-deterministic-id';
 import {
   applyFirestoreUpdateLeaves,
+  firestorePathPatch,
   firestoreUpdateLeaves,
 } from '../utils/firestore-merge.util';
 import { resolveSoftDeleteFieldFromMetadata } from './firestore-entity-metadata';
@@ -137,10 +135,17 @@ export class FirestoreRepository<
       options !== undefined && 'precondition' in options
         ? options.precondition
         : { exists: true };
+    // `field` is a dotted path, as Admin `update()` reads it; it applies
+    // only with update semantics. The opt-out (`set({ merge: true })`) keeps
+    // the key literal, as before.
+    const increment = firestoreIncrement(delta);
     await client.set(
       this.options.collection,
       id,
-      { [field]: firestoreIncrement(delta) },
+      precondition?.exists !== undefined ||
+        precondition?.lastUpdateTime !== undefined
+        ? firestorePathPatch(field, increment)
+        : { [field]: increment },
       true,
       precondition,
     );
@@ -483,9 +488,9 @@ export class FirestoreRepository<
    * patch applied locally, without a read-back (see {@link doUpdate}).
    *
    * A patch with no field to write (hooks emptied it, or every value was
-   * omitted) writes nothing; existence is then checked with a read, which
-   * inside a transaction must come before its first write. A
-   * `lastUpdateTime` cannot be checked by a read, so it needs a field.
+   * omitted) is still sent as a conditional write that changes nothing, so
+   * its precondition holds without a read — also after other writes in a
+   * transaction.
    */
   private async writePatch(
     entity: Entity,
@@ -501,45 +506,17 @@ export class FirestoreRepository<
       requested?.exists !== undefined || requested?.lastUpdateTime !== undefined
         ? requested
         : { exists: true };
-    const leaves = firestoreUpdateLeaves(patch);
     const client = await this.resolveClient(options?.ctx);
-    if (leaves.length > 0) {
-      await client.set(this.options.collection, id, patch, true, precondition);
-    } else {
-      await this.assertExistsForEmptyPatch(client, id, precondition);
-    }
+    // An empty patch is still a conditional write: the backend checks the
+    // precondition and changes nothing (see the backends' `set`).
+    await client.set(this.options.collection, id, patch, true, precondition);
     return this.fromStore({
-      ...applyFirestoreUpdateLeaves({ ...entity }, leaves),
+      ...applyFirestoreUpdateLeaves(
+        { ...entity },
+        firestoreUpdateLeaves(patch),
+      ),
       id,
     });
-  }
-
-  private async assertExistsForEmptyPatch(
-    client: StoreClient,
-    id: string,
-    precondition: FirestoreWritePrecondition,
-  ): Promise<void> {
-    if (precondition.lastUpdateTime !== undefined) {
-      // Same rejection order as a write: malformed time, then the conflict.
-      toFirestoreTimestampParts(precondition.lastUpdateTime);
-      throw new FirestoreInvalidPreconditionException(
-        precondition.exists !== undefined
-          ? 'Firestore precondition cannot set both lastUpdateTime and exists'
-          : 'Firestore lastUpdateTime precondition needs at least one field to write',
-      );
-    }
-    if (precondition.exists !== true) {
-      throw new FirestoreInvalidPreconditionException(
-        'Firestore set/update precondition cannot require exists: false — use create()',
-      );
-    }
-    const existing = await client.get(this.options.collection, id);
-    if (existing === null) {
-      throw new FirestorePreconditionFailedException(
-        this.options.collection,
-        id,
-      );
-    }
   }
 
   private async resolveClient(ctx?: PlainLiteralObject): Promise<StoreClient> {
