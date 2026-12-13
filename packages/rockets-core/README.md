@@ -8,7 +8,7 @@
 > upstream `@concepta/nestjs-*` modules registered as Nest imports.
 
 **Status:** pre-1.0 preview, published on the `alpha` dist-tag at
-`0.1.0-alpha.3`. Pin the exact
+`0.1.0-alpha.4`. Pin the exact
 version in an application you deploy: breaking changes land between alphas,
 and the tag moves.
 
@@ -67,6 +67,7 @@ facade. Depend on core directly when you use one of those lower-level seams.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger zod jsonwebtoken
 ```

@@ -1323,6 +1323,7 @@ __metadata:
     vitest: "npm:^4.1.10"
     zod: "npm:^4.4.3"
   peerDependencies:
+    "@concepta/nestjs-core": 8.0.0-alpha.12
     rxjs: ^7.1.0
   languageName: unknown
   linkType: soft

@@ -5,14 +5,46 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-10
+
+Ships the two security fixes merged after `0.1.0-alpha.3`. Both are
+absent from the published `0.1.0-alpha.3` tarballs.
+
+### Security
+
+- **Disabling `accessControl.appGuard` no longer bypasses declared ACL
+  grants (#143).** Grant metadata is inert unless a global authorization
+  guard reads it. With `appGuard: false` and no replacement, planning and
+  the bootstrap audit (`requireAclGuard`) now fail the boot instead of
+  serving granted routes to every authenticated caller. A replacement
+  `APP_GUARD` listed in `routePolicy.aclGuards` is accepted. **Breaking**
+  for apps that relied on the bypass.
+- **Firestore repositories run owner, tenant and write-stamp hooks
+  (#142).** Firestore dynamic repositories were built without the
+  upstream `HookResolverService`, so `OwnerStampHook`, `OwnerScopeHook`,
+  `TenantStampHook` and `PathScopeHook` never ran: a caller could write
+  another user's id and read or update every row. Direct
+  `new FirestoreRepository(options, hookResolver)` callers must pass the
+  resolver.
+
+### Release verification
+
+- `yarn release:consumer` now proves both fixes from the installed
+  tarballs: the ACL guard opt-out fails the boot without a replacement and
+  a registered replacement enforces requests; Firestore stamps writes and
+  scopes reads and updates between two actors.
+  `node scripts/verify-packed-consumer.mjs --published alpha --expect-version
+  0.1.0-alpha.4` runs the same checks against the registry release after
+  publishing and fails unless all seven installed packages resolve to that
+  version.
+
 ### Documentation
 
-- READMEs, guides and `SECURITY.md` name `0.1.0-alpha.3`; the published
-  `0.1.0-alpha.3` tarballs still say `0.1.0-alpha.2`, which npm cannot
-  replace in place. `CONTRIBUTING.md` describes the release as it is run
-  today: `version:alpha` / `version:stable` do nothing since the version
-  plan was removed, publishing needs an npm token for Yarn, and `latest`
-  is moved to the newest alpha after each publish.
+- READMEs, guides and `SECURITY.md` name `0.1.0-alpha.4`. `CONTRIBUTING.md`
+  describes the release as it is run today: `version:alpha` /
+  `version:stable` do nothing since the version plan was removed,
+  publishing needs an npm token for Yarn, and `latest` is moved to the
+  newest alpha after each publish.
 
 ## [0.1.0-alpha.3] - 2026-09-23
 

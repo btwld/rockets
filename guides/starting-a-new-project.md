@@ -21,12 +21,13 @@ out explicitly.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core reflect-metadata rxjs zod
 yarn add -D typescript @types/node
 ```
 
-Pin the exact version (`0.1.0-alpha.3`) in anything you deploy: breaking
+Pin the exact version (`0.1.0-alpha.4`) in anything you deploy: breaking
 changes land between alphas and the `alpha` tag moves.
 
 ## 3. `tsconfig.json`

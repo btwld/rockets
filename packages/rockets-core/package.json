@@ -1,6 +1,6 @@
 {
   "name": "@concepta/rockets-core",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "description": "Rockets Core - auth-provider-agnostic server infrastructure",
   "author": "Thiago Ramalho <thiago.ramalho@concepta.com>",
   "license": "BSD-3-Clause",
@@ -56,7 +56,6 @@
   "dependencies": {
     "@concepta/nestjs-access-control": "8.0.0-alpha.12",
     "@concepta/nestjs-authentication": "8.0.0-alpha.12",
-    "@concepta/nestjs-core": "8.0.0-alpha.12",
     "@concepta/nestjs-crud": "8.0.0-alpha.12",
     "@concepta/nestjs-repository": "8.0.0-alpha.12",
     "@nestjs/common": "12.0.1",
@@ -69,6 +68,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@concepta/nestjs-core": "8.0.0-alpha.12",
     "@concepta/rockets-repository-typeorm": "workspace:^",
     "@nestjs/testing": "12.0.1",
     "@nestjs/typeorm": "12.0.1",
@@ -79,6 +79,7 @@
     "vitest": "^4.1.10"
   },
   "peerDependencies": {
+    "@concepta/nestjs-core": "8.0.0-alpha.12",
     "rxjs": "^7.1.0"
   },
   "homepage": "https://github.com/btwld/rockets/tree/main/packages/rockets-core#readme",
