@@ -40,6 +40,11 @@ import {
   type FirestoreWritePrecondition,
 } from '../interfaces/firestore-write.interface';
 import { deriveFirestoreDocumentId } from '../utils/firestore-deterministic-id';
+import {
+  applyFirestoreUpdateLeaves,
+  firestorePathPatch,
+  firestoreUpdateLeaves,
+} from '../utils/firestore-merge.util';
 import { resolveSoftDeleteFieldFromMetadata } from './firestore-entity-metadata';
 import { runFirestoreCount, runFirestoreQuery } from './firestore-query-runner';
 import { translateDnfBranch } from './firestore-where.translator';
@@ -130,10 +135,17 @@ export class FirestoreRepository<
       options !== undefined && 'precondition' in options
         ? options.precondition
         : { exists: true };
+    // `field` is a dotted path, as Admin `update()` reads it; it applies
+    // only with update semantics. The opt-out (`set({ merge: true })`) keeps
+    // the key literal, as before.
+    const increment = firestoreIncrement(delta);
     await client.set(
       this.options.collection,
       id,
-      { [field]: firestoreIncrement(delta) },
+      precondition?.exists !== undefined ||
+        precondition?.lastUpdateTime !== undefined
+        ? firestorePathPatch(field, increment)
+        : { [field]: increment },
       true,
       precondition,
     );
@@ -283,6 +295,23 @@ export class FirestoreRepository<
   }
 
   /**
+   * Writes ONLY the hook-adjusted patch (`data`), never the caller's loaded
+   * entity: a stale reader must not overwrite fields another writer changed
+   * since it read. Fields follow {@link firestoreUpdateLeaves}: nested maps
+   * deep-merge (`profile.name` leaves `profile.bio`), omitted (`undefined`)
+   * fields are not written, and `id` is never written — it is the document
+   * id. The document must exist — a document removed concurrently fails
+   * with `FirestorePreconditionFailedException` instead of being recreated
+   * from the patch. A `precondition` with `exists` or `lastUpdateTime` set
+   * replaces that default `exists: true`; an empty one does not.
+   *
+   * The returned entity is `entity` with the patch applied the same way
+   * (increments resolved against the caller's value) and the resolved `id`,
+   * computed locally WITHOUT reading the document back — Firestore forbids
+   * reads after writes inside a transaction, and outside one a re-read would
+   * be a second, non-atomic round trip. Fields another writer changed are
+   * kept in storage but are not reflected in the return value.
+   *
    * `options.versionGuard` is always `undefined` here and is deliberately
    * not read. Upstream resolves it from `metadata.columns` and this
    * adapter reports `isVersion: false` on every column on purpose (see
@@ -297,17 +326,9 @@ export class FirestoreRepository<
     data: DeepPartial<Entity>,
     options?: FirestoreRepositoryUpdateOptions<Entity>,
   ): Promise<Entity> {
-    const client = await this.resolveClient(options?.ctx);
     const id = this.resolveId(entity);
-    const merged = this.toStore({ ...entity, ...data, id });
-    await client.set(
-      this.options.collection,
-      id,
-      merged,
-      true,
-      options?.precondition,
-    );
-    return this.fromStore(merged);
+    const { id: _documentId, ...patch } = this.toStore(data);
+    return this.writePatch(entity, id, patch, options);
   }
 
   protected async doUpsert(
@@ -436,13 +457,8 @@ export class FirestoreRepository<
     options?: RepositoryDeleteOneOptions<Entity>,
   ): Promise<Entity> {
     const field = this.requireSoftDeleteField();
-    const client = await this.resolveClient(options?.ctx);
     const id = this.resolveId(entity);
-    const removedAt = new Date();
-    const patch = { [field]: removedAt } as DeepPartial<Entity>;
-    const merged = this.toStore({ ...entity, ...patch, id });
-    await client.set(this.options.collection, id, merged, true);
-    return this.fromStore(merged);
+    return this.writePatch(entity, id, { [field]: new Date() }, options);
   }
 
   protected async doRestore(
@@ -450,12 +466,8 @@ export class FirestoreRepository<
     options?: RepositoryRestoreOptions<Entity>,
   ): Promise<Entity> {
     const field = this.requireSoftDeleteField();
-    const client = await this.resolveClient(options?.ctx);
     const id = this.resolveId(entity);
-    const patch = { [field]: null } as DeepPartial<Entity>;
-    const merged = this.toStore({ ...entity, ...patch, id });
-    await client.set(this.options.collection, id, merged, true);
-    return this.fromStore(merged);
+    return this.writePatch(entity, id, { [field]: null }, options);
   }
 
   transform(entityLike: DeepPartial<Entity>): Entity {
@@ -467,6 +479,44 @@ export class FirestoreRepository<
     ...entityLikes: DeepPartial<Entity>[]
   ): Entity {
     return Object.assign(mergeIntoEntity, ...entityLikes);
+  }
+
+  /**
+   * Shared partial write behind update / soft delete / restore (the latter
+   * two send only the soft-delete marker): writes `patch` with update
+   * semantics — the document must exist — and returns `entity` with the
+   * patch applied locally, without a read-back (see {@link doUpdate}).
+   *
+   * A patch with no field to write (hooks emptied it, or every value was
+   * omitted) is still sent as a conditional write that changes nothing, so
+   * its precondition holds without a read — also after other writes in a
+   * transaction.
+   */
+  private async writePatch(
+    entity: Entity,
+    id: string,
+    patch: Record<string, unknown>,
+    options?: {
+      readonly ctx?: PlainLiteralObject;
+      readonly precondition?: FirestoreWritePrecondition;
+    },
+  ): Promise<Entity> {
+    const requested = options?.precondition;
+    const precondition: FirestoreWritePrecondition =
+      requested?.exists !== undefined || requested?.lastUpdateTime !== undefined
+        ? requested
+        : { exists: true };
+    const client = await this.resolveClient(options?.ctx);
+    // An empty patch is still a conditional write: the backend checks the
+    // precondition and changes nothing (see the backends' `set`).
+    await client.set(this.options.collection, id, patch, true, precondition);
+    return this.fromStore({
+      ...applyFirestoreUpdateLeaves(
+        { ...entity },
+        firestoreUpdateLeaves(patch),
+      ),
+      id,
+    });
   }
 
   private async resolveClient(ctx?: PlainLiteralObject): Promise<StoreClient> {
