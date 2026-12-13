@@ -18,6 +18,7 @@ framework treats like any other.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.13 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core jsonwebtoken reflect-metadata rxjs zod
 ```
