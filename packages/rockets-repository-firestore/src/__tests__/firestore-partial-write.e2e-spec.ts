@@ -372,6 +372,33 @@ describe('Firestore partial writes (e2e)', () => {
     expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({});
   });
 
+  it('preserves a version for equal arrays and advances it when a nested map becomes a scalar', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const backend = new InMemoryFirestoreBackend();
+    const condition = { lastUpdateTime: now };
+    await backend.create(COLLECTION, 'n1', { items: [{ n: 1 }] });
+    await backend.set(COLLECTION, 'n1', { items: [{ n: 1 }] }, true, condition);
+    await backend.set(COLLECTION, 'n1', { items: [1] }, true, condition);
+    await expect(
+      backend.set(COLLECTION, 'n1', { items: [] }, true, condition),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect((await backend.get(COLLECTION, 'n1'))?.items).toEqual([1]);
+  });
+
+  it('rejects invalid conditional sets without changing the document', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    await backend.create(COLLECTION, 'n1', { title: 'Original' });
+    const change = { title: 'Changed' };
+    await expect(
+      backend.set(COLLECTION, 'n1', change, true, { exists: false }),
+    ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+    await expect(
+      backend.set(COLLECTION, 'n1', change, false, { exists: true }),
+    ).rejects.toBeInstanceOf(FirestoreInvalidPreconditionException);
+    expect((await backend.get(COLLECTION, 'n1'))?.title).toBe('Original');
+  });
+
   it('keeps the update time across a no-op write, ordinary and transactional', async () => {
     const now = new Date('2026-01-02T03:04:05.006Z');
     vi.useFakeTimers({ toFake: ['Date'], now });

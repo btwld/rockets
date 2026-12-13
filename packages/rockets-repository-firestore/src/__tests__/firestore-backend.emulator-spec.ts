@@ -796,6 +796,24 @@ describe('Firestore partial writes (emulator)', () => {
     ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
   });
 
+  it('rejects a stale transactional delete and accepts the current version', async () => {
+    const { collection, updateTime } = await setup();
+    const before = await updateTime();
+    await admin.set(collection, 'n1', { title: 'Changed' }, true);
+    await expect(
+      admin.runTransaction((tx) =>
+        tx.delete(collection, 'n1', { lastUpdateTime: before }),
+      ),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect((await admin.get(collection, 'n1'))?.title).toBe('Changed');
+
+    const current = await updateTime();
+    await admin.runTransaction((tx) =>
+      tx.delete(collection, 'n1', { lastUpdateTime: current }),
+    );
+    expect(await admin.get(collection, 'n1')).toBeNull();
+  });
+
   it('treats an empty precondition as exists: true and translates a commit-time failure', async () => {
     const { collection, repo, read } = await setup();
     const stale = await read();
@@ -1021,12 +1039,14 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
     'FirestoreEmulatorHookNoteUpdateDto',
   );
 
+  const userId = randomUUID();
+
   @Injectable()
   class BearerUserAdapter implements AuthAdapterInterface {
     async authenticate(authRequest: AuthRequest): Promise<AuthAttemptResult> {
       const token = extractBearerToken(authRequest);
       if (token === null) return { matched: false };
-      return token === 'u1'
+      return token === userId
         ? { matched: true, user: { id: token, sub: token } }
         : { matched: true, error: new UnauthorizedException() };
     }
@@ -1084,22 +1104,22 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
   it('stores exactly the hook-adjusted fields on an externally created document', async () => {
     // Created outside Rockets: no `id` field, and an owner the hook re-stamps.
     const ref = getFirestore().collection(collection).doc(documentId);
-    await ref.set({ body: 'Before', userId: 'u1', extra: 'kept' });
+    await ref.set({ body: 'Before', userId, extra: 'kept' });
 
     const response = await request(app.getHttpServer())
       .patch(`/emulator-hook-notes/${documentId}`)
-      .set('Authorization', 'Bearer u1')
+      .set('Authorization', `Bearer ${userId}`)
       .send({ body: 'After' })
       .expect(200);
 
     expect(noteResponseSchema.parse(response.body)).toEqual({
       id: documentId,
       body: 'After',
-      userId: 'u1',
+      userId,
     });
     expect((await ref.get()).data()).toEqual({
       body: 'After',
-      userId: 'u1',
+      userId,
       extra: 'kept',
     });
   });
