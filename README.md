@@ -281,6 +281,7 @@ Rockets publishes to npm under the `alpha` dist-tag:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core \
   reflect-metadata rxjs zod jsonwebtoken
@@ -1183,6 +1184,9 @@ rockets/
   what `0.x` allows and `1.0.0-alpha` would misreport. Monorepo packages
   keep `workspace:^` for local development.
 - **Upstream Concepta packages**: v8 modules are pinned to `8.0.0-alpha.12`.
+  Install `@concepta/nestjs-core@8.0.0-alpha.12` alongside
+  `@concepta/rockets-core`. This exact peer keeps the application and
+  the upstream modules on one copy of Concepta core.
   Two modules remain on v7 (`@concepta/nestjs-email`,
   `@concepta/nestjs-event`) pending the v8 port.
   Swagger UI ships from `@concepta/rockets-core`. Auth persistence entities are
