@@ -21,6 +21,7 @@ import {
   type CrudResponseConfig,
 } from '@concepta/nestjs-crud';
 import type { JoinClause } from '@concepta/nestjs-repository';
+import type { RocketsResourceConfig } from '../../../domain/interfaces/rockets-resource.interface';
 import type {
   ResourceDtoConfig,
   ResourceHandlerOverrides,
@@ -141,23 +142,39 @@ export function buildOperation(
 }
 
 /**
- * The success status a generated CRUD route answers with, when it is not
- * the `200` upstream documents for every operation.
- *
- * `@concepta/nestjs-crud` (8.0.0-alpha.12) documents each CRUD route with
- * `ApiResponse({ status: 200, ...api.response })`, but `CrudCreate` is a
- * bare `Post()` (Nest answers 201) and `CrudDelete` / `CrudSoftDelete` /
- * `CrudRestore` answer 200 only when `returnDeleted` / `returnRestored` is
- * `true`, 204 otherwise. This mirrors that rule from the same `response`
- * object passed to upstream, so the documented and runtime statuses cannot
- * drift apart.
+ * Hand-built RocketsResourceConfig entries bypass buildOperation. Supply
+ * the same defaults at registration without changing the caller's config
+ * or overwriting explicit OpenAPI responses.
+ */
+export function withCrudSuccessStatuses(
+  resource: RocketsResourceConfig,
+): RocketsResourceConfig {
+  const { crud } = resource;
+  if (!('operations' in crud)) return resource;
+
+  const operations = crud.operations.map((op) => {
+    const { api } = op;
+    if (api?.response?.status !== undefined) return op;
+    const status = crudSuccessStatus(op.operation, op.response);
+    if (status === undefined) return op;
+    return { ...op, api: { ...api, response: { ...api?.response, status } } };
+  });
+  return { ...resource, crud: { ...crud, operations } };
+}
+
+/**
+ * `@concepta/nestjs-crud` (8.0.0-alpha.12) defaults ApiResponse to 200.
+ * Create and batch create use Nest's Post() default of 201. Delete,
+ * soft delete and restore set HttpCode from the operation's response
+ * flags, returning 204 unless the route returns a row.
  */
 function crudSuccessStatus(
-  op: ResourceOperationName,
+  op: Operation,
   response: CrudResponseConfig | undefined,
 ): HttpStatus | undefined {
   switch (op) {
     case Operation.Create:
+    case Operation.CreateBatch:
       return HttpStatus.CREATED;
     case Operation.Delete:
     case Operation.SoftDelete:
