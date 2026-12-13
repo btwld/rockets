@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 
+import { randomUUID } from 'node:crypto';
+
 import {
   CanActivate,
   ExecutionContext,
@@ -56,15 +58,42 @@ const noteUpdateSchema = withOpenApi(
 );
 const notePageSchema = z.object({ data: z.array(noteResponseSchema) });
 
+interface SafetyActor {
+  readonly label: string;
+  readonly token: string;
+  readonly id: string;
+}
+
+// Opaque credentials and subjects generated per run. The token is never the
+// subject id, so the stamp checks prove the authenticated id is written.
+function syntheticActor(label: string): SafetyActor {
+  return { label, token: randomUUID(), id: randomUUID() };
+}
+
+const firstActor = syntheticActor('first actor');
+const secondActor = syntheticActor('second actor');
+const actorsByToken = new Map(
+  [firstActor, secondActor].map((actor) => [actor.token, actor] as const),
+);
+const actorsById = new Map(
+  [firstActor, secondActor].map((actor) => [actor.id, actor] as const),
+);
+
+/** Names a subject id in a failure message. */
+function describeSubject(id: string): string {
+  return actorsById.get(id)?.label ?? id;
+}
+
 @Injectable()
 class TwoUserAuthAdapter implements AuthAdapterInterface {
   async authenticate(authRequest: AuthRequest): Promise<AuthAttemptResult> {
     const token = extractBearerToken(authRequest);
     if (token === null) return { matched: false };
-    if (token === 'u1' || token === 'u2') {
-      return { matched: true, user: { id: token, sub: token } };
+    const actor = actorsByToken.get(token);
+    if (actor === undefined) {
+      return { matched: true, error: new UnauthorizedException() };
     }
-    return { matched: true, error: new UnauthorizedException() };
+    return { matched: true, user: { id: actor.id, sub: actor.id } };
   }
 }
 
@@ -217,12 +246,10 @@ async function verifyAclRegisteredReplacementEnforces(): Promise<void> {
     [AuthServerGuard, ReplacementAclGuard],
   );
   try {
-    const denied = await call(url, 'GET', '/acl-notes', {
-      authorization: 'Bearer u1',
-    });
+    const denied = await call(url, 'GET', '/acl-notes', as(firstActor));
     check(denied.status === 403, `ACL: replacement guard must deny; got ${denied.status}`);
     const allowed = await call(url, 'GET', '/acl-notes', {
-      authorization: 'Bearer u1',
+      ...as(firstActor),
       'x-acl': 'allow',
     });
     check(allowed.status === 200, `ACL: replacement guard must allow; got ${allowed.status}`);
@@ -259,7 +286,9 @@ function ownedNotesCore() {
     });
 }
 
-const as = (token: string) => ({ authorization: `Bearer ${token}` });
+const as = (actor: SafetyActor) => ({
+  authorization: `Bearer ${actor.token}`,
+});
 
 function note(
   response: { status: number; json: unknown },
@@ -276,37 +305,37 @@ async function verifyFirestoreOwnerStamp(): Promise<void> {
   const { app, url } = await boot(ownedNotesCore(), [AuthServerGuard]);
   try {
     const created = note(
-      await call(url, 'POST', '/owned-notes', as('u1'), { body: 'mine', userId: 'u2' }),
+      await call(url, 'POST', '/owned-notes', as(firstActor), { body: 'mine', userId: secondActor.id }),
       201,
       'Firestore stamp: create',
     );
     if (created !== undefined) {
       check(
-        created.userId === 'u1',
-        `Firestore stamp: create must stamp the actor over a body userId; got ${created.userId}`,
+        created.userId === firstActor.id,
+        `Firestore stamp: create must stamp the actor over a body userId; got ${describeSubject(created.userId)}`,
       );
     }
 
-    // Its own row, created already owned by u1, so this check does not
-    // depend on the create stamp above.
+    // Its own row, created already owned by the first actor, so this check
+    // does not depend on the create stamp above.
     const own = note(
-      await call(url, 'POST', '/owned-notes', as('u1'), { body: 'own', userId: 'u1' }),
+      await call(url, 'POST', '/owned-notes', as(firstActor), { body: 'own', userId: firstActor.id }),
       201,
       'Firestore stamp: create own row',
     );
     if (own === undefined) return;
     const updated = note(
-      await call(url, 'PATCH', `/owned-notes/${own.id}`, as('u1'), {
+      await call(url, 'PATCH', `/owned-notes/${own.id}`, as(firstActor), {
         body: 'updated',
-        userId: 'u2',
+        userId: secondActor.id,
       }),
       200,
       'Firestore stamp: update own row',
     );
     if (updated !== undefined) {
       check(
-        updated.userId === 'u1',
-        `Firestore stamp: update must keep the actor stamp over a body userId; got ${updated.userId}`,
+        updated.userId === firstActor.id,
+        `Firestore stamp: update must keep the actor stamp over a body userId; got ${describeSubject(updated.userId)}`,
       );
     }
   } finally {
@@ -320,18 +349,18 @@ async function verifyFirestoreOwnerScope(): Promise<void> {
     // Rows written with their correct owner, so a missing stamp cannot mask
     // a scoping failure.
     const mine = note(
-      await call(url, 'POST', '/owned-notes', as('u1'), { body: 'mine', userId: 'u1' }),
+      await call(url, 'POST', '/owned-notes', as(firstActor), { body: 'mine', userId: firstActor.id }),
       201,
-      'Firestore scope: create u1 row',
+      'Firestore scope: create first actor row',
     );
     const theirs = note(
-      await call(url, 'POST', '/owned-notes', as('u2'), { body: 'theirs', userId: 'u2' }),
+      await call(url, 'POST', '/owned-notes', as(secondActor), { body: 'theirs', userId: secondActor.id }),
       201,
-      'Firestore scope: create u2 row',
+      'Firestore scope: create second actor row',
     );
     if (mine === undefined || theirs === undefined) return;
 
-    const list = await call(url, 'GET', '/owned-notes', as('u1'));
+    const list = await call(url, 'GET', '/owned-notes', as(firstActor));
     if (check(list.status === 200, `Firestore scope: list must answer 200; got ${list.status}`)) {
       const ids = notePageSchema.parse(list.json).data.map((row) => row.id);
       check(
@@ -340,13 +369,13 @@ async function verifyFirestoreOwnerScope(): Promise<void> {
       );
     }
 
-    const foreignRead = await call(url, 'GET', `/owned-notes/${theirs.id}`, as('u1'));
+    const foreignRead = await call(url, 'GET', `/owned-notes/${theirs.id}`, as(firstActor));
     check(
       foreignRead.status === 404,
       `Firestore scope: reading another actor's row must 404; got ${foreignRead.status}`,
     );
 
-    const foreignUpdate = await call(url, 'PATCH', `/owned-notes/${theirs.id}`, as('u1'), {
+    const foreignUpdate = await call(url, 'PATCH', `/owned-notes/${theirs.id}`, as(firstActor), {
       body: 'stolen',
     });
     check(
@@ -354,7 +383,7 @@ async function verifyFirestoreOwnerScope(): Promise<void> {
       `Firestore scope: updating another actor's row must 404; got ${foreignUpdate.status}`,
     );
     const unchanged = note(
-      await call(url, 'GET', `/owned-notes/${theirs.id}`, as('u2')),
+      await call(url, 'GET', `/owned-notes/${theirs.id}`, as(secondActor)),
       200,
       'Firestore scope: owner read',
     );
