@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -1039,15 +1039,27 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
     'FirestoreEmulatorHookNoteUpdateDto',
   );
 
+  // A generated test credential, distinct from the user id it resolves to.
   const userId = randomUUID();
+  const bearerToken = randomUUID();
+  const expectedToken = Buffer.from(bearerToken, 'utf8');
+
+  /** Constant-time comparison; a different byte length never matches. */
+  function isExpectedToken(token: string): boolean {
+    const received = Buffer.from(token, 'utf8');
+    return (
+      received.length === expectedToken.length &&
+      timingSafeEqual(received, expectedToken)
+    );
+  }
 
   @Injectable()
   class BearerUserAdapter implements AuthAdapterInterface {
     async authenticate(authRequest: AuthRequest): Promise<AuthAttemptResult> {
       const token = extractBearerToken(authRequest);
       if (token === null) return { matched: false };
-      return token === userId
-        ? { matched: true, user: { id: token, sub: token } }
+      return isExpectedToken(token)
+        ? { matched: true, user: { id: userId, sub: userId } }
         : { matched: true, error: new UnauthorizedException() };
     }
   }
@@ -1108,7 +1120,7 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
 
     const response = await request(app.getHttpServer())
       .patch(`/emulator-hook-notes/${documentId}`)
-      .set('Authorization', `Bearer ${userId}`)
+      .set('Authorization', `Bearer ${bearerToken}`)
       .send({ body: 'After' })
       .expect(200);
 
@@ -1122,5 +1134,36 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
       userId,
       extra: 'kept',
     });
+  });
+
+  it('rejects a missing or wrong credential without writing', async () => {
+    const ref = getFirestore()
+      .collection(collection)
+      .doc(`ext-${randomUUID()}`);
+    const stored = { body: 'Before', userId, extra: 'kept' };
+    await ref.set(stored);
+    const wrongCredentials = [
+      userId, // same byte length as the token, but not the credential
+      bearerToken.slice(0, -1), // shorter
+      `${bearerToken}0`, // longer
+      'é'.repeat(bearerToken.length), // same character count, more bytes
+    ];
+
+    await request(app.getHttpServer())
+      .patch(`/emulator-hook-notes/${ref.id}`)
+      .send({ body: 'After' })
+      .expect(401);
+    for (const credential of wrongCredentials) {
+      // The guard answers 401 for a thrown comparison too, so check directly
+      // that a malformed credential is rejected, not thrown on.
+      expect(isExpectedToken(credential)).toBe(false);
+      await request(app.getHttpServer())
+        .patch(`/emulator-hook-notes/${ref.id}`)
+        .set('Authorization', `Bearer ${credential}`)
+        .send({ body: 'After' })
+        .expect(401);
+    }
+
+    expect((await ref.get()).data()).toEqual(stored);
   });
 });
