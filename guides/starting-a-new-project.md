@@ -1,8 +1,8 @@
 # Guide: starting a new project
 
-Build a private Tasks API from an empty directory. Alice can create and
-finish a task. Bob gets an empty list and a 404 for Alice's task. You need
-no database server or identity provider.
+Build a private Tasks API from an empty directory. Alice and Bob each
+create a task and see only their own. You need no database server or
+identity provider.
 
 ## 1. Install the dependencies
 
@@ -217,6 +217,7 @@ export async function bootstrap() {
     .addSecurityRequirements('bearer');
   docs.setup(app);
   await app.listen(Number(process.env.PORT || 3000), '127.0.0.1');
+  console.log(`Tasks API listening on ${await app.getUrl()}`);
   return app;
 }
 
@@ -236,7 +237,7 @@ ALICE_TOKEN="$alice" BOB_TOKEN="$bob" node dist/main.js &
 server=$!
 ```
 
-Once Nest reports that the application has started, open
+When the terminal prints `Tasks API listening on http://127.0.0.1:3000`, open
 [Swagger UI](http://127.0.0.1:3000/api) or the
 [OpenAPI document](http://127.0.0.1:3000/api-json).
 In the same terminal, create a task as Alice. Save its generated id.
@@ -260,6 +261,21 @@ if he knows its id.
 as_alice -i "$tasks/$id"                        # 200
 as_bob -i "$tasks"                              # 200, no rows
 as_bob -i "$tasks/$id"                          # 404
+```
+
+Now create a task as Bob. Compare the two lists. Each should contain
+exactly one task, with the same id and owner as that user's create
+response.
+
+```bash
+as_bob -i --json '{"title":"Review the first test"}' "$tasks"  # 201
+as_alice -i "$tasks"                            # only Alice's task
+as_bob -i "$tasks"                              # only Bob's task
+```
+
+Finish and delete Alice's task, then stop the server.
+
+```bash
 as_alice -i -X PATCH --json '{"done":true}' "$tasks/$id"  # 200
 as_alice -i -X DELETE "$tasks/$id"               # 204
 as_alice -i "$tasks/$id"                        # 404
@@ -280,4 +296,6 @@ unset alice bob
 
 From the Rockets repository, `yarn docs:check` tests the examples with
 the workspace packages. `yarn docs:first-run` installs this guide in an
-empty directory with npm and checks the two users over HTTP.
+empty directory with npm and starts `node dist/main.js` on a free loopback
+port. Both checks send the same 13 requests, including a check that each
+user sees exactly their own task.

@@ -34,7 +34,18 @@ export function firstProjectConfig(markdown) {
   );
   assert.deepEqual(manifest.scripts, scripts);
   assert.match(markdown, /^npm install$/m);
-  assert.match(markdown, /^npm run build$/m);
+  // Check the documented launch as data. The probe uses fixed Node arguments.
+  const run = markdown.match(/^```bash\nnpm run build\n([\s\S]*?)^```$/m);
+  assert.deepEqual(
+    run?.[1].trimEnd().split('\n'),
+    [
+      "alice=$(node -p 'crypto.randomUUID()')",
+      "bob=$(node -p 'crypto.randomUUID()')",
+      'ALICE_TOKEN="$alice" BOB_TOKEN="$bob" node dist/main.js &',
+      'server=$!',
+    ],
+    'The run step must generate both local tokens and launch node dist/main.js',
+  );
   assert.ok(
     manifest.dependencies['@nestjs/platform-express'],
     'Missing Nest HTTP driver',
