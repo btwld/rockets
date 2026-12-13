@@ -43,6 +43,10 @@
   longer holds the response past `deadlineMs`, a handler never starts after its
   request was cancelled, and an async output refinement runs once.
 
+### Fixed
+
+- Share `@concepta/nestjs-repository` as a peer to fix versioned writes.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed
