@@ -117,6 +117,7 @@
     "lint:md:fix": "yarn lint:md --fix",
     "lint:all": "yarn lint && yarn lint:md && yarn check:governance && yarn docs:check",
     "docs:check": "node scripts/check-doc-snippets.mjs",
+    "docs:first-run": "node scripts/check-doc-snippets.mjs --first-run",
     "check:governance": "node scripts/check-repository-governance.mjs",
     "test": "vitest run --project unit",
     "test:watch": "vitest --project unit",

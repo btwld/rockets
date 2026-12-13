@@ -3,6 +3,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  firstProject,
+  firstProjectConfig,
+  firstProjectProbe,
+  verifyFirstProject,
+} from './verify-first-project-guide.mjs';
+
 // README examples are the only instructions a consumer has: they install from
 // npm and never see `src/`. A snippet that names a symbol the package does not
 // export, or that omits the file it imports, is a broken install for them.
@@ -536,7 +543,10 @@ function bootProject(documentPath, project, markdown) {
   const runner = join(project.projectRoot, 'boot-runner.cjs');
   writeFileSync(runner, BOOT_RUNNER);
   try {
-    const output = execFileSync(process.execPath, [runner, outDir, JSON.stringify(documentedEnv(markdown, documentPath))], {
+    const args = documentPath === firstProject
+      ? [firstProjectProbe, outDir]
+      : [runner, outDir, JSON.stringify(documentedEnv(markdown, documentPath))];
+    const output = execFileSync(process.execPath, args, {
       cwd: repositoryRoot,
       encoding: 'utf8',
       timeout: 120000,
@@ -612,7 +622,7 @@ function checkInstallCoverage(documentPath, markdown, project) {
     .map((match) => match[1])
     .filter((block) => /\b(yarn add|npm i(nstall)?|pnpm add)\b/.test(block))
     .join('\n');
-  if (installText === '') return;
+  if (installText === '' && documentPath !== firstProject) return;
   // Token-exact: `@nestjs/typeorm` must not satisfy an import of `typeorm`,
   // and `@concepta/rockets-core` must not satisfy `@concepta/rockets`.
   const installed = new Set(
@@ -621,6 +631,10 @@ function checkInstallCoverage(documentPath, markdown, project) {
       .filter((token) => token !== '' && !token.startsWith('-') && token !== '\\')
       .map((token) => token.replace(/@(alpha|beta|latest|next|\d[^@]*)$/, '')),
   );
+  if (documentPath === firstProject) {
+    const { manifest } = firstProjectConfig(markdown);
+    for (const name of Object.keys(manifest.dependencies)) installed.add(name);
+  }
   const missing = new Set();
   for (const block of project.written.values()) {
     for (const [, specifier] of block.code.matchAll(IMPORT_PATTERN)) {
@@ -660,6 +674,12 @@ function checkDocument(documentPath) {
   } catch (error) {
     reportTscOutput(documentPath, project, `${error.stdout ?? ''}${error.stderr ?? ''}`);
   }
+}
+
+if (process.argv[2] === '--first-run') {
+  const markdown = readFileSync(join(repositoryRoot, firstProject), 'utf8');
+  verifyFirstProject(repositoryRoot, markdown, extractBlocks(markdown));
+  process.exit(0);
 }
 
 if (!existsSync(tsc)) {

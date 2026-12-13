@@ -1,41 +1,63 @@
 # Guide: starting a new project
 
-From an empty directory to a running CRUD API. Every file below is compiled
-and booted by `yarn docs:check`, and the routes are exercised with real
-requests.
+Build a private Tasks API from an empty directory. Alice can create and
+finish a task. Bob gets an empty list and a 404 for Alice's task. You need
+no database server or identity provider.
 
-This app has no authentication on purpose — that is the next guide, not
-this one. Add it before you expose anything. The boot check still needs
-to hear that: `requireAuthGuard` is on by default, so the module opts
-out explicitly.
+## 1. Install the dependencies
 
-## 1. Requirements
+Use Node **22.22.0** and npm **10.9.4** for this walkthrough. Create an
+empty directory and save this file as `package.json` inside it.
 
-- **Node 20.19+** (or 22.12+). The packages are CommonJS and `require()`
-  the ESM `@nestjs/*` 12 line, which needs Node's `require(esm)`. Node
-  20.18 fails with `ERR_REQUIRE_ESM`; Node 21 never got `require(esm)` and
-  is not supported.
-- A package manager. The commands below use yarn; npm and pnpm work.
-
-## 2. Install
-
-```bash
-yarn add @concepta/rockets-core@alpha \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
-  @nestjs/common @nestjs/core reflect-metadata rxjs zod
-yarn add -D typescript @types/node
+```json package.json
+{
+  "name": "tasks-api",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@concepta/nestjs-core": "8.0.0-alpha.12",
+    "@concepta/nestjs-repository": "8.0.0-alpha.12",
+    "@concepta/rockets-core": "0.1.0-alpha.3",
+    "@concepta/rockets-repository-typeorm": "0.1.0-alpha.3",
+    "@nestjs/common": "12.0.1",
+    "@nestjs/config": "12.1.1",
+    "@nestjs/core": "12.0.1",
+    "@nestjs/cqrs": "12.0.0",
+    "@nestjs/platform-express": "12.0.1",
+    "@nestjs/swagger": "12.0.1",
+    "@nestjs/typeorm": "12.0.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "sqlite3": "5.1.7",
+    "typeorm": "0.3.31",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "typescript": "5.9.3"
+  }
+}
 ```
 
-Pin the exact version (`0.1.0-alpha.3`) in anything you deploy: breaking
-changes land between alphas and the `alpha` tag moves.
+```bash
+npm install
+mkdir src
+```
 
-## 3. `tsconfig.json`
+Keep the generated `package-lock.json`. These versions keep Nest and
+Concepta on the same releases as Rockets. Two copies of Nest can give
+the app and its modules different injection tokens. Nest loads
+`@nestjs/platform-express` at startup even though no source file imports
+it. The SQLite driver needs a native build toolchain if a prebuilt
+binary is unavailable.
 
-Two settings are not optional. `nodenext` is what makes the packages'
-`exports` subpaths (`@concepta/rockets-core/zod`) resolve; the decorator
-flags are what NestJS needs to see your classes.
+Save this as `tsconfig.json`. The decorator settings let Nest read
+class metadata. NodeNext resolves the packages' exports.
 
-```json
+```json tsconfig.json
 {
   "compilerOptions": {
     "module": "nodenext",
@@ -47,183 +69,215 @@ flags are what NestJS needs to see your classes.
     "esModuleInterop": true,
     "skipLibCheck": true,
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "src",
+    "types": ["node"]
   },
   "include": ["src/**/*"]
 }
 ```
 
-Add the scripts you will use:
+## 2. Describe a task
 
-```json
-{
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/main.js"
+Save each TypeScript block at the path on its first line. The entity
+defines what SQLite stores. Only the server can set `id` and `userId`.
+
+```typescript
+// src/task.ts
+import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { z } from 'zod';
+import { withOpenApi } from '@concepta/rockets-core';
+
+@Entity('task')
+export class TaskEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar', length: 200 }) title!: string;
+  @Column({ type: 'boolean', default: false }) done!: boolean;
+  @Column({ type: 'varchar' }) userId!: string;
+}
+
+const input = z.object({
+  title: z.string().trim().min(1).max(200),
+  done: z.boolean().optional(),
+});
+
+export const taskSchemas = {
+  create: withOpenApi(input, 'TaskCreateDto'),
+  update: withOpenApi(input.partial(), 'TaskUpdateDto'),
+  response: withOpenApi(
+    z.object({
+      id: z.uuid(),
+      title: z.string(),
+      done: z.boolean(),
+      userId: z.string(),
+    }),
+    'TaskResponseDto',
+  ),
+};
+```
+
+The create schema requires a title. The update schema accepts just
+`done`. Wrapping each finished schema with `withOpenApi` gives it a
+name in the API documentation.
+
+## 3. Give Alice and Bob local identities
+
+This adapter accepts two random bearer tokens for a local session. In a
+deployed app, replace it with an [identity provider](jwks-oidc-adapter.md).
+
+```typescript
+// src/local-auth.ts
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  AuthAdapterInterface,
+  AuthAttemptResult,
+  AuthRequest,
+  extractBearerToken,
+} from '@concepta/rockets-core';
+
+const { ALICE_TOKEN, BOB_TOKEN } = process.env;
+if (!ALICE_TOKEN || !BOB_TOKEN || ALICE_TOKEN === BOB_TOKEN) {
+  throw new Error('Set two distinct local tokens as shown in step 5.');
+}
+const users = new Map([
+  [ALICE_TOKEN, 'alice'],
+  [BOB_TOKEN, 'bob'],
+]);
+
+@Injectable()
+export class LocalAuth implements AuthAdapterInterface {
+  async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
+    const token = extractBearerToken(request);
+    if (token === null) return { matched: false };
+    const id = users.get(token);
+    if (id) return { matched: true, user: { id, sub: id } };
+    return { matched: true, error: new UnauthorizedException() };
   }
 }
 ```
 
-## 4. An entity
+## 4. Register the resource
 
-Plain TypeORM. Rockets never asks you to extend a base class.
-
-```typescript
-// src/pet.entity.ts
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-
-@Entity('pet')
-export class PetEntity {
-  @PrimaryGeneratedColumn('uuid')
-  id!: string;
-
-  @Column({ type: 'varchar', length: 100 })
-  name!: string;
-
-  @Column({ type: 'int', nullable: true })
-  age!: number | null;
-}
-```
-
-## 5. The wire shapes
-
-Named zod schemas, one per direction. The name is the OpenAPI component
-name, and a route without a create/update schema has no validation pipe —
-Rockets refuses to boot rather than accept an unvalidated body.
-
-```typescript
-// src/pet.schemas.ts
-import { z } from 'zod';
-import { withOpenApi } from '@concepta/rockets-core';
-
-export const petCreateSchema = withOpenApi(
-  z.object({ name: z.string().max(100), age: z.number().int().nullable() }),
-  'PetCreateDto',
-);
-
-export const petUpdateSchema = withOpenApi(
-  z.object({
-    name: z.string().max(100).optional(),
-    age: z.number().int().nullable().optional(),
-  }),
-  'PetUpdateDto',
-);
-
-export const petResponseSchema = withOpenApi(
-  z.object({
-    id: z.uuid(),
-    name: z.string(),
-    age: z.number().int().nullable(),
-  }),
-  'PetResponseDto',
-);
-```
-
-## 6. The module
-
-One resource. No controller, no service, no DTO class.
+The guard requires a user on every task route. `OwnerStampHook` sets
+`userId` from that user, and `OwnerScopeHook` restricts queries to their
+rows. In-memory SQLite starts empty each time. Use migrations for a
+database you keep.
 
 ```typescript
 // src/app.module.ts
 import { Module } from '@nestjs/common';
-import { RocketsCoreModule, defineResource } from '@concepta/rockets-core';
-import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
-import { PetEntity } from './pet.entity';
+import { APP_GUARD } from '@nestjs/core';
 import {
-  petCreateSchema,
-  petResponseSchema,
-  petUpdateSchema,
-} from './pet.schemas';
+  AuthServerGuard,
+  OwnerScopeHook,
+  OwnerStampHook,
+  RocketsCoreModule,
+  defineAuthAdapter,
+  defineResource,
+} from '@concepta/rockets-core';
+import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
+import { LocalAuth } from './local-auth';
+import { TaskEntity, taskSchemas } from './task';
 
 @Module({
   imports: [
     RocketsCoreModule.forRoot({
-      routePolicy: { requireAuthGuard: false },
+      auth: defineAuthAdapter(LocalAuth),
       repository: defineTypeOrmRepository({
         type: 'sqlite',
         database: ':memory:',
-        // Development only. Use migrations in production, exactly as in
-        // any other TypeORM app.
-        // `:memory:` is rebuilt on every boot, so `synchronize` is what
-        // creates the tables here. Against a database you keep, it ALTERS
-        // and DROPS columns to match entities — use migrations there.
         synchronize: true,
       }),
       resources: [
         defineResource({
-          entity: PetEntity,
-          dto: {
-            create: petCreateSchema,
-            update: petUpdateSchema,
-            response: petResponseSchema,
-          },
+          entity: TaskEntity,
+          dto: taskSchemas,
+          hooks: [OwnerStampHook.for(TaskEntity), OwnerScopeHook.for(TaskEntity)],
         }),
       ],
     }),
   ],
+  providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
 })
 export class AppModule {}
 ```
 
 ```typescript
 // src/main.ts
-import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerUiService } from '@concepta/rockets-core';
 import { AppModule } from './app.module';
 
-export async function bootstrap(): Promise<INestApplication> {
+export async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  // Core registers the Swagger module; the app decides where it is served.
-  // Without this call nothing answers on /api.
-  app.get(SwaggerUiService).setup(app);
-  await app.listen(Number(process.env.PORT || 3000));
+  const docs = app.get(SwaggerUiService);
+  docs.builder()
+    .setTitle('Tasks API')
+    .setDescription('Manage your own tasks.')
+    .addBearerAuth()
+    .addSecurityRequirements('bearer');
+  docs.setup(app);
+  await app.listen(Number(process.env.PORT || 3000), '127.0.0.1');
   return app;
 }
 
-// CommonJS guard (Nest's own scaffold is CommonJS). In an ESM app
-// (`"type": "module"`), call `bootstrap()` directly instead.
 if (require.main === module) void bootstrap();
 ```
 
-## 7. Run it
+## 5. Start the app and try both users
+
+Use one Bash terminal with curl 7.82 or newer (for `--json`). These
+commands keep both tokens in memory and start the app on loopback.
 
 ```bash
-yarn build && yarn start
+npm run build
+alice=$(node -p 'crypto.randomUUID()')
+bob=$(node -p 'crypto.randomUUID()')
+ALICE_TOKEN="$alice" BOB_TOKEN="$bob" node dist/main.js &
+server=$!
 ```
 
-You get:
+Once Nest reports that the application has started, open
+[Swagger UI](http://127.0.0.1:3000/api) or the
+[OpenAPI document](http://127.0.0.1:3000/api-json).
+In the same terminal, create a task as Alice. Save its generated id.
 
-```text
-GET    /pets
-POST   /pets
-GET    /pets/:id
-PATCH  /pets/:id
-DELETE /pets/:id
-GET    /api          Swagger UI
-GET    /api-json     the OpenAPI document
+```bash
+tasks=http://127.0.0.1:3000/tasks
+as_alice() { curl -sS -H "Authorization: Bearer $alice" "$@"; }
+as_bob() { curl -sS -H "Authorization: Bearer $bob" "$@"; }
+curl -i "$tasks"                                # 401
+as_alice -i --json '{}' "$tasks"                # 400
+task=$(as_alice --json '{"title":"Write the first test","userId":"bob"}' "$tasks")
+echo "$task"
+id=$(node -p 'JSON.parse(process.argv[1]).id' "$task")
 ```
 
-## 8. Then
+Expect a 201 response with `"userId":"alice"` and `"done":false`.
+The server ignores the supplied owner. Bob cannot see the task even
+if he knows its id.
+
+```bash
+as_alice -i "$tasks/$id"                        # 200
+as_bob -i "$tasks"                              # 200, no rows
+as_bob -i "$tasks/$id"                          # 404
+as_alice -i -X PATCH --json '{"done":true}' "$tasks/$id"  # 200
+as_alice -i -X DELETE "$tasks/$id"               # 204
+as_alice -i "$tasks/$id"                        # 404
+kill "$server"
+unset alice bob
+```
+
+## 6. Next steps
 
 | Next | Where |
 | --- | --- |
-| Authentication with your own provider | [JWKS / OIDC adapter](jwks-oidc-adapter.md) |
+| Tokens from your own provider | [JWKS / OIDC adapter](jwks-oidc-adapter.md) |
 | Built-in signup, login, recovery, OTP | [`@concepta/rockets-auth`](https://www.npmjs.com/package/@concepta/rockets-auth) |
-| Rows scoped per user or tenant | [Multi-tenant end to end](multi-tenant.md) |
+| Rows scoped per tenant | [Multi-tenant end to end](multi-tenant.md) |
 | Admin sees everything, same route | [Unrestricted admin access](admin-unrestricted-access.md) |
 | Database-enforced isolation | [Row-level security](row-level-security.md) |
 | Every option, in reference form | [CONFIGURATION.md](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md) |
 
-## 9. Two traps when copying this repository instead of installing
-
-- **Stale `*.tsbuildinfo`.** Copying a built tree carries incremental build
-  state that points at the old paths, and `tsc` then "succeeds" without
-  emitting. Delete `**/*.tsbuildinfo` and `dist/` after copying, or run
-  `tsc --build --force`.
-- **`workspace:^` in a packed tarball.** Inside this monorepo the packages
-  reference each other with `workspace:^`, which yarn rewrites to the real
-  version at pack time. If you consume a package straight from a git
-  dependency instead of the registry, pin every `@concepta/rockets*` entry
-  to the same commit with `resolutions`, or one of them resolves to a
-  published version that does not match the rest.
+From the Rockets repository, `yarn docs:check` tests the examples with
+the workspace packages. `yarn docs:first-run` installs this guide in an
+empty directory with npm and checks the two users over HTTP.
