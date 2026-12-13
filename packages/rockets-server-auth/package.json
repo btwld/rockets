@@ -49,6 +49,9 @@
   },
   "files": [
     "dist/**/!(*.spec|*.e2e-spec|*.fixture).{js,d.ts}",
+    "src/assets/invitation.template.hbs",
+    "src/assets/invitation-accepted.template.hbs",
+    "src/assets/templates/email/otp.template.hbs",
     "README.md",
     "LICENSE.txt",
     "CHANGELOG.md"

@@ -1,6 +1,8 @@
+{{#if logo}}
 <p style="text-align: center;">
   <img src="{{logo}}" alt="Logo" style="max-width: 200px; height: auto;">
 </p>
+{{/if}}
 <p>
 You have requested a verification code. If you did not make this request, please ignore this message.
 </p>
@@ -9,6 +11,8 @@ You have requested a verification code. If you did not make this request, please
 Your verification code is: <strong>{{passcode}}</strong>
 </p>
 
+{{#if resetTokenExp}}
 <p>
 This code will expire on {{resetTokenExp}}.
 </p>
+{{/if}}

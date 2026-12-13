@@ -1,3 +1,4 @@
+import { dirname, join } from 'node:path';
 import type { FactoryProvider } from '@nestjs/common';
 
 import { RocketsAuthSettingsInterface } from '../interfaces/rockets-auth-settings.interface';
@@ -10,6 +11,21 @@ import { ROCKETS_AUTH_OTP_ASSIGNMENT } from '../constants/rockets-auth.constants
  */
 export const ROCKETS_AUTH_SETTINGS_DEFAULTS_TOKEN =
   'ROCKETS_AUTH_SETTINGS_DEFAULTS_TOKEN';
+
+/**
+ * Absolute path of a default email template. The templates ship as source
+ * assets under `src/assets/` (see `files` in package.json) and are located
+ * from the package's own exported `package.json`, so they resolve in both
+ * the workspace and an npm install — independent of the application's
+ * working directory.
+ */
+const defaultAsset = (...segments: string[]): string =>
+  join(
+    dirname(require.resolve('@concepta/rockets-auth/package.json')),
+    'src',
+    'assets',
+    ...segments,
+  );
 
 /**
  * Authentication combined configuration
@@ -32,17 +48,17 @@ export const rocketsAuthOptionsDefaultConfig = {
         },
         templates: {
           sendOtp: {
-            fileName: __dirname + '/../assets/send-otp.template.hbs',
+            fileName: defaultAsset('templates', 'email', 'otp.template.hbs'),
             subject: 'Your One Time Password',
           },
           invitation: {
             logo: '',
-            fileName: __dirname + '/../assets/invitation.template.hbs',
+            fileName: defaultAsset('invitation.template.hbs'),
             subject: 'You have been invited',
           },
           invitationAccepted: {
             logo: '',
-            fileName: __dirname + '/../assets/invitation-accepted.template.hbs',
+            fileName: defaultAsset('invitation-accepted.template.hbs'),
             subject: 'Invitation Accepted',
           },
         },
