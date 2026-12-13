@@ -123,6 +123,7 @@ pattern:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
+  @concepta/nestjs-repository@8.0.0-alpha.12 \
   @concepta/nestjs-core@8.0.0-alpha.12 \
   @nestjs/common @nestjs/core reflect-metadata rxjs \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
@@ -130,9 +131,9 @@ yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
 ```
 
 `@concepta/rockets` pulls in `rockets-core`, `zod` (the schema engine — no
-`class-validator` / `class-transformer` needed) and the matching
-`@concepta/nestjs-*` motors transitively (repository + CRUD re-exported by
-`@concepta/rockets-core`).
+`class-validator` / `class-transformer` needed) and CRUD transitively.
+Install both exact peers above. `@concepta/rockets-core` re-exports the
+repository and CRUD APIs.
 Add TypeORM (`@concepta/rockets-repository-typeorm@alpha`, `typeorm`, `@nestjs/typeorm`,
 driver) only when you use SQL. Add other `@concepta/*` packages only if you import
 from

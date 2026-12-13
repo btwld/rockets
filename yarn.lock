@@ -1324,6 +1324,7 @@ __metadata:
     zod: "npm:^4.4.3"
   peerDependencies:
     "@concepta/nestjs-core": 8.0.0-alpha.12
+    "@concepta/nestjs-repository": 8.0.0-alpha.12
     rxjs: ^7.1.0
   languageName: unknown
   linkType: soft

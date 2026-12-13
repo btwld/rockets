@@ -57,7 +57,6 @@
     "@concepta/nestjs-access-control": "8.0.0-alpha.12",
     "@concepta/nestjs-authentication": "8.0.0-alpha.12",
     "@concepta/nestjs-crud": "8.0.0-alpha.12",
-    "@concepta/nestjs-repository": "8.0.0-alpha.12",
     "@nestjs/common": "12.0.1",
     "@nestjs/core": "12.0.1",
     "@nestjs/cqrs": "^12.0.0",
@@ -69,6 +68,7 @@
   },
   "devDependencies": {
     "@concepta/nestjs-core": "8.0.0-alpha.12",
+    "@concepta/nestjs-repository": "8.0.0-alpha.12",
     "@concepta/rockets-repository-typeorm": "workspace:^",
     "@nestjs/testing": "12.0.1",
     "@nestjs/typeorm": "12.0.1",
@@ -80,6 +80,7 @@
   },
   "peerDependencies": {
     "@concepta/nestjs-core": "8.0.0-alpha.12",
+    "@concepta/nestjs-repository": "8.0.0-alpha.12",
     "rxjs": "^7.1.0"
   },
   "homepage": "https://github.com/btwld/rockets/tree/main/packages/rockets-core#readme",
