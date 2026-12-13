@@ -1874,7 +1874,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1919,7 +1919,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": "delete Resource"
           }
         },
@@ -2225,7 +2225,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": "delete Resource"
           }
         },
@@ -2816,7 +2816,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2861,7 +2861,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": "delete Resource"
           }
         },
@@ -3154,7 +3154,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3199,7 +3199,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": "delete Resource"
           }
         },
@@ -3496,7 +3496,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3545,7 +3545,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": "delete Resource"
           }
         },

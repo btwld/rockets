@@ -15,6 +15,7 @@ import {
   CrudListQuery,
   CrudReadQuery,
   CrudCreateCommand,
+  CrudCreateBatchCommand,
   CrudUpdateCommand,
   CrudDeleteCommand,
   Operation,
@@ -24,7 +25,9 @@ import request from 'supertest';
 import { z } from 'zod';
 import {
   RepositoryModule,
+  SwaggerUiService,
   buildPaginatedSchema,
+  createBatchSchema,
   rocketsSchemaValidation,
   withOpenApi,
 } from '@concepta/rockets-core';
@@ -71,6 +74,11 @@ const itemCreateSchema = withOpenApi(
   'ItemCreateDto',
 );
 
+const itemBatchSchema = withOpenApi(
+  createBatchSchema(itemCreateSchema),
+  'ItemCreateBatchDto',
+);
+
 const itemUpdateSchema = withOpenApi(
   z.object({ name: z.string().optional(), category: z.string().optional() }),
   'ItemUpdateDto',
@@ -84,6 +92,11 @@ const itemResponseSchema = withOpenApi(
     dateCreated: z.date(),
   }),
   'ItemResponseDto',
+);
+
+const itemBatchResponseSchema = withOpenApi(
+  itemResponseSchema.array(),
+  'ItemBatchResponseDto',
 );
 
 const itemPaginatedSchema = buildPaginatedSchema(
@@ -167,6 +180,21 @@ describe('RocketsModule — Resource Config (e2e)', () => {
                     operation: Operation.Create,
                     request: { body: itemCreateSchema },
                     command: CrudCreateCommand,
+                    api: Object.freeze({
+                      operation: { summary: 'Add an item' },
+                      response: Object.freeze({ description: 'The new item' }),
+                    }),
+                  },
+                  {
+                    operation: Operation.CreateBatch,
+                    request: { bodyBatch: itemBatchSchema },
+                    command: CrudCreateBatchCommand,
+                    response: {
+                      serialization: { resource: itemBatchResponseSchema },
+                    },
+                    api: {
+                      response: { standardSchema: itemBatchResponseSchema },
+                    },
                   },
                   {
                     operation: Operation.Update,
@@ -174,6 +202,13 @@ describe('RocketsModule — Resource Config (e2e)', () => {
                     command: CrudUpdateCommand,
                   },
                   { operation: Operation.Delete, command: CrudDeleteCommand },
+                  {
+                    operation: Operation.Delete,
+                    methodName: 'remove',
+                    path: 'remove/:id',
+                    command: CrudDeleteCommand,
+                    api: { response: { status: '2XX' } },
+                  },
                 ],
               },
             },
@@ -261,10 +296,11 @@ describe('RocketsModule — Resource Config (e2e)', () => {
   });
 
   it('DELETE /items/:id — deletes an item', async () => {
-    await request(app.getHttpServer())
+    const res = await request(app.getHttpServer())
       .delete(`/items/${createdItemId}`)
       .set('Authorization', 'Bearer valid-token')
       .expect(204);
+    expect(res.text).toBe('');
 
     // Verify deleted
     await request(app.getHttpServer())
@@ -275,5 +311,43 @@ describe('RocketsModule — Resource Config (e2e)', () => {
 
   it('GET /items — 401 without token', async () => {
     await request(app.getHttpServer()).get('/items').expect(401);
+  });
+
+  it('documents the generated success statuses and preserves explicit metadata', async () => {
+    await request(app.getHttpServer())
+      .post('/items/bulk')
+      .set('Authorization', 'Bearer valid-token')
+      .send({ bulk: [{ name: 'Batch item' }] })
+      .expect(201);
+
+    const { paths } = app.get(SwaggerUiService).createDocument(app);
+    const create = paths['/items']?.post;
+    const batch = paths['/items/bulk']?.post;
+    const remove = paths['/items/{id}']?.delete;
+    const custom = paths['/items/remove/{id}']?.delete;
+    const success = (responses: object | undefined): string[] =>
+      Object.keys(responses ?? {}).filter((key) => key.startsWith('2'));
+
+    expect({
+      create: success(create?.responses),
+      batch: success(batch?.responses),
+      delete: success(remove?.responses),
+      custom: success(custom?.responses),
+    }).toEqual({
+      create: ['201'],
+      batch: ['201'],
+      delete: ['204'],
+      custom: ['2XX'],
+    });
+    expect(create?.summary).toBe('Add an item');
+    expect(create?.responses['201']).toMatchObject({
+      description: 'The new item',
+      content: {
+        'application/json': {
+          schema: { $ref: '#/components/schemas/ItemResponseDto' },
+        },
+      },
+    });
+    expect(remove?.responses['204']).not.toHaveProperty('content');
   });
 });
