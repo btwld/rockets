@@ -1,13 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +153,65 @@ function assertSingleNestInstance(root, name) {
   );
 }
 
+// Equal versions can still produce different TransactionScope classes. Use
+// npm's full install tree and resolve from each package that uses the token.
+function assertRepositoryInstance(root) {
+  const name = '@concepta/nestjs-repository';
+  const lockfile = join(root, 'package-lock.json');
+  const { packages } = JSON.parse(readFileSync(lockfile, 'utf8'));
+  const copies = new Map();
+  const importers = [];
+  const required = new Set([
+    '@concepta/rockets-core',
+    '@concepta/nestjs-crud',
+    '@concepta/nestjs-repository-typeorm',
+  ]);
+  for (const path of Object.keys(packages)) {
+    const file = join(root, path, 'package.json');
+    if (!existsSync(file)) continue; // npm may omit optional packages.
+    const pkg = JSON.parse(readFileSync(file, 'utf8'));
+    if (pkg.name === name) copies.set(realpathSync(file), pkg.version);
+    if (
+      pkg.dependencies?.[name] ||
+      pkg.peerDependencies?.[name] ||
+      pkg.optionalDependencies?.[name]
+    ) {
+      importers.push(file);
+      required.delete(pkg.name);
+    }
+  }
+  if (copies.size !== 1) {
+    throw new Error(
+      `Expected one copy of ${name}, found ${copies.size}:\n${[...copies.keys()].join('\n')}`,
+    );
+  }
+
+  const [[manifest, version]] = copies;
+  const consumer = createRequire(join(root, 'package.json'));
+  const core = consumer('@concepta/rockets-core/package.json');
+  if (version !== core.peerDependencies?.[name]) {
+    throw new Error(`${core.name} must declare ${name}@${version} as a peer.`);
+  }
+  const repository = createRequire(manifest);
+  const entry = realpathSync(repository.resolve(name));
+  const { TransactionScope } = repository(name);
+  if (typeof TransactionScope !== 'function') {
+    throw new Error(`Missing TransactionScope from ${name}.`);
+  }
+  for (const file of importers) {
+    const from = createRequire(file);
+    if (
+      realpathSync(from.resolve(name)) !== entry ||
+      from(name).TransactionScope !== TransactionScope
+    ) {
+      throw new Error(`${file} does not share ${name}'s TransactionScope.`);
+    }
+  }
+  if (required.size) {
+    throw new Error(`Missing ${name} importers: ${[...required].join(', ')}`);
+  }
+}
+
 function writeJson(path, value) {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -278,6 +340,7 @@ try {
   ]) {
     assertSingleNestInstance(consumerRoot, nestPackage);
   }
+  assertRepositoryInstance(consumerRoot);
 
   const entrypointChecks = [
     ['@concepta/rockets', 'RocketsModule'],
