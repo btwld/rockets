@@ -62,6 +62,8 @@ function buildOperations(
     {
       operation: Operation.Create,
       request: { body: createSchema },
+      // Upstream documents every CRUD route as 200; create answers 201.
+      api: { response: { status: 201 } },
       ...operationExtraDecorators(routes.create?.decorators),
       ...(routes.create?.handler
         ? { commandHandler: routes.create.handler }
@@ -92,6 +94,8 @@ function buildOperations(
     },
     {
       operation: Operation.Delete,
+      // No `returnDeleted`, so upstream answers 204, not the 200 it documents.
+      api: { response: { status: 204 } },
       ...operationExtraDecorators(routes.delete?.decorators),
       ...(routes.delete?.handler
         ? { commandHandler: routes.delete.handler }

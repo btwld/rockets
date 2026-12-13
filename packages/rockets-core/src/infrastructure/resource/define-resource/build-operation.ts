@@ -1,5 +1,5 @@
 import type { PlainLiteralObject, Provider } from '@nestjs/common';
-import { applyDecorators, UseInterceptors } from '@nestjs/common';
+import { applyDecorators, HttpStatus, UseInterceptors } from '@nestjs/common';
 import { Operation, UseHooks } from '@concepta/nestjs-core';
 import {
   CrudResponsePaginated,
@@ -68,7 +68,7 @@ export function buildOperation(
     case Operation.List:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         query: override.query ?? CrudListQuery,
         ...(handlers.list ? { queryHandler: handlers.list } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -76,7 +76,7 @@ export function buildOperation(
     case Operation.Read:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         query: override.query ?? CrudReadQuery,
         ...(handlers.read ? { queryHandler: handlers.read } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -84,7 +84,7 @@ export function buildOperation(
     case Operation.Create:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         ...(override.request === undefined && dto.create
           ? { request: { body: dto.create } }
           : {}),
@@ -95,7 +95,7 @@ export function buildOperation(
     case Operation.Update:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         ...(override.request === undefined && dto.update
           ? { request: { body: dto.update } }
           : {}),
@@ -106,7 +106,7 @@ export function buildOperation(
     case Operation.Replace:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         ...(override.request === undefined && dto.replace
           ? { request: { body: dto.replace } }
           : {}),
@@ -117,7 +117,7 @@ export function buildOperation(
     case Operation.Delete:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         command: override.command ?? CrudDeleteCommand,
         ...(handlers.delete ? { commandHandler: handlers.delete } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -125,7 +125,7 @@ export function buildOperation(
     case Operation.SoftDelete:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         command: override.command ?? CrudSoftDeleteCommand,
         ...(handlers.softDelete ? { commandHandler: handlers.softDelete } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -133,14 +133,48 @@ export function buildOperation(
     case Operation.Restore:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         command: override.command ?? CrudRestoreCommand,
         ...(handlers.restore ? { commandHandler: handlers.restore } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
   }
 }
 
+/**
+ * The success status a generated CRUD route answers with, when it is not
+ * the `200` upstream documents for every operation.
+ *
+ * `@concepta/nestjs-crud` (8.0.0-alpha.12) documents each CRUD route with
+ * `ApiResponse({ status: 200, ...api.response })`, but `CrudCreate` is a
+ * bare `Post()` (Nest answers 201) and `CrudDelete` / `CrudSoftDelete` /
+ * `CrudRestore` answer 200 only when `returnDeleted` / `returnRestored` is
+ * `true`, 204 otherwise. This mirrors that rule from the same `response`
+ * object passed to upstream, so the documented and runtime statuses cannot
+ * drift apart.
+ */
+function crudSuccessStatus(
+  op: ResourceOperationName,
+  response: CrudResponseConfig | undefined,
+): HttpStatus | undefined {
+  switch (op) {
+    case Operation.Create:
+      return HttpStatus.CREATED;
+    case Operation.Delete:
+    case Operation.SoftDelete:
+      return response?.returnDeleted === true
+        ? HttpStatus.OK
+        : HttpStatus.NO_CONTENT;
+    case Operation.Restore:
+      return response?.returnRestored === true
+        ? HttpStatus.OK
+        : HttpStatus.NO_CONTENT;
+    default:
+      return undefined;
+  }
+}
+
 function optionalEnvelope(
+  op: ResourceOperationName,
   override: InternalOperationOverride,
   extraDecorators: CrudDecorator[],
 ): {
@@ -149,8 +183,10 @@ function optionalEnvelope(
   transactional?: boolean;
   request?: CrudRequestConfig<PlainLiteralObject>;
   response?: CrudResponseConfig;
+  api?: { response: { status: HttpStatus } };
   extraDecorators?: CrudDecorator[];
 } {
+  const status = crudSuccessStatus(op, override.response);
   return {
     ...(override.path !== undefined && { path: override.path }),
     ...(override.methodName !== undefined && {
@@ -161,6 +197,7 @@ function optionalEnvelope(
     }),
     ...(override.request !== undefined && { request: override.request }),
     ...(override.response !== undefined && { response: override.response }),
+    ...(status !== undefined && { api: { response: { status } } }),
     ...(extraDecorators.length && { extraDecorators }),
   };
 }

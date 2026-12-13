@@ -138,6 +138,9 @@ export class RocketsAuthAdminModule {
                     required: true,
                     description: 'User id',
                   },
+                  // No `returnDeleted`, so upstream answers 204, not the
+                  // 200 it documents.
+                  response: { status: 204 },
                 },
               },
             ],
