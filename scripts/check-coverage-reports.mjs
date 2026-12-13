@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const directories = process.argv.slice(2);
+const args = process.argv.slice(2);
+let directories = args;
+if (args[1] === '--') {
+  // Coverage scripts pass their default directory followed by Vitest's arguments.
+  const { parseCLI } = await import('vitest/node');
+  const { options } = parseCLI(['vitest', 'run', ...args.slice(2)]);
+  directories = [options.coverage?.reportsDirectory ?? args[0]];
+}
 assert.ok(directories.length, 'Pass at least one coverage directory');
 
 const testSource =

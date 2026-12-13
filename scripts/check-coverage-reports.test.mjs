@@ -50,3 +50,19 @@ test('compares production files regardless of order', (t) => {
   const result = check(unit, report(t, 'other.ts', 'widget.ts'));
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('checks the selected Vitest report even if the default is stale or absent', (t) => {
+  const clean = report(t, 'widget.ts');
+  const stale = report(t, 'widget.ts', 'helper.ts');
+  const invalid = report(t, 'widget.emulator-spec.ts');
+  const missing = join(clean, 'missing');
+  const flag = '--coverage.reportsDirectory';
+
+  const absent = check(missing, '--', '--maxWorkers=2', `${flag}=${clean}`);
+  assert.equal(absent.status, 0, absent.stderr);
+  const override = check(stale, '--', flag, invalid);
+  assert.equal(override.status, 1);
+  assert.match(override.stderr, /widget\.emulator-spec\.ts/);
+  assert.match(check(stale, '--', flag, missing).stderr, /ENOENT/);
+  assert.equal(check(clean, '--', '--maxWorkers=2').status, 0);
+});

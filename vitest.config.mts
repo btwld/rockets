@@ -9,9 +9,8 @@ import shared from './vitest.shared.mts';
  * to have run first (e2e resolves workspace packages from dist).
  *
  * `coverage` and `reporters` are root-only by design — projects share
- * the run's coverage instance. The coverage directory is overridden per
- * CI step (`--coverage.reportsDirectory=coverage-e2e` on the e2e step)
- * so Codecov/Codacy keep their historical upload paths.
+ * the run's coverage instance. Unit and E2E coverage use separate
+ * directories so Codecov/Codacy keep their historical upload paths.
  */
 export default defineConfig({
   test: {
