@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **A refined zod resource schema needs explicit write bodies.** Derived
+  `create` / `update` / `replace` bodies are rebuilt from the schema's
+  fields, so object-level `.refine` / `.superRefine` / `.check` never
+  ran on them and an invalid body was stored. **Breaking:**
+  `zodResource` / `zodSubResource` now throw at definition time when
+  such a schema leaves any enabled write without `operations.<op>.input`,
+  naming the resource and operations. Unrefined schemas, read-only
+  resources and the class path are unchanged. Migrate by declaring the
+  body with the checks it must pass:
+
+  ```ts
+  const bookingCreate = z
+    .object({ startDay: f.int(), endDay: f.int() })
+    .refine((v) => v.endDay > v.startDay, { path: ['endDay'] });
+
+  zodResource({
+    name: 'Booking',
+    schema: bookingSchema,
+    operations: { list: true, read: true, create: { input: bookingCreate } },
+  });
+  ```
+
+  An `input` check sees only the request body. A partial `update` body
+  cannot judge a rule against the stored row — put that in an entity
+  hook.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Security
