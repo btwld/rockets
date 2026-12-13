@@ -1070,7 +1070,11 @@ Rules worth knowing:
     .object({ startDay: f.int(), endDay: f.int() })
     .refine((v) => v.endDay > v.startDay, { path: ['endDay'] });
 
-  operations: { list: true, read: true, create: { input: bookingCreate } },
+  zodResource({
+    name: 'Booking',
+    schema: bookingSchema,
+    operations: { list: true, read: true, create: { input: bookingCreate } },
+  });
   ```
 
 #### Capability matrix (meta → layers)

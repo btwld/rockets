@@ -217,6 +217,13 @@ describe('zodResource object-level checks need explicit write inputs', () => {
     ).toThrowError(/for: update, replace\.$/);
   });
 
+  it('treats a null input from JavaScript as a derived write', () => {
+    expect(
+      // @ts-expect-error JavaScript callers can pass null instead of a schema.
+      build({ create: { input: null } }),
+    ).toThrowError(/"Booking" schema has object-level checks.*for: create\.$/);
+  });
+
   it('accepts explicit inputs for every enabled write', () => {
     expect(
       build({

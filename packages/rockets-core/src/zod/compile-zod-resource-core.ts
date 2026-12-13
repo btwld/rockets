@@ -330,7 +330,9 @@ function resolveOperationOverrides(
       }
     }
 
-    resolved[op] = { input, output, strictInput };
+    // JavaScript callers can pass null. Treat it as absent everywhere
+    // the compiler decides whether to derive a request body.
+    resolved[op] = { input: input ?? undefined, output, strictInput };
   }
 
   return resolved;
