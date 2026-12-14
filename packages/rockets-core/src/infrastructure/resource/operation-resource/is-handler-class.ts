@@ -38,7 +38,7 @@ function isEsClass(handler: Function): boolean {
  */
 export function isHandlerClass(
   handler: CompiledOperationDescriptor['handler'],
-): handler is Type<OperationHandler> {
+): handler is Type<OperationHandler<unknown, unknown, object>> {
   return (
     typeof handler === 'function' &&
     handler.prototype !== undefined &&
@@ -49,7 +49,7 @@ export function isHandlerClass(
 
 export function getHandlerClass(
   handler: CompiledOperationDescriptor['handler'],
-): Type<OperationHandler> | undefined {
+): Type<OperationHandler<unknown, unknown, object>> | undefined {
   if (isClassRef(handler)) {
     return handler.useClass;
   }

@@ -1382,6 +1382,9 @@ export const petTransfer = operationResource({
 | `op.write()` | `POST` / `PUT` / `PATCH` | `POST` | `200` (set `status: 201` when creating) |
 | `op.delete()` | `DELETE` | `DELETE` | `200` |
 
+A `status` outside the integers 200–299 throws when the operation compiles;
+errors are thrown, never returned with a status.
+
 **Authoring rules (#50).** `operations` is a **callback** so base-path
 `:params` type `ctx.params`. Operation path defaults to the **key verbatim**
 (not kebab-cased); use `path: ''` for a root-mounted route. Input sourcing

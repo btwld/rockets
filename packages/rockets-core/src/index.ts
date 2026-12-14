@@ -291,6 +291,15 @@ export type {
   RecordResource,
 } from './infrastructure/resource/define-resource';
 export { defineResource } from './infrastructure/resource/define-resource';
+// Named in `defineResource`'s inferred results. Exported here, not only from
+// `/zod`, so a consumer emitting declarations can name them (TS2742).
+export type {
+  BoundBuilders,
+  EffectiveParams,
+  OperationRecord,
+  PendingOperation,
+  ZodOperationResource,
+} from './zod/zod-operation-resource';
 export {
   defineSubResource,
   isSubResourceDefinition,

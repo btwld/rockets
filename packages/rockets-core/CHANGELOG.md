@@ -27,6 +27,9 @@
   that forward it as `ctx` carry the route's hooks, the actor and an open
   transaction; on a record action they are owner-scoped and stamped.
   Per-action `hooks` add entity hooks to one action and are checked at boot.
+  A hook the record already supplies in `providers` (a configured
+  `useFactory`, say) or through an `imports` module is used as is, never
+  registered a second time.
 
 ### Changed
 
@@ -38,11 +41,21 @@
   is `defineResource({ path, actions })`. The object form
   (`{ method, output, handler }`) is removed. Migration: core README,
   "Migrating an existing resource".
-- `OperationHandler.handle` is a function property. A class handler whose
-  `handle` requires more input or params than its operation declares now
-  fails to compile instead of being accepted by method bivariance.
+- A builder's `handler` (`BuilderHandler`) checks a class's `handle` as a
+  function property: a class that requires more input or params than its
+  operation declares fails to compile instead of being accepted by method
+  bivariance. `OperationHandler` and the compiled descriptor of
+  `defineOperationResource` keep the erased, bivariant form, so a typed
+  class still fits there.
+- An operation `status` outside the integers 200–299 throws when the
+  operation compiles, for `operationResource` and both `defineResource`
+  forms.
 - `BoundBuilders` takes an optional third type parameter for fields every
-  builder accepts.
+  builder accepts. `BoundBuilders`, `EffectiveParams`, `OperationRecord`,
+  `PendingOperation` and `ZodOperationResource` are exported from the main
+  entry (and `EffectiveParams` from `/zod`), so a consumer emitting
+  declarations can name an exported `defineResource` or
+  `operationResource` result instead of failing with TS2742.
 - `unwrapField(...).defaultValue` is read on access, so metadata reads
   through `unwrapField` and `readFieldMetaDeep` no longer call a default
   function.

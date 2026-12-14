@@ -16,6 +16,7 @@ import {
 import { resolveRelationTarget } from '../../../zod/schema-registry';
 import { operationResource } from '../../../zod/zod-operation-resource';
 import { PathScopeGuard } from '../../guards/path-scope.guard';
+import { collectUnsuppliedProviders } from '../operation-resource/collect-handler-providers';
 import { OwnerScopeHook } from '../../hooks/owner-scope.hook';
 import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
 import type { RecordAction, RecordResource } from '../define-resource';
@@ -240,7 +241,15 @@ export function createRecordResourceBuilder(
       decorators: crud.decorators,
       providers: [
         ...(actions.providers ?? []),
-        ...new Set([...ownerHooks, ...declared]),
+        // Hooks resolve app-wide; skip one the author already supplies,
+        // directly or through an import, like an unsupplied handler.
+        ...collectUnsuppliedProviders(
+          [...ownerHooks, ...declared],
+          actions.providers ?? [],
+          actions.imports,
+          `${key} actions`,
+          'hook',
+        ),
       ],
       imports: actions.imports,
       operations: () => operations,

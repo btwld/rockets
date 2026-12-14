@@ -116,15 +116,23 @@ class Stamp {
   readonly value = 'graded';
 }
 
+// Nothing provides this token: auto-registering the bare hook class next
+// to the author's factory would fail the boot.
+const AUDIT_LABEL = Symbol('AUDIT_LABEL');
+
 @EntityHook({ entity: NoteEntity })
 @Injectable()
 class AuditNoteHook extends PassthroughEntityHookBase<NoteEntity> {
+  constructor(@Inject(AUDIT_LABEL) private readonly label: string) {
+    super();
+  }
+
   override beforeFindOne(
     options: Parameters<
       PassthroughEntityHookBase<NoteEntity>['beforeFindOne']
     >[0],
   ) {
-    audited.push('beforeFindOne');
+    audited.push(this.label + ':beforeFindOne');
     return options;
   }
 }
@@ -206,7 +214,15 @@ const notes = defineResource({
   entity: NoteEntity,
   owner: 'ownerId',
   output: Note.strict(),
-  providers: [Stamp, NoteReader],
+  providers: [
+    Stamp,
+    NoteReader,
+    // A configured hook: the record must use this provider, not add its own.
+    {
+      provide: AuditNoteHook,
+      useFactory: () => new AuditNoteHook('configured'),
+    },
+  ],
   operations: {
     list: true,
     read: true,
@@ -444,7 +460,7 @@ describe('explicit defineResource write and response contract (e2e)', () => {
       });
     });
 
-    it('runs an opt-in hook only on the action that lists it', async () => {
+    it('runs an opt-in, author-configured hook only on the action that lists it', async () => {
       const id = await create('user-a', 'Watched');
       await as('user-a').post('/notes/peek', { id }).expect(200);
       await as('user-a').get(`/notes/${id}`).expect(200);
@@ -452,7 +468,7 @@ describe('explicit defineResource write and response contract (e2e)', () => {
       await as('user-a')
         .post('/notes/audit', { id })
         .expect(200, { title: 'Watched' });
-      expect(audited).toEqual(['beforeFindOne']);
+      expect(audited).toEqual(['configured:beforeFindOne']);
     });
 
     it('rolls back a transactional action that writes through ctx.context', async () => {

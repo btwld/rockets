@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import {
   defineEntity,
+  defineOperationResource,
   defineResource,
   type OperationContext,
 } from '../../index';
@@ -231,4 +232,25 @@ defineResource({
       handler: ({ params }) => void params.id,
     }),
   }),
+});
+
+// The compiled descriptor erases input and params, so a typed class still
+// fits the low-level form; only the builders check it strictly.
+class TypedLowLevelHandler {
+  handle({ input, params }: OperationContext<TaskRow, { id: string }>) {
+    return { title: params.id + input.title };
+  }
+}
+defineOperationResource({
+  path: 'low',
+  operations: {
+    touch: {
+      key: 'touch',
+      method: 'POST',
+      path: ':id',
+      status: 200,
+      output: false,
+      handler: TypedLowLevelHandler,
+    },
+  },
 });

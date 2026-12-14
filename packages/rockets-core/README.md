@@ -406,7 +406,8 @@ operation in a record resource.
   [`operationResource`](#add-typed-non-crud-endpoints-operationresource):
   `op.read` (GET), `op.write` (POST by default; `method` selects PUT or
   PATCH), `op.delete` and `op.sse`, with the same `status`, `acl`,
-  `transactional`, `deadlineMs` and `decorators` options. Input comes from
+  `transactional`, `deadlineMs` and `decorators` options; `status` is an
+  integer from 200 to 299. Input comes from
   the query for GET and DELETE and the body otherwise. The key is the
   default path; `path` overrides it, and its `:params` type `ctx.params`.
   A handler is a function, an injectable class with `handle`, or
@@ -442,8 +443,10 @@ operation in a record resource.
 - `public: true` on an action of an owned record throws at definition
   time: with no signed-in user there is nothing to scope the rows to.
 - `hooks` on an action adds entity hooks for that action only, checked
-  at boot like CRUD hooks. Nothing else from the generated routes is
-  copied to actions.
+  at boot like CRUD hooks. A hook already in `providers` (such as
+  `{ provide: Hook, useFactory }`) or exported by an `imports` module is
+  used as is. Nothing else from the generated routes is copied to
+  actions.
 - An item action is one whose path starts with `:id`; the parameter is
   documented like the generated item routes.
 

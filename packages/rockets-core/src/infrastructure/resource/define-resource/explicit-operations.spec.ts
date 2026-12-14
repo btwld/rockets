@@ -204,4 +204,35 @@ describe('defineResource actions', () => {
       /hook `OtherHook` is bound to entity `OtherEntity`, which is not registered/,
     );
   });
+
+  it('rejects a non-2xx action status in both forms', () => {
+    for (const status of [1000, 199, 302, 404, 200.5]) {
+      expect(() =>
+        defineResource({
+          path: 'docs',
+          actions: (op) => ({
+            ping: op.write({ status, output: false, handler: () => undefined }),
+          }),
+        }),
+      ).toThrow(
+        `operationResource "docs": operation "ping" sets status ${status}. A success status is an integer from 200 to 299.`,
+      );
+      const record = defineResource({
+        name: 'Shared',
+        entity: SharedEntity,
+        owner: false,
+        output: Task,
+        operations: { read: true },
+        actions: (op) => ({
+          ping: op.write({ status, output: false, handler: () => undefined }),
+        }),
+      });
+      expect(() =>
+        buildAppRegistrationPlan({
+          resources: [record],
+          repository: TypeOrmRepositoryModule,
+        }),
+      ).toThrow(`operation "ping" sets status ${status}.`);
+    }
+  });
 });

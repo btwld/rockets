@@ -86,10 +86,7 @@ export interface OperationHandler<
   O = unknown,
   P extends object = Record<string, string>,
 > {
-  // A function property, not a bivariant method: a class whose `handle`
-  // requires more input or params than the operation declares must fail
-  // to compile under strictFunctionTypes.
-  readonly handle: (ctx: OperationContext<I, P>) => Promise<O> | O;
+  handle(ctx: OperationContext<I, P>): Promise<O> | O;
 }
 
 export interface OperationHandlerClassRef<
