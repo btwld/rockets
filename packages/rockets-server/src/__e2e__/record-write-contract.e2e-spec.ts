@@ -11,6 +11,7 @@ import {
   type AuthAttemptResult,
   type AuthRequest,
 } from '../index';
+import { f } from '@concepta/rockets-core/zod';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -114,6 +115,21 @@ const helds = defineResource({
   },
 });
 
+// The version is server-managed: outputs carry it, inputs never do.
+const doc = defineEntity({ title: z.string(), version: f.version() });
+const docInput = doc.pick({ title: true }).strict();
+const docs = defineResource({
+  name: 'Doc',
+  entity: doc,
+  owner: false,
+  output: doc.strict(),
+  operations: {
+    create: { input: docInput },
+    update: { input: docInput.partial(), requireVersion: true },
+    delete: { requireVersion: true },
+  },
+});
+
 const repository = defineTypeOrmRepository({
   type: 'sqlite',
   database: ':memory:',
@@ -127,7 +143,7 @@ describe('explicit record writes over Zod rows', () => {
       imports: [
         createServer({
           auth: { ...defineAuthAdapter(Identity), identity: { repository } },
-          resources: [memos, jobs, helds],
+          resources: [memos, jobs, helds, docs],
         }),
       ],
     }).compile();
@@ -195,6 +211,47 @@ describe('explicit record writes over Zod rows', () => {
       .auth('a', as)
       .send({ done: true, remaining: 0 })
       .expect(200, { id, title: 'Ship', done: true, remaining: 0 });
+  });
+  it('requires the current f.version() in If-Match to update or delete', async () => {
+    const version = async (id: string): Promise<unknown> => {
+      const rows: { version: number }[] = await app
+        .get(DataSource)
+        .query('SELECT version FROM docs WHERE id = ?', [id]);
+      return rows[0]?.version;
+    };
+    const created = await api()
+      .post('/docs')
+      .auth('a', as)
+      .send({ title: 'Draft' })
+      .expect(201);
+    const id = z.uuid().parse(created.body.id);
+    expect(created.body).toEqual({ id, title: 'Draft', version: 1 });
+    const blind = await api()
+      .patch(`/docs/${id}`)
+      .auth('a', as)
+      .send({ title: 'Blind' })
+      .expect(428);
+    expect(blind.body.errorCode).toBe('CRUD_PRECONDITION_REQUIRED');
+    await api()
+      .patch(`/docs/${id}`)
+      .auth('a', as)
+      .set('If-Match', '"1"')
+      .send({ title: 'Final' })
+      .expect(200, { id, title: 'Final', version: 2 });
+    expect(await version(id)).toBe(2);
+    const stale = await api()
+      .delete(`/docs/${id}`)
+      .auth('a', as)
+      .set('If-Match', '"1"')
+      .expect(409);
+    expect(stale.body.errorCode).toBe('OPTIMISTIC_LOCK_CONFLICT');
+    expect(await version(id)).toBe(2);
+    await api()
+      .delete(`/docs/${id}`)
+      .auth('a', as)
+      .set('If-Match', '"2"')
+      .expect(204);
+    expect(await version(id)).toBeUndefined();
   });
   describe('overlapping generated writes on one SQLite connection', () => {
     const titles = async (): Promise<string[]> => {

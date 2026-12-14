@@ -105,6 +105,12 @@ consumer-migration obligations below apply from 1.0 onward.
   flag, which `defineTypeOrmRepository` sets for SQLite-family drivers. It
   is additive. On such a store, an overlapping generated record write now
   returns 409.
+- `RepositoryStoredFields` gains an optional `version`, which
+  `defineTypeOrmRepository` fills from a top-level version column. It is
+  additive. A record's `update` and `delete` gain `requireVersion`, which
+  is opt-in; records without it are unchanged. `rollbackWrites` also lists
+  a record whose delete requires a version. On a `sharedConnection` store
+  an overlapping generated record delete now returns 409.
 
 ## Updating the report
 

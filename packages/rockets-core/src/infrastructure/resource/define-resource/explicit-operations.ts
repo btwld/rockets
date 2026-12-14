@@ -22,7 +22,11 @@ import {
   type OperationRecord,
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
-import { validateRecordWrites } from './record-write-contract';
+import {
+  recordWrite,
+  requireIfMatch,
+  validateRecordWrites,
+} from './record-write-contract';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
 /**
@@ -92,7 +96,23 @@ const actionSchema = z.strictObject({
   handler: z.unknown(), // operationResource validates function/class/useClass.
 });
 
-const writeSchema = z.strictObject({ input: z.instanceof(z.ZodObject) });
+const writeSchema = {
+  create: z.strictObject({ input: z.instanceof(z.ZodObject) }),
+  update: z.strictObject({
+    input: z.instanceof(z.ZodObject),
+    requireVersion: z.boolean().optional(),
+  }),
+};
+const deleteSchema = z.union([
+  z.literal(true),
+  z.strictObject({ requireVersion: z.boolean() }),
+]);
+
+function declaresRequireVersion(value: unknown): boolean {
+  return (
+    typeof value === 'object' && value !== null && 'requireVersion' in value
+  );
+}
 
 function normalizeOperations(options: RecordOptions | EndpointOptions) {
   const { operations } = options;
@@ -112,13 +132,44 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
   for (const [op, value] of Object.entries(operations)) {
     if ('entity' in options) {
       const { name, owner } = options;
-      if (op === 'list' || op === 'read' || op === 'delete') {
+      if (
+        (op === 'list' || op === 'read' || op === 'create') &&
+        declaresRequireVersion(value)
+      ) {
+        throw new Error(
+          `${name}.requireVersion is only read by update and delete, which take If-Match.`,
+        );
+      }
+      if (op === 'list' || op === 'read') {
         if (value !== true) throw new Error(`${name}.${op} requires true.`);
         generated[op] = {};
         continue;
       }
+      if (op === 'delete') {
+        const parsed = deleteSchema.safeParse(value);
+        if (!parsed.success) {
+          throw new Error(
+            `${name}.delete requires true or { requireVersion: boolean }.`,
+          );
+        }
+        generated.delete =
+          parsed.data !== true && parsed.data.requireVersion
+            ? { requireVersion: true }
+            : {};
+        continue;
+      }
+      if (
+        op === 'update' &&
+        typeof value === 'object' &&
+        value !== null &&
+        'requireVersion' in value &&
+        value.requireVersion !== undefined &&
+        typeof value.requireVersion !== 'boolean'
+      ) {
+        throw new Error(`${name}.update requireVersion must be a boolean.`);
+      }
       if (op === 'create' || op === 'update') {
-        const parsed = writeSchema.safeParse(value);
+        const parsed = writeSchema[op].safeParse(value);
         const input = parsed.data?.input;
         if (
           !input ||
@@ -136,6 +187,12 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
         const label = op === 'create' ? 'Create' : 'Update';
         generated[op] = {
           input: withOpenApi(input, `${name}${label}InputDto`),
+          // false is the default: If-Match stays optional.
+          ...(parsed.data &&
+          'requireVersion' in parsed.data &&
+          parsed.data.requireVersion
+            ? { requireVersion: true }
+            : {}),
         };
         continue;
       }
@@ -369,9 +426,21 @@ export function defineExplicitResource(
       generated[op] = {
         ...write,
         transactional: true,
-        decorators: [validated],
+        decorators: write.requireVersion
+          ? [validated, requireIfMatch()]
+          : [validated],
       };
     }
+  }
+  // The version check and the delete commit or roll back together.
+  if (generated.delete) {
+    generated.delete = generated.delete.requireVersion
+      ? {
+          requireVersion: true,
+          transactional: true,
+          decorators: [recordWrite(), requireIfMatch()],
+        }
+      : { decorators: [recordWrite()] };
   }
   return {
     kind: ResourceKind.Record,

@@ -5,6 +5,7 @@ import type { CrudResource } from '../../../domain/interfaces/rockets-resource-b
 import type { ModuleResource } from '../../../domain/interfaces/module-resource.interface';
 import type { OperationResource } from '../../../domain/interfaces/operation-resource.interface';
 import { createRecordResourceBuilder } from './materialise-record-resource';
+import { writesInTransaction } from '../define-resource/record-write-contract';
 import { isModuleResource } from '../define-module-resource';
 import { isOperationResource } from '../define-operation-resource';
 import {
@@ -35,8 +36,7 @@ export function sortResourceInputs(
 
   for (const definition of resources) {
     if ('kind' in definition && definition.kind === ResourceKind.Record) {
-      const { operations } = definition.crud;
-      if (operations && ('create' in operations || 'update' in operations)) {
+      if (writesInTransaction(definition.crud.operations)) {
         rollbackWrites.set(definition.key, definition.name);
       }
       collectGenerated(buildRecord(definition));

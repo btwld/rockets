@@ -23,7 +23,8 @@ function topLevel(
  * Top-level properties TypeORM saves on insert and update and loads on a
  * plain read, from the entity's own metadata. Column options `insert`,
  * `update` and `select` apply. A relation is saved when its side owns the
- * key or cascades the write, and loaded only when it is eager.
+ * key or cascades the write, and loaded only when it is eager. `version`
+ * names a top-level `@VersionColumn()`.
  */
 export function typeOrmStoredFields(
   metadata: EntityMetadata,
@@ -51,7 +52,11 @@ export function typeOrmStoredFields(
   ]) {
     select.add(propertyName);
   }
-  return { insert, update, select };
+  // A version column inside an embedded object is not a top-level field.
+  const version = metadata.versionColumn;
+  return version && !version.embeddedMetadata
+    ? { insert, update, select, version: version.propertyName }
+    : { insert, update, select };
 }
 
 /** Reads the mapping from the DataSource this connection opens. */

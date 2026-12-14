@@ -137,3 +137,26 @@ const wrongColumn = {
 } as const;
 // @ts-expect-error A variable with output cannot fall back to class CRUD.
 defineResource(wrongColumn);
+
+// Update and delete can require an If-Match version.
+defineResource({
+  ...model,
+  operations: {
+    update: { input: draft, requireVersion: true },
+    delete: { requireVersion: true },
+  },
+});
+defineResource({ ...model, operations: { delete: { requireVersion: false } } });
+// @ts-expect-error Only update and delete read If-Match.
+defineResource({ ...model, operations: { read: { requireVersion: true } } });
+// @ts-expect-error A create has no version to check.
+defineResource({
+  ...model,
+  operations: { create: { input: draft, requireVersion: true } },
+});
+// @ts-expect-error requireVersion is a boolean.
+defineResource({ ...model, operations: { delete: { requireVersion: 'yes' } } });
+// A shared variable skips excess property checks; create still refuses it.
+const versionedCreate = { input: draft, requireVersion: true } as const;
+// @ts-expect-error A create has no version to check.
+defineResource({ ...model, operations: { create: versionedCreate } });

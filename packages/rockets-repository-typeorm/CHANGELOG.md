@@ -16,6 +16,10 @@
 - `defineTypeOrmRepository` sets `sharedConnection` for SQLite-family
   drivers, which share one query runner. Overlapping generated record
   writes there return 409 instead of sharing a transaction.
+- `storedFields` reports a top-level `@VersionColumn()` as `version`, so a
+  mapped-class record can require `If-Match` on update and delete.
+- Over SQLite, generated record deletes join the one-write-at-a-time
+  guard with creates and updates.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

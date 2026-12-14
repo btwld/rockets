@@ -2911,7 +2911,7 @@
         "name": "RepositoryStoredFields",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryStoredFields {\n    readonly insert: ReadonlySet<string>;\n    readonly update: ReadonlySet<string>;\n    readonly select: ReadonlySet<string>;\n}"
+        "signature": "export interface RepositoryStoredFields {\n    readonly insert: ReadonlySet<string>;\n    readonly update: ReadonlySet<string>;\n    readonly select: ReadonlySet<string>;\n    readonly version?: string;\n}"
       },
       {
         "name": "RepositoryStoredFieldsSource",
@@ -6027,7 +6027,7 @@
       {
         "name": "Generated",
         "kind": "interface",
-        "signature": "interface Generated {\n    list: true;\n    read: true;\n    create: {\n        input: z.ZodObject;\n    };\n    update: {\n        input: z.ZodObject;\n    };\n    delete: true;\n    replace: never;\n    restore: never;\n    softDelete: never;\n}",
+        "signature": "interface Generated {\n    list: true;\n    read: true;\n    create: {\n        input: z.ZodObject;\n        requireVersion?: never;\n    };\n    update: {\n        input: z.ZodObject;\n        requireVersion?: boolean;\n    };\n    delete: true | {\n        requireVersion: boolean;\n    };\n    replace: never;\n    restore: never;\n    softDelete: never;\n}",
         "referencedBy": [
           "defineResource"
         ]
@@ -6648,7 +6648,7 @@
       {
         "name": "RepositoryStoredFields",
         "kind": "interface",
-        "signature": "export interface RepositoryStoredFields {\n    readonly insert: ReadonlySet<string>;\n    readonly update: ReadonlySet<string>;\n    readonly select: ReadonlySet<string>;\n}",
+        "signature": "export interface RepositoryStoredFields {\n    readonly insert: ReadonlySet<string>;\n    readonly update: ReadonlySet<string>;\n    readonly select: ReadonlySet<string>;\n    readonly version?: string;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityDefinition",
           "ZodResourceDefinition",

@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { TypeOrmRepositoryModule } from '@concepta/nestjs-repository-typeorm';
-import { DataSource } from 'typeorm';
+import {
+  Column,
+  DataSource,
+  Entity,
+  PrimaryGeneratedColumn,
+  VersionColumn,
+} from 'typeorm';
 
 // Imported from the package index (not the module directly) so this spec fails
 // to compile if `defineTypeOrmRepository` stops being part of the public
@@ -17,6 +23,18 @@ type TypeOrmRepositoryFeatureModule = ReturnType<
 
 class TypeOrmRepositorySpecEntity {
   id!: string;
+}
+
+@Entity('stored_fields_versioned')
+class VersionedSpecEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) title!: string;
+  @VersionColumn() revision!: number;
+}
+
+@Entity('stored_fields_plain')
+class PlainSpecEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
 }
 
 describe('defineTypeOrmRepository', () => {
@@ -61,5 +79,29 @@ describe('defineTypeOrmRepository', () => {
       ...connection,
       entities: [TypeOrmRepositorySpecEntity],
     });
+  });
+
+  it('reports the version column a mapped class declares', async () => {
+    const connection: TypeOrmModuleOptions = {
+      type: 'sqlite',
+      database: ':memory:',
+    };
+    const dataSource = new DataSource({
+      type: 'sqlite',
+      database: ':memory:',
+      entities: [VersionedSpecEntity, PlainSpecEntity],
+    });
+    await dataSource.initialize();
+    try {
+      const source = defineTypeOrmRepository(connection).storedFields;
+      expect(source?.resolve(VersionedSpecEntity, dataSource).version).toBe(
+        'revision',
+      );
+      expect(source?.resolve(PlainSpecEntity, dataSource)).not.toHaveProperty(
+        'version',
+      );
+    } finally {
+      await dataSource.destroy();
+    }
   });
 });
