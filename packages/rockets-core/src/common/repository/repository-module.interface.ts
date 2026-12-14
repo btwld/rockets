@@ -43,6 +43,8 @@ export interface RepositoryStoredFields {
   readonly update: ReadonlySet<string>;
   /** Properties every loaded row carries. */
   readonly select: ReadonlySet<string>;
+  /** The version column's property, when the entity has one. */
+  readonly version?: string;
 }
 
 /**

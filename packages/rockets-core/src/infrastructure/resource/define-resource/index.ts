@@ -38,9 +38,14 @@ type Owner<Row> = Exclude<
 interface Generated {
   list: true;
   read: true;
-  create: { input: z.ZodObject };
-  update: { input: z.ZodObject };
-  delete: true;
+  create: { input: z.ZodObject; requireVersion?: never };
+  /** `requireVersion` makes If-Match mandatory, as for `delete`. */
+  update: { input: z.ZodObject; requireVersion?: boolean };
+  /**
+   * `{ requireVersion: true }` refuses a request without an If-Match
+   * version with 428 and a stale one with 409.
+   */
+  delete: true | { requireVersion: boolean };
   replace: never;
   restore: never;
   softDelete: never;

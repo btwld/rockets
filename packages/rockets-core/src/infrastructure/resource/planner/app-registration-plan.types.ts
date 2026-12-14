@@ -20,8 +20,9 @@ export interface AppRegistrationPlan {
   readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;
   /**
    * Entity key to record name for each explicit record with generated
-   * create or update. Those writes validate the saved row before commit, so
-   * the row's repository must provide a transaction factory.
+   * create or update, or a delete that requires a version. Those writes
+   * validate the saved row or the version before commit, so the row's
+   * repository must provide a transaction factory.
    */
   readonly rollbackWrites: ReadonlyMap<string, string>;
 }

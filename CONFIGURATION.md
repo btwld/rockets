@@ -317,7 +317,7 @@ export const petResource = defineResource({
 | **Schemas** | `dto` | `{ response?, paginated?, create?, update?, replace? }` — named zod schemas (`withOpenApi(schema, id)` last) | `{}` (resource-level fallback; prefer per-op `input`/`output`; `paginated` derives as `${responseId}PaginatedDto`) |
 | **Operations** | `operations` | `OperationName[] \| OperationsObject` | `[List, Read, Create, Update, Delete]` |
 | | `operations.X` | `{ input?, output?, paginated?, handler?, hooks?, decorators?, path?, transactional?, requireVersion?, requestOverride?, responseOverride? }` (`input`→`request.body`, `output`→`response.resource`) | — |
-| | `operations.X.requireVersion` | `boolean` — demand an `If-Match` header naming a version (`428` without one). Only on `update`/`replace`/`delete`/`restore`; anything else throws at definition time. Needs `f.version()` on the schema. See §6g | `false` (header optional) |
+| | `operations.X.requireVersion` | `boolean` — demand an `If-Match` header naming a version (`428` without one). Only on `update`/`replace`/`delete`/`restore`; anything else throws at definition time. Needs `f.version()` on the schema. A record resource takes it on `update` and as `delete: { requireVersion }`, and documents the header as required. See §6g | `false` (header optional) |
 | | `operations.list` / `operations.read` `.includeDeleted` | `boolean` — honour `?includeDeleted=1` on this route. Without it, generated list, read, update, replace and delete routes answer `400` when the parameter is sent in any form upstream reads (bracketed keys included). Only `list`/`read` can enable it; anywhere else throws at definition time. The generated OpenAPI still lists the parameter (upstream documents it unconditionally) | `false` (parameter refused) |
 | | `operations.list.limit` / `.maxLimit` | positive integers — `limit` is the page size when a request sends no `?limit`; `maxLimit` clamps a bigger `?limit`. `limit` above `maxLimit`, or either option off `list`, throws at definition time. A `CrudMaxLimit` in `operations.list.decorators` replaces the default; one in the resource-level `decorators` does not (the route default is read first) | `limit` unset, `maxLimit` `100` |
 | | `operations.delete` | `+ { soft?, returnDeleted? }` | `soft=false` |
@@ -1225,7 +1225,11 @@ Two things the generated contract does not say, and clients need told:
   Upstream hardcodes the header's OpenAPI metadata, and the flag adds
   only the `428` response — so that response is the sole signal in the
   document. A client generated from `contract.json` will treat the
-  header as optional and meet a 428 at runtime.
+  header as optional and meet a 428 at runtime. A record resource
+  (`defineResource` with `output`) is the exception: its
+  `update: { input, requireVersion: true }` and
+  `delete: { requireVersion: true }` document the header as required,
+  with `409` and `428`, and its definition fails without a version column.
 - **`requireVersion` without `f.version()` is a dead route**, and
   nothing catches it at definition time: no header is a `428`, a header
   is a `400`. Set the flag only on a resource whose schema declares a

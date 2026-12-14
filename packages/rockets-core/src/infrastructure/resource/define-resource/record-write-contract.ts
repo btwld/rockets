@@ -4,16 +4,117 @@ import {
   SetMetadata,
   UseInterceptors,
   type NestInterceptor,
+  type PlainLiteralObject,
 } from '@nestjs/common';
+import { ApiResponse, DECORATORS } from '@nestjs/swagger';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalize, mergeMap } from 'rxjs';
 import type { z } from 'zod';
 import { standardSchemaBadRequest } from '../../../common/utils/standard-schema.util';
+import type { RocketsResourceDefinition } from '../../../domain/interfaces/rockets-resource-definition.interface';
 
 type Result = StandardSchemaV1.Result<unknown>;
 
-/** Marks the generated create and update routes of an explicit record. */
+/**
+ * Marks every generated write route of an explicit record: create, update
+ * and delete. {@link rejectOverlappingWrites} reads it.
+ */
 const RECORD_WRITE = Symbol('RocketsRecordWrite');
+
+export function recordWrite(): MethodDecorator {
+  return SetMetadata(RECORD_WRITE, true);
+}
+
+/**
+ * Whether a record's generated writes need a transaction to roll back.
+ * Create and update validate the saved row before commit. A delete that
+ * requires a version checks it in the same transaction as the delete.
+ * An ordinary delete needs none.
+ */
+export function writesInTransaction(
+  operations: RocketsResourceDefinition<PlainLiteralObject>['operations'],
+): boolean {
+  if (!operations) return false;
+  return (
+    'create' in operations ||
+    'update' in operations ||
+    ('delete' in operations && operations.delete?.requireVersion === true)
+  );
+}
+
+/**
+ * Whether a record has a generated write that could run inside another
+ * request's transaction on a shared connection. Every generated write,
+ * including an ordinary delete, takes part in the overlap guard.
+ */
+export function writesOnConnection(
+  operations: RocketsResourceDefinition<PlainLiteralObject>['operations'],
+): boolean {
+  return (
+    !!operations &&
+    ('create' in operations || 'update' in operations || 'delete' in operations)
+  );
+}
+
+function isIfMatch(parameter: unknown): parameter is object {
+  return (
+    typeof parameter === 'object' &&
+    parameter !== null &&
+    'in' in parameter &&
+    parameter.in === 'header' &&
+    'name' in parameter &&
+    parameter.name === 'If-Match'
+  );
+}
+
+/**
+ * Documents `If-Match` as required on a route that requires a version.
+ * Upstream's update and delete decorators always add the header as
+ * optional, and `@nestjs/swagger` keeps the first entry for a header name,
+ * so a second `ApiHeader` would be ignored. Upstream applies an operation's
+ * own decorators before its extra decorators, so this one finds that entry
+ * and marks it required. It fails when it finds no entry or several, so a
+ * change in upstream's decorators cannot leave the document wrong.
+ */
+export function requireIfMatch(): MethodDecorator {
+  const required: MethodDecorator = (_target, _key, descriptor) => {
+    const method: unknown = descriptor.value;
+    const parameters: unknown[] =
+      typeof method === 'function'
+        ? Reflect.getMetadata(DECORATORS.API_PARAMETERS, method) ?? []
+        : [];
+    if (
+      typeof method !== 'function' ||
+      parameters.filter(isIfMatch).length !== 1
+    ) {
+      throw new Error(
+        'A required version needs the one If-Match header that the generated update or delete documents.',
+      );
+    }
+    Reflect.defineMetadata(
+      DECORATORS.API_PARAMETERS,
+      parameters.map((parameter) =>
+        isIfMatch(parameter)
+          ? {
+              ...parameter,
+              required: true,
+              description:
+                'The version the client last read, as a quoted integer (e.g. `"3"`). Without it the request fails with 428. A version that is no longer current fails with 409.',
+            }
+          : parameter,
+      ),
+      method,
+    );
+  };
+  return applyDecorators(
+    required,
+    ApiResponse({
+      status: 409,
+      description:
+        'The If-Match version is no longer current, or another write holds a shared connection such as SQLite. Read the row again and retry.',
+    }),
+  );
+}
 
 function isRow(value: unknown): value is object {
   return typeof value === 'object' && value !== null;
@@ -70,10 +171,7 @@ export function validateRecordWrites(response: z.ZodType): MethodDecorator {
       );
     },
   };
-  return applyDecorators(
-    SetMetadata(RECORD_WRITE, true),
-    UseInterceptors(interceptor),
-  );
+  return applyDecorators(recordWrite(), UseInterceptors(interceptor));
 }
 
 /** One per store and app: whether a record write holds its connection. */
@@ -85,9 +183,9 @@ export interface SharedConnectionWrites {
  * For a store whose requests share one connection and its open
  * transaction, such as SQLite. A rollback there discards every write made
  * while the transaction was open, including another request's. While one
- * generated record write runs, a second fails with 409 before its
- * transaction opens. The flag clears once the first has committed or
- * rolled back. Class-level interceptors run outside the route's
+ * generated record write ({@link recordWrite}) runs, a second fails with
+ * 409 before its transaction opens. The flag clears once the first has
+ * committed or rolled back. Class-level interceptors run outside the route's
  * transaction, which is why this is not a route decorator. Reads, custom
  * actions and other writers on the connection are not covered.
  */

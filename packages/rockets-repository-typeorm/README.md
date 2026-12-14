@@ -285,10 +285,10 @@ other request's write permanent. Transactions here are not atomic across
 concurrent requests.
 
 `defineTypeOrmRepository` sets `sharedConnection` for SQLite-family
-drivers. On those, the generated create and update of `defineResource`
-records run one at a time per connection. An overlapping one returns 409
-before its transaction opens, and the client retries. Nothing else is
-covered: reads, which can see an open transaction's uncommitted rows,
+drivers. On those, the generated create, update and delete of
+`defineResource` records run one at a time per connection. An overlapping
+one returns 409 before it reaches the connection. This guard excludes
+reads, which can see an open transaction's uncommitted rows,
 custom actions, `zodResource` and class CRUD routes, auth routes, and
 direct repository calls. The class `TypeOrmRepositoryModule` sets no
 `sharedConnection`. A host that shares one SQLite runner must serialize
