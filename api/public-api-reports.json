@@ -5999,7 +5999,7 @@
       {
         "name": "EffectiveParams",
         "kind": "type",
-        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema, keyof PathParams<TBase>>>>;",
         "referencedBy": [
           "defineResource"
         ]
@@ -6088,7 +6088,7 @@
       {
         "name": "ParamsFromSchema",
         "kind": "type",
-        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
+        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined, TPlaceholder extends PropertyKey> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? {\n    [K in keyof z.output<TParamsSchema> as K extends TPlaceholder ? K : never]: z.output<TParamsSchema>[K];\n} : {};",
         "referencedBy": [
           "defineResource"
         ]
@@ -6236,7 +6236,7 @@
       {
         "name": "EffectiveParams",
         "kind": "type",
-        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema, keyof PathParams<TBase>>>>;",
         "referencedBy": [
           "BoundBuilders"
         ]
@@ -6588,7 +6588,7 @@
       {
         "name": "ParamsFromSchema",
         "kind": "type",
-        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
+        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined, TPlaceholder extends PropertyKey> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? {\n    [K in keyof z.output<TParamsSchema> as K extends TPlaceholder ? K : never]: z.output<TParamsSchema>[K];\n} : {};",
         "referencedBy": [
           "BoundBuilders"
         ]

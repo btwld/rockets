@@ -65,6 +65,7 @@ import type {
   OperationRequest,
   OperationResourceDefinition,
 } from '../../../domain/interfaces/operation-resource.interface';
+import { compileOperationParamsSchema } from './path-params';
 import { rocketsSchemaValidation } from '../../../common/utils/standard-schema.util';
 import {
   assertNamedSchema,
@@ -584,7 +585,20 @@ export function buildOperationController(
       : ['operations'];
   const operations = Object.values(definition.operations);
   const uniqueName = controllerClassName(definition.path);
-  const paramsSchema = definition.paramsSchema;
+  // Per route: the base `params` schema extended with every placeholder
+  // it does not name (see `compileOperationParamsSchema`). Compiled
+  // before the class exists, so a bad declaration fails the definition.
+  const paramsSchemas = new Map(
+    operations.map((operation) => [
+      operation.key,
+      compileOperationParamsSchema(
+        definition.path,
+        definition.paramsSchema,
+        operation.path,
+        `operationResource "${definition.path}" op "${operation.key}"`,
+      ),
+    ]),
+  );
 
   // One per-route Standard Schema pipe for every schema-carrying param
   // (body, query, params) — the same engine and the same `details`-bearing
@@ -614,7 +628,7 @@ export function buildOperationController(
       OperationResourceController,
       operation,
       uniqueName,
-      paramsSchema,
+      paramsSchemas.get(operation.key),
       bearerAuth,
       handlerAliases,
       aclDecorators[operation.key],
@@ -849,10 +863,10 @@ function attachOperationMethod(
     operation.method === 'GET' || operation.method === 'DELETE';
 
   // `body` / `query` / `validatedParams` arrive already validated by the
-  // class-level pipe when the slot carries a schema; `params` is the raw
-  // Nest params map, kept beside the validated one so a path param the
-  // resource schema does not name (an extra `:repoId` on one operation)
-  // still reaches the handler.
+  // class-level pipe when the slot carries a schema. `paramsSchema` names
+  // every placeholder of this route, so `validatedParams` is complete;
+  // the raw Nest map underneath only keeps `ctx.params` a superset of
+  // `request.params`.
   async function routeHandler(
     this: { moduleRef: ModuleRef },
     body: unknown,

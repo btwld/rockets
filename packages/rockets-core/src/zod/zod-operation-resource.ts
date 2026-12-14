@@ -15,11 +15,14 @@ import { defineOperationResource } from '../infrastructure/resource/define-opera
 import { assertValidOperationKey } from '../infrastructure/resource/operation-resource/operation-key';
 import { operationBodySchema } from '../infrastructure/resource/operation-resource/operation-body-schema';
 import { operationDtoBaseName } from '../infrastructure/resource/operation-resource/build-operation-controller';
+import { extractPathParamNames } from '../infrastructure/resource/operation-resource/path-params';
 import { assertFailClosedResponse } from '../common/utils/open-api-schema.util';
 import type {
   OperationAclConfig,
   ResourceAclConfig,
 } from '../domain/interfaces/resource-acl.interface';
+
+export { extractPathParamNames };
 
 type InferIn<TInput> = [TInput] extends [z.ZodObject]
   ? z.output<TInput>
@@ -48,10 +51,20 @@ export type PathParams<S extends string> = string extends S
 
 type MergeParams<A, B> = Omit<A, keyof B> & B;
 
-type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [
-  TParamsSchema,
-] extends [z.ZodObject]
-  ? z.output<TParamsSchema>
+/**
+ * The base schema's output, limited to the base path's placeholders. A
+ * loose or catchall base carries an index signature in its output; kept,
+ * it would swallow (`Omit<…, string>`) every operation-path placeholder.
+ */
+type ParamsFromSchema<
+  TParamsSchema extends z.ZodObject | undefined,
+  TPlaceholder extends PropertyKey,
+> = [TParamsSchema] extends [z.ZodObject]
+  ? {
+      [K in keyof z.output<TParamsSchema> as K extends TPlaceholder
+        ? K
+        : never]: z.output<TParamsSchema>[K];
+    }
   : {};
 
 export type EffectiveParams<
@@ -60,7 +73,10 @@ export type EffectiveParams<
   TParamsSchema extends z.ZodObject | undefined,
 > = MergeParams<
   PathParams<TBase>,
-  MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>
+  MergeParams<
+    PathParams<TOpPath>,
+    ParamsFromSchema<TParamsSchema, keyof PathParams<TBase>>
+  >
 >;
 
 type ReadMethod = 'GET';
@@ -293,8 +309,10 @@ export interface OperationResourceInput<
   readonly acl?: ResourceAclConfig;
   /**
    * Optional zod object for path params. Keys must be `:params` present on
-   * `path`. Validated at request time (400). Improves `ctx.params` typing
-   * when the schema output is narrower than `string`.
+   * `path` and required. Validated at request time (400) together with the
+   * operation path's own placeholders, which — like any base placeholder
+   * the schema leaves out — are required strings. Improves `ctx.params`
+   * typing when the schema output is narrower than `string`.
    */
   readonly params?: TParamsSchema;
   /**
@@ -317,20 +335,6 @@ export type ZodOperationResource<TOps extends OperationRecord> =
   OperationResource & {
     readonly authored: TOps;
   };
-
-/** Runtime extract of `:param` names from a path template. */
-export function extractPathParamNames(path: string): string[] {
-  const names: string[] = [];
-  const re = /:([A-Za-z_][A-Za-z0-9_]*)/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(path)) !== null) {
-    const name = match[1];
-    if (name !== undefined && !names.includes(name)) {
-      names.push(name);
-    }
-  }
-  return names;
-}
 
 function assertParamsSchemaMatchesPath(
   resourcePath: string,

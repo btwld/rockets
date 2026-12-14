@@ -1388,9 +1388,15 @@ export const petTransfer = operationResource({
 follows HTTP method (`GET`/`DELETE` → query; body otherwise). **`output` is
 required** — pass a schema (validated + documented) or `output: false`
 (explicit opt-out). Optional resource-level `params: z.object({...})`
-validates named path params at request time (400). Keys must be `:params`
-on the resource `path`; extra Nest params from an operation path (not in
-the schema) are preserved.
+validates named path params at request time (400). Keys must be required
+`:params` on the resource `path` (`.optional()` / `.default()` fail at
+define time). Every placeholder the schema does not name — an operation
+path's own (`notes/:noteId`), or a base one it leaves out — is a required
+string: each route validates `{ ...params, noteId: z.string() }` (via
+`safeExtend`), so a strict base accepts the child segment, each base field
+and the base's object-level checks run once, and `ctx.params` types it as
+`string`. The same name on the resource path and an operation path fails
+at define time.
 Structured cross-resource route collisions with CRUD/Sub fail in
 `buildAppRegistrationPlan` (not silently at runtime). This planner check is
 limited to Rockets-owned resource declarations; use
@@ -1494,8 +1500,10 @@ payload against an all-optional `input` stays legal.
 
 **OpenAPI.** A body input is a named component
 (`<Resource>_<Method>_<Key>Input`,
-`$ref`'d from the request body); a query input and the resource `params`
-schema are documented one parameter per property; the response `$ref`s
+`$ref`'d from the request body); a query input is documented one
+parameter per property, and every route documents exactly one required
+path parameter per placeholder (the `params` field schema where one is
+declared, `type: string` otherwise); the response `$ref`s
 `<Resource>_<Method>_<Key>Output`. Two schemas that would claim the same
 component id fail at boot. The id is derived from the resource path, the
 method, the operation key and the operation's own path, and that transform

@@ -90,6 +90,12 @@ consumer-migration obligations below apply from 1.0 onward.
   every concrete preprocess, because its reverse transform takes the
   object input contravariantly. A runtime check still requires a real
   `z.preprocess`. The change only widens an unreleased type.
+- `EffectiveParams` keeps only the base path's placeholders from the
+  `params` schema output (`ParamsFromSchema` gains the placeholder
+  parameter). A loose or catchall base used to contribute an index
+  signature that typed every operation-path placeholder as `unknown`.
+  Declared keys keep their schema output type; the migration note is in
+  the root `CHANGELOG.md`.
 
 ## Updating the report
 
