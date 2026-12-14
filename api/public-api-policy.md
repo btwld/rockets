@@ -101,6 +101,10 @@ consumer-migration obligations below apply from 1.0 onward.
   This is an additive, optional field. Records over mapped classes on such
   a store get a boot check, and a mismatch they previously hid now stops
   the boot.
+- `RocketsRepositoryModuleInterface` gains an optional `sharedConnection`
+  flag, which `defineTypeOrmRepository` sets for SQLite-family drivers. It
+  is additive. On such a store, an overlapping generated record write now
+  returns 409.
 
 ## Updating the report
 

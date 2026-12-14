@@ -13,6 +13,9 @@
   `insert`, `update` and `select` options applied. A record over a mapped
   class now fails at boot when a generated input is not saved by its
   operation, or a required output is neither loaded nor a getter.
+- `defineTypeOrmRepository` sets `sharedConnection` for SQLite-family
+  drivers, which share one query runner. Overlapping generated record
+  writes there return 409 instead of sharing a transaction.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

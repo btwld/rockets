@@ -73,6 +73,47 @@ const jobs = defineResource({
   },
 });
 
+interface Gate {
+  readonly entered: Promise<void>;
+  readonly enter: () => void;
+  readonly released: Promise<void>;
+  readonly release: () => void;
+}
+// Holds a title's async output check until the test releases it.
+const gates = new Map<string, Gate>();
+function gate(title: string): Gate {
+  let found = gates.get(title);
+  if (!found) {
+    let enter = () => {};
+    let release = () => {};
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    found = { entered, enter, released, release };
+    gates.set(title, found);
+  }
+  return found;
+}
+
+const held = defineEntity({ title: z.string() });
+const helds = defineResource({
+  name: 'Held',
+  entity: held,
+  owner: false,
+  output: held.refine(
+    async ({ title }) => {
+      const { enter, released } = gate(title);
+      enter();
+      await released;
+      return !title.startsWith('invalid');
+    },
+    { message: 'invalid title', path: ['title'] },
+  ),
+  operations: {
+    list: true,
+    create: { input: held.omit({ id: true }).strict() },
+  },
+});
+
 const repository = defineTypeOrmRepository({
   type: 'sqlite',
   database: ':memory:',
@@ -86,7 +127,7 @@ describe('explicit record writes over Zod rows', () => {
       imports: [
         createServer({
           auth: { ...defineAuthAdapter(Identity), identity: { repository } },
-          resources: [memos, jobs],
+          resources: [memos, jobs, helds],
         }),
       ],
     }).compile();
@@ -154,5 +195,51 @@ describe('explicit record writes over Zod rows', () => {
       .auth('a', as)
       .send({ done: true, remaining: 0 })
       .expect(200, { id, title: 'Ship', done: true, remaining: 0 });
+  });
+  describe('overlapping generated writes on one SQLite connection', () => {
+    const titles = async (): Promise<string[]> => {
+      const rows: { title: string }[] = await app
+        .get(DataSource)
+        .query('SELECT title FROM helds');
+      return rows.map(({ title }) => title);
+    };
+    const create = (title: string) =>
+      api()
+        .post('/helds')
+        .auth('a', as)
+        .send({ title })
+        .then((res) => res);
+
+    it.each([
+      ['invalid-1', 'valid-1', 400],
+      ['valid-2', 'invalid-2', 201],
+    ])(
+      'never keeps an invalid row and keeps a valid one: %s, then %s',
+      async (first, second, firstStatus) => {
+        const before = await titles();
+        const firstRes = create(first);
+        await gate(first).entered;
+        const secondRes = create(second);
+        // The second write either fails fast or reaches its own check.
+        await Promise.race([secondRes, gate(second).entered]);
+        gate(first).release();
+        expect((await firstRes).status).toBe(firstStatus);
+        gate(second).release();
+        expect((await secondRes).status).toBe(409);
+
+        const valid = first.startsWith('valid') ? first : second;
+        const after = await titles();
+        expect(after.filter((title) => title.startsWith('invalid'))).toEqual(
+          [],
+        );
+        if (first === valid) {
+          expect(after).toEqual([...before, valid]);
+        } else {
+          expect(after).toEqual(before);
+          await create(valid).then((res) => expect(res.status).toBe(201));
+          expect(await titles()).toEqual([...before, valid]);
+        }
+      },
+    );
   });
 });

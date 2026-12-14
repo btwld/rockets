@@ -16,6 +16,10 @@ import { OwnerScopeHook } from '../../hooks/owner-scope.hook';
 import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
 import type { RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
+import {
+  rejectOverlappingWrites,
+  type SharedConnectionWrites,
+} from '../define-resource/record-write-contract';
 
 type Entity = Type<PlainLiteralObject>;
 
@@ -204,20 +208,46 @@ export function createRecordResourceBuilder(
     return target;
   }
 
+  // One flag per shared-connection store in this app.
+  const sharedWrites = new Map<
+    RocketsRepositoryModuleInterface,
+    SharedConnectionWrites
+  >();
+  function overlapGuard(
+    repository: RocketsRepositoryModuleInterface | undefined,
+    { operations }: RecordResource['crud'],
+  ): ClassDecorator[] {
+    if (
+      !repository?.sharedConnection ||
+      !operations ||
+      !('create' in operations || 'update' in operations)
+    ) {
+      return [];
+    }
+    const writes = sharedWrites.get(repository) ?? { busy: false };
+    sharedWrites.set(repository, writes);
+    return [rejectOverlappingWrites(writes)];
+  }
+
   function buildRecord(resource: RecordResource): CrudResource {
     const { key, owner, crud } = resource;
+    const repository = crud.repository ?? root;
+    const guard = overlapGuard(repository, crud);
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
     const stored =
       resource.entity instanceof z.ZodObject
         ? undefined
-        : (crud.repository ?? root)?.storedFields;
+        : repository?.storedFields;
     return buildCrud({
       ...crud,
       key,
       entity,
       ...(stored
         ? { providers: [storedFieldsCheck(resource, entity, stored)] }
+        : {}),
+      ...(guard.length
+        ? { decorators: [...(crud.decorators ?? []), ...guard] }
         : {}),
       hooks:
         owner === false

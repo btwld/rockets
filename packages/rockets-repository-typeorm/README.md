@@ -282,7 +282,16 @@ request shares it, along with any transaction open on it. A rollback in
 one request can discard a write another request made while that
 transaction was open. The same applies to a commit, which can make the
 other request's write permanent. Transactions here are not atomic across
-concurrent requests. A host that shares one SQLite runner must serialize
+concurrent requests.
+
+`defineTypeOrmRepository` sets `sharedConnection` for SQLite-family
+drivers. On those, the generated create and update of `defineResource`
+records run one at a time per connection. An overlapping one returns 409
+before its transaction opens, and the client retries. Nothing else is
+covered: reads, which can see an open transaction's uncommitted rows,
+custom actions, `zodResource` and class CRUD routes, auth routes, and
+direct repository calls. The class `TypeOrmRepositoryModule` sets no
+`sharedConnection`. A host that shares one SQLite runner must serialize
 overlapping requests until each handler settles. Use a database with a
 connection pool where requests overlap.
 

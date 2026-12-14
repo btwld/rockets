@@ -26,6 +26,13 @@ export interface RocketsRepositoryModuleInterface
    * document store.
    */
   readonly storedFields?: RepositoryStoredFieldsSource;
+  /**
+   * Set when every request shares one connection and so one open
+   * transaction, as with SQLite. Rockets then lets one generated record
+   * write run at a time on the store and rejects an overlapping one with
+   * 409, so a rollback cannot discard another request's write.
+   */
+  readonly sharedConnection?: boolean;
 }
 
 /** Top-level properties of a mapped entity class, as the store maps them. */

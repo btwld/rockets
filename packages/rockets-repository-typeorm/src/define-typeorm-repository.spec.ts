@@ -38,6 +38,10 @@ describe('defineTypeOrmRepository', () => {
       .mockReturnValue(featureModule);
 
     expect(repository.storedFields?.inject).toEqual([DataSource]);
+    expect(repository.sharedConnection).toBe(true);
+    expect(defineTypeOrmRepository({ type: 'postgres' }).sharedConnection).toBe(
+      false,
+    );
     expect(repository.forFeature(entities)).toBe(featureModule);
     expect(forFeature).toHaveBeenCalledWith(entities);
   });

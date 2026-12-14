@@ -1,10 +1,19 @@
-import { UseInterceptors, type NestInterceptor } from '@nestjs/common';
+import {
+  applyDecorators,
+  ConflictException,
+  SetMetadata,
+  UseInterceptors,
+  type NestInterceptor,
+} from '@nestjs/common';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import { mergeMap } from 'rxjs';
+import { finalize, mergeMap } from 'rxjs';
 import type { z } from 'zod';
 import { standardSchemaBadRequest } from '../../../common/utils/standard-schema.util';
 
 type Result = StandardSchemaV1.Result<unknown>;
+
+/** Marks the generated create and update routes of an explicit record. */
+const RECORD_WRITE = Symbol('RocketsRecordWrite');
 
 function isRow(value: unknown): value is object {
   return typeof value === 'object' && value !== null;
@@ -57,6 +66,48 @@ export function validateRecordWrites(response: z.ZodType): MethodDecorator {
           if (result.issues) throw standardSchemaBadRequest(result.issues);
           settled.set(row, result);
           return row;
+        }),
+      );
+    },
+  };
+  return applyDecorators(
+    SetMetadata(RECORD_WRITE, true),
+    UseInterceptors(interceptor),
+  );
+}
+
+/** One per store and app: whether a record write holds its connection. */
+export interface SharedConnectionWrites {
+  busy: boolean;
+}
+
+/**
+ * For a store whose requests share one connection and its open
+ * transaction, such as SQLite. A rollback there discards every write made
+ * while the transaction was open, including another request's. While one
+ * generated record write runs, a second fails with 409 before its
+ * transaction opens. The flag clears once the first has committed or
+ * rolled back. Class-level interceptors run outside the route's
+ * transaction, which is why this is not a route decorator. Reads, custom
+ * actions and other writers on the connection are not covered.
+ */
+export function rejectOverlappingWrites(
+  writes: SharedConnectionWrites,
+): ClassDecorator {
+  const interceptor: NestInterceptor = {
+    intercept(context, next) {
+      if (Reflect.getMetadata(RECORD_WRITE, context.getHandler()) !== true) {
+        return next.handle();
+      }
+      if (writes.busy) {
+        throw new ConflictException(
+          'Another write is in progress on this connection. Retry the request.',
+        );
+      }
+      writes.busy = true;
+      return next.handle().pipe(
+        finalize(() => {
+          writes.busy = false;
         }),
       );
     },

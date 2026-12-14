@@ -27,6 +27,12 @@
   is not saved by its operation, or a required output is neither loaded nor
   a getter. Before, TypeORM dropped the input silently and the read failed
   with a 500.
+- `RocketsRepositoryModuleInterface.sharedConnection` marks a store whose
+  requests share one connection and its open transaction, as with SQLite.
+  There, a generated record create or update that overlaps another returns
+  409 before its transaction opens. A rollback can no longer discard the
+  other write, or keep a row that failed validation. Other routes and
+  direct repository calls are not covered.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve
