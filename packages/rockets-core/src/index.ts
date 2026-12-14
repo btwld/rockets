@@ -283,8 +283,23 @@ export type {
 // Resource config & definition API
 export type { RocketsResourceConfig } from './domain/interfaces/rockets-resource.interface';
 export { defineEntity } from './zod/base-entity';
-export type { RecordResource } from './infrastructure/resource/define-resource';
+export type {
+  RecordAction,
+  RecordActionBuilders,
+  RecordActionHooks,
+  RecordActions,
+  RecordResource,
+} from './infrastructure/resource/define-resource';
 export { defineResource } from './infrastructure/resource/define-resource';
+// Named in `defineResource`'s inferred results. Exported here, not only from
+// `/zod`, so a consumer emitting declarations can name them (TS2742).
+export type {
+  BoundBuilders,
+  EffectiveParams,
+  OperationRecord,
+  PendingOperation,
+  ZodOperationResource,
+} from './zod/zod-operation-resource';
 export {
   defineSubResource,
   isSubResourceDefinition,

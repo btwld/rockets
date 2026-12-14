@@ -300,40 +300,63 @@ export function collectHandlerProviders(
   explicitProviders: readonly Provider[],
   imports: OperationResourceDefinition['imports'],
 ): Provider[] {
-  const providers: Provider[] = [];
+  const handlers: Type<OperationHandler>[] = [];
+  for (const operation of Object.values(operations)) {
+    const handlerClass = getHandlerClass(operation.handler);
+    if (handlerClass !== undefined) handlers.push(handlerClass);
+  }
+  return collectUnsuppliedProviders(
+    handlers,
+    explicitProviders,
+    imports,
+    'operationResource',
+    'handler',
+  );
+}
+
+/**
+ * The classes that neither `explicitProviders` nor an imported module's
+ * exports already supply, deduplicated, in order. Registering a supplied
+ * class again would shadow the author's provider (a `useFactory`, or an
+ * imported module's instance with module-private dependencies).
+ */
+export function collectUnsuppliedProviders(
+  classes: Iterable<Type>,
+  explicitProviders: readonly Provider[],
+  imports: OperationResourceDefinition['imports'],
+  owner: string,
+  role: string,
+): Type[] {
+  const providers: Type[] = [];
   const importedTokens = collectImportedExportTokens(imports);
   const suppliedTokens = new Set<unknown>([
     ...explicitProviders.map(providerToken),
     ...importedTokens,
   ]);
   const hasUninspectableImport = importedTokens.has(UNINSPECTABLE_IMPORT);
-  const seen = new Set<Type<OperationHandler>>();
-  for (const operation of Object.values(operations)) {
-    const handlerClass = getHandlerClass(operation.handler);
-    if (handlerClass === undefined) {
-      continue;
-    }
-    if (suppliedTokens.has(handlerClass) || seen.has(handlerClass)) {
+  const seen = new Set<Type>();
+  for (const providerClass of classes) {
+    if (suppliedTokens.has(providerClass) || seen.has(providerClass)) {
       continue;
     }
     // A throwing forwardRef makes the auto-register decision a coin
-    // flip: the invisible module may export this very handler, and
+    // flip: the invisible module may export this very class, and
     // registering a second copy silently shadows it (or fails the boot
     // on its module-private deps). Refuse loudly instead — explicit
     // beats a duplicate nobody asked for.
     if (hasUninspectableImport) {
       throw new Error(
-        `operationResource: handler "${handlerClass.name}" would be ` +
+        `${owner}: ${role} "${providerClass.name}" would be ` +
           'auto-registered, but an imported `forwardRef` cannot be ' +
           'inspected at definition time (its factory throws — the ' +
-          'circular-import case). If that module supplies the handler, ' +
-          'nothing is needed once the cycle resolves; otherwise list the ' +
-          "handler explicitly in this resource's `providers` to make " +
-          'ownership unambiguous.',
+          'circular-import case). If that module supplies the ' +
+          `${role}, nothing is needed once the cycle resolves; otherwise ` +
+          `list the ${role} explicitly in this resource's \`providers\` ` +
+          'to make ownership unambiguous.',
       );
     }
-    seen.add(handlerClass);
-    providers.push(handlerClass);
+    seen.add(providerClass);
+    providers.push(providerClass);
   }
   return providers;
 }

@@ -310,50 +310,87 @@ the `@concepta/rockets` facade. Add the exported `tasks` to the module’s
 
 ```typescript
 // src/tasks.resource.ts
-import { defineEntity, defineResource } from '@concepta/rockets-core';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  defineEntity,
+  defineResource,
+  InjectDynamicRepository,
+  Where,
+  type OperationContext,
+  type RepositoryInterface,
+} from '@concepta/rockets-core';
 import { z } from 'zod';
 
 const title = z.string().trim().min(1).max(140);
 const status = z.enum(['todo', 'doing', 'done']);
 const Task = defineEntity({ title, status });
+const Row = Task.extend({ ownerId: z.string() });
+type TaskRow = z.output<typeof Row>;
 const draft = z.strictObject({ title, status: z.literal('todo').default('todo') });
+
+@Injectable()
+export class CompleteTask {
+  constructor(
+    @InjectDynamicRepository('task')
+    private readonly tasks: RepositoryInterface<TaskRow>,
+  ) {}
+
+  async handle({ params, context }: OperationContext<unknown, { id: string }>) {
+    // `ctx: context` applies the owner scope and the transaction.
+    const task = await this.tasks.findOne({
+      where: Where.eq<TaskRow>('id', params.id),
+      ctx: context,
+    });
+    // The item lookup already answered 404; a row deleted since lands here.
+    if (!task) throw new NotFoundException();
+    return this.tasks.update(task, { status: 'done' }, { ctx: context });
+  }
+}
 
 export const tasks = defineResource({
   name: 'Task',
-  entity: Task.extend({ ownerId: z.string() }),
+  entity: Row,
   owner: 'ownerId',
   output: Task,
   operations: {
     list: true,
     read: true,
     create: { input: draft },
-    preview: {
-      method: 'POST',
+  },
+  actions: (op) => ({
+    preview: op.write({
       input: draft,
       output: Task.pick({ title: true, status: true }),
       handler: ({ input }) => input,
-    },
-  },
+    }),
+    complete: op.write({
+      path: ':id/complete',
+      transactional: true,
+      output: Task,
+      handler: CompleteTask,
+    }),
+  }),
 });
 ```
 
-This creates `GET /tasks`, `GET /tasks/:id`, `POST /tasks` and
-`POST /tasks/preview`. The preview receives the parsed draft and returns
-it without a write. Only declared operations exist. Enable edits with
-`update: { input: patch }` and removal with `delete: true`. Keep at least
-one generated operation in a record resource.
+This creates `GET /tasks`, `GET /tasks/:id`, `POST /tasks`,
+`POST /tasks/preview` and `POST /tasks/:id/complete`. The preview
+receives the parsed draft and returns it without a write. Only declared
+routes exist. `operations` enables generated routes: `list`, `read` and
+`delete` take `true`; `create` and `update` take `{ input }`. Any other
+key throws; custom routes go in `actions`. Keep at least one generated
+operation in a record resource.
 
 - **Storage**. `defineEntity` adds a generated UUID `id` and returns a Zod
   object. A plain `z.object` with `id: f.pk()` works too. The planner asks
   the selected repository for its `entityCompiler` at assembly time.
   `defineTypeOrmRepository` supplies one automatically. A per-resource
   `repository` takes precedence. An existing mapped class can replace the
-  Zod row directly and needs no compiler.
+  Zod row directly and needs no compiler. Either way the row is registered
+  once, and the actions bind to the same entity.
 - **Ownership**. Set `owner` to a persisted string field. Generated routes
   stamp and filter by the authenticated user. Set `owner: false` explicitly
   for shared rows. They still require authentication by default.
-  **Custom actions must check access to rows themselves.** Use the handler’s
-  `user` when authorizing lookups and writes.
 - **Wire contract**. Generated writes require a strict object that omits
   `id` and the owner column. The explicit `output` lists public fields, so
   the stored `ownerId` above stays off the wire, even from a strict output.
@@ -365,18 +402,58 @@ one generated operation in a record resource.
   `TaskResponseDtoPaginatedDto` and `TaskCreateInputDto`. The
   `RecordResource` result retains `tasks.key`, `tasks.entity` and
   `tasks.output`.
-- **Actions**. Declare a method, output object and handler for each action.
-  Input comes from the query for GET and DELETE and the body for POST,
-  PUT and PATCH. The operation key is the default path. Supply `path` to
-  override it. The handler can be a function, an injectable class with
-  `handle`, or `{ useClass: Handler }`. Use `providers` and `imports` for
-  action dependencies. Resource `tags` and `decorators` apply to both
-  controllers. The planner rejects overlapping routes, including a GET
-  action that could match `GET /tasks/:id`.
+- **Actions**. `actions` receives the `op` builders of
+  [`operationResource`](#add-typed-non-crud-endpoints-operationresource):
+  `op.read` (GET), `op.write` (POST by default; `method` selects PUT or
+  PATCH), `op.delete` and `op.sse`, with the same `status`, `acl`,
+  `transactional`, `deadlineMs` and `decorators` options; `status` is an
+  integer from 200 to 299. Input comes from
+  the query for GET and DELETE and the body otherwise. The key is the
+  default path; `path` overrides it, and its `:params` type `ctx.params`.
+  A handler is a function, an injectable class with `handle`, or
+  `{ useClass: Handler }`; classes resolve through Nest DI and may inject
+  `REQUEST`. Use `providers` and `imports` for their dependencies.
+  Resource `tags`, `decorators` and `acl` apply to both controllers. The
+  planner rejects overlapping routes, including a GET action that could
+  match `GET /tasks/:id`.
+
+#### What an action gets from the record, and what it does not
+
+| Guarantee | Item action (`:id` first) | Collection action |
+| --- | --- | --- |
+| Row lookup before the handler: missing or another user's row → `404`, owned record without a user → `401` | Yes | No |
+| Owner hooks on repository calls made with `ctx: context` | Yes | Yes |
+| Resource `acl`, `tags`, `decorators` | Yes | Yes |
+| Hooks listed in the action's `hooks` | Yes | Yes |
+| CRUD `hooks`, operation overrides or other CRUD options | No | No |
+
+- The lookup runs in a guard, before the handler and before
+  `transactional: true` opens its transaction. It checks that the row
+  exists and, when the record is owned, that the signed-in user owns it.
+  It does not lock the row, and it does not replay action hooks. A row
+  changed between the check and the handler is the handler's to handle.
+- `ctx.context` is the request's app context — the same value a CQRS
+  handler receives as `query.context`. Repository calls on this record's
+  entity that forward it are scoped by the owner on `find`, `findOne`,
+  `findAndCount` and `count`, and stamped on `create`, `update`,
+  `replace`, `upsert` and `createMany`. A call without it, a call on
+  another entity's repository and work outside the request (a job, a
+  queue consumer) are not scoped. Forward it everywhere
+  ([§8a](../../CONFIGURATION.md#8a-ctx-and-transactions--the-seam-you-must-not-miss-issue-60)).
+- `public: true` on an action of an owned record throws at definition
+  time: with no signed-in user there is nothing to scope the rows to.
+- `hooks` on an action adds entity hooks for that action only, checked
+  at boot like CRUD hooks. A hook already in `providers` (such as
+  `{ provide: Hook, useFactory }`) or exported by an `imports` module is
+  used as is. Nothing else from the generated routes is copied to
+  actions.
+- An item action is one whose path starts with `:id`; the parameter is
+  documented like the generated item routes.
 
 For actions alone, supply a path and omit the record options. A path
 schema validates and types the base parameters. This group registers no
-entity and needs no repository.
+entity and needs no repository; it is `operationResource` under the
+`defineResource` name.
 
 ```typescript
 // src/boards.resource.ts
@@ -387,13 +464,12 @@ const board = z.enum(['work', 'home']);
 export const boards = defineResource({
   path: 'boards/:board',
   params: z.object({ board }),
-  operations: {
-    columns: {
-      method: 'GET',
+  actions: (op) => ({
+    columns: op.read({
       output: z.object({ board, columns: z.array(z.string()) }),
       handler: ({ params }) => ({ board: params.board, columns: ['todo', 'done'] }),
-    },
-  },
+    }),
+  }),
 });
 ```
 
@@ -401,9 +477,28 @@ export const boards = defineResource({
 
 Existing class-plus-`dto` definitions keep their defaults and return
 `CrudResource`. To opt in, set `name`, `owner` and `output`, remove `dto`
-and list every route to retain. Keep the class form for custom hooks,
-sub-resources and advanced CRUD options. Keep `operationResource` for
-streaming, transaction options and deadlines.
+and list every route to retain. Keep the class form for custom CRUD
+hooks, sub-resources and advanced CRUD options.
+
+Custom routes moved from `operations` to `actions` before this form was
+released. Rewrite each object literal with the matching builder; the
+key, path, input, output and handler stay as they were:
+
+```ts
+// before
+operations: { list: true, preview: { method: 'POST', input, output, handler } },
+// after
+operations: { list: true },
+actions: (op) => ({ preview: op.write({ input, output, handler }) }),
+```
+
+`method: 'GET'` becomes `op.read`, `'DELETE'` becomes `op.delete`, and
+`'POST'`, `'PUT'` or `'PATCH'` becomes `op.write` (POST is its default).
+An endpoint-only `defineResource({ path, operations })` becomes
+`defineResource({ path, actions })`. An item action on an owned record
+now answers `404` for another user's row instead of running the handler;
+drop any ownership check the handler did by hand, or keep it as a second
+layer.
 
 For a Zod row, the repository key lowercases the first letter of `name`
 and the table appends `s`. For example, `ProjectTask` uses key

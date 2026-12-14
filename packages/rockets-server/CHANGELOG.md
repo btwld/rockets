@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Re-exports the `defineResource` record form with `actions` for custom
+  routes, and the `RecordAction`, `RecordActionBuilders`,
+  `RecordActionHooks`, `RecordActions`, `BoundBuilders`, `EffectiveParams`,
+  `OperationRecord`, `PendingOperation` and `ZodOperationResource` types.
+  An exported endpoint-only `defineResource` result now emits declarations
+  without TS2742. Custom routes on a record
+  move from `operations` to `actions: (op) => ({ ... })`; see the
+  `@concepta/rockets-core` changelog and README for the migration.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed

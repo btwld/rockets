@@ -90,6 +90,33 @@ consumer-migration obligations below apply from 1.0 onward.
   every concrete preprocess, because its reverse transform takes the
   object input contravariantly. A runtime check still requires a real
   `z.preprocess`. The change only widens an unreleased type.
+- The unreleased record form of `defineResource` moves custom routes from
+  `operations` to `actions: (op) => ({ ... })`. The mixed
+  `{ method, output, handler }` object form is removed, not aliased, so
+  there is one way to declare a custom route. `RecordResource.actions` now
+  holds the authored actions (`RecordActions`), built at app assembly, and
+  `RecordResource.crud` carries the shared `acl`. `RecordAction`,
+  `RecordActionBuilders`, `RecordActionHooks` and `RecordActions` are
+  exported because the public signatures name them. The endpoint-only form
+  returns `ZodOperationResource`, the `operationResource` result.
+- `OperationContext` gains a required `context` (the request's
+  `AppContextHost`). Core constructs every `OperationContext`; a consumer
+  that builds one by hand for a test must add it. The builders type their
+  `handler` as `BuilderHandler`, whose class `handle` is a function
+  property checked under `strictFunctionTypes`; a class whose `handle`
+  requires more input or params than its operation declares stops
+  compiling, which is the point. `OperationHandler` itself is unchanged,
+  so the erased descriptor of `defineOperationResource` still accepts a
+  typed class. `BoundBuilders` gains a defaulted third type parameter;
+  existing uses are unchanged.
+- The types named in a `defineResource` or `operationResource` result
+  (`BoundBuilders`, `EffectiveParams`, `OperationRecord`,
+  `PendingOperation`, `ZodOperationResource`) are exported from every
+  entry point that returns one: core's main entry, `/zod` and the
+  `@concepta/rockets` facade. Without that, a consumer emitting
+  declarations fails with TS2742 on any exported result.
+  `scripts/declaration-emit.test.mjs` installs the built packages and
+  emits declarations to keep it that way.
 
 ## Updating the report
 

@@ -8,9 +8,12 @@ import {
   defineEntity,
   defineResource,
   extractBearerToken,
+  InjectDynamicRepository,
+  Where,
   type AuthAttemptResult,
   type RecordResource,
   type AuthRequest,
+  type RepositoryInterface,
 } from '../index';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import {
@@ -43,6 +46,31 @@ const model = {
   output: task,
 } as const;
 
+type TaskRow = z.output<typeof model.entity>;
+// Every item handler call, so a test can prove a rejected one never ran.
+const handled: string[] = [];
+
+@Injectable()
+class CopyTask {
+  constructor(
+    @InjectDynamicRepository('task')
+    private readonly tasks: RepositoryInterface<TaskRow>,
+  ) {}
+
+  async handle({ params, context }: OperationContext<unknown, { id: string }>) {
+    handled.push(params.id);
+    const source = await this.tasks.findOne({
+      where: Where.eq<TaskRow>('id', params.id),
+      ctx: context,
+    });
+    if (!source) throw new Error('the guard admitted a missing row');
+    return this.tasks.create(
+      { title: source.title + ' copy', ownerId: 'spoofed' },
+      { ctx: context },
+    );
+  }
+}
+
 const tasks = defineResource({
   ...model,
   operations: {
@@ -51,16 +79,23 @@ const tasks = defineResource({
     create: { input: draft },
     update: { input: draft },
     delete: true,
-    preview: {
-      method: 'POST',
+  },
+  actions: (op) => ({
+    preview: op.write({
       input: draft,
       output: task.pick({ title: true }),
       handler: ({ input, signal }) => ({
         title: input.title,
         aborted: signal.aborted,
       }),
-    },
-  },
+    }),
+    copy: op.write({
+      path: ':id/copy',
+      status: 201,
+      output: task,
+      handler: CopyTask,
+    }),
+  }),
 });
 
 @Entity('articles')
@@ -104,30 +139,28 @@ const articles = defineResource({
       },
     }),
   ],
-  operations: {
-    create: { input: draft },
-    format: {
-      method: 'POST',
+  operations: { create: { input: draft } },
+  actions: (op) => ({
+    format: op.write({
       path: ':id/format',
       input: draft,
       output: draft,
       handler: Format,
-    },
-  },
+    }),
+  }),
 });
 
 const board = z.object({ board: z.enum(['work', 'home']) });
 const boards = defineResource({
   path: 'boards/:board',
   params: board,
-  operations: {
-    list: {
-      method: 'GET',
+  actions: (op) => ({
+    list: op.read({
       public: true,
       output: board,
       handler: ({ params }) => ({ board: params.board }),
-    },
-  },
+    }),
+  }),
 });
 
 const catalog = defineResource({
@@ -278,18 +311,68 @@ describe('defineResource with explicit operations', () => {
   it('uses the mapped class, custom path and injected handler without adding default routes', async () => {
     expect(articles.entity).toBe(ArticleEntity);
     const api = request(app.getHttpServer());
-    await api
-      .post('/posts/42/format')
-      .auth('a', { type: 'bearer' })
-      .send({ title: ' Trim ' })
-      .expect(200, { title: 'Article 42 Trim' });
     const saved = await api
       .post('/posts')
       .auth('a', { type: 'bearer' })
       .send({ title: 'Hello' })
       .expect(201);
     expect(saved.body).toEqual({ id: expect.any(String), title: 'Hello' });
+    const id = z.uuid().parse(saved.body.id);
+    await api
+      .post(`/posts/${id}/format`)
+      .auth('a', { type: 'bearer' })
+      .send({ title: ' Trim ' })
+      .expect(200, { title: `Article ${id} Trim` });
     await api.get('/posts').auth('a', { type: 'bearer' }).expect(404);
+  });
+
+  it('scopes item actions on a mapped class by owner before the handler', async () => {
+    const api = request(app.getHttpServer());
+    const saved = await api
+      .post('/posts')
+      .auth('a', { type: 'bearer' })
+      .send({ title: 'Mine' })
+      .expect(201);
+    const path = '/posts/' + z.uuid().parse(saved.body.id) + '/format';
+    await api
+      .post(path)
+      .auth('b', { type: 'bearer' })
+      .send({ title: 'x' })
+      .expect(404);
+    await api.post(path).send({ title: 'x' }).expect(401);
+  });
+
+  it('scopes item actions on a schema row and passes the policy to ctx.context', async () => {
+    handled.length = 0;
+    const api = request(app.getHttpServer());
+    const saved = await api
+      .post('/tasks')
+      .auth('a', { type: 'bearer' })
+      .send({ title: 'Plan' })
+      .expect(201);
+    const id = z.uuid().parse(saved.body.id);
+    await api
+      .post(`/tasks/${id}/copy`)
+      .auth('b', { type: 'bearer' })
+      .expect(404);
+    await api.post(`/tasks/${id}/copy`).expect(401);
+    await api
+      .post('/tasks/00000000-0000-4000-8000-000000000000/copy')
+      .auth('a', { type: 'bearer' })
+      .expect(404);
+    expect(handled).toEqual([]);
+
+    const copy = await api
+      .post(`/tasks/${id}/copy`)
+      .auth('a', { type: 'bearer' })
+      .expect(201);
+    expect(handled).toEqual([id]);
+    expect(copy.body).toEqual({ id: expect.any(String), title: 'Plan copy' });
+    // Stamped with the signed-in user, not the value the handler supplied.
+    const rows = await app
+      .get(DataSource)
+      .query('SELECT ownerId FROM tasks WHERE id = ?', [copy.body.id]);
+    expect(rows).toEqual([{ ownerId: 'a' }]);
   });
 
   it('applies resource tags and class decorators to generated and custom routes', async () => {
@@ -338,14 +421,10 @@ describe('defineResource with explicit operations', () => {
   it('retains planner collision checks and requires a compiler only for schema rows', () => {
     const ambiguous = defineResource({
       ...model,
-      operations: {
-        read: true,
-        stats: {
-          method: 'GET',
-          output: draft,
-          handler: () => ({ title: 'test' }),
-        },
-      },
+      operations: { read: true },
+      actions: (op) => ({
+        stats: op.read({ output: draft, handler: () => ({ title: 'test' }) }),
+      }),
     });
     expect(() =>
       buildAppRegistrationPlan({ resources: [ambiguous], repository }),

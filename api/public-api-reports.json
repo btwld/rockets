@@ -118,6 +118,12 @@
         "signature": "export interface BaseUserMetadataEntityInterface {\n    id: string;\n    userId: string;\n    dateCreated: Date;\n    dateUpdated: Date;\n    dateDeleted: Date | null;\n    version: number;\n}"
       },
       {
+        "name": "BoundBuilders",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface BoundBuilders<TBase extends string, TParamsSchema extends z.ZodObject | undefined = undefined, TExtra extends object = {}> {\n    read<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: ReadBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    write<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: WriteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    delete<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: DeleteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    sse<TInput extends z.ZodObject | undefined = undefined, const TOpPath extends string = ''>(config: SseBuilderConfig<TInput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, Observable<MessageEvent>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n}"
+      },
+      {
         "name": "BoundRelation",
         "kind": "type",
         "runtime": false,
@@ -152,6 +158,12 @@
         "kind": "interface",
         "runtime": false,
         "signature": "export interface DisableControllerOptionsInterface {\n    me?: boolean;\n}"
+      },
+      {
+        "name": "EffectiveParams",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;"
       },
       {
         "name": "EntityConstructor",
@@ -220,6 +232,12 @@
         "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly collection?: string;\n}"
       },
       {
+        "name": "OperationRecord",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type OperationRecord = {\n    readonly [key: string]: {\n        readonly builder: PendingBuilder;\n        readonly method: OperationHttpMethod;\n        readonly path: string | undefined;\n        readonly status: number | undefined;\n        readonly summary: string | undefined;\n        readonly public: boolean | undefined;\n        readonly acl: OperationAclConfig | undefined;\n        readonly transactional: boolean | undefined;\n        readonly deadlineMs: number | undefined;\n        readonly input: z.ZodObject | undefined;\n        readonly output: OperationOutputConfig;\n        readonly handler: unknown;\n        readonly decorators: readonly MethodDecorator[] | undefined;\n    };\n};"
+      },
+      {
         "name": "OwnerScopeHook",
         "kind": "class",
         "runtime": true,
@@ -244,16 +262,46 @@
         "signature": "export declare class PathScopeHook<E extends PlainLiteralObject> extends PassthroughEntityHookBase<E> {\n    protected readonly paramName: string;\n    protected readonly fkColumn: string;\n    beforeFindAndCount(options: RepositoryFindOptions<E>, ctx?: EntityHookContext): RepositoryFindOptions<E>;\n    beforeFindOne(options: RepositoryFindOneOptions<E>, ctx?: EntityHookContext): RepositoryFindOneOptions<E>;\n    beforeFind(options: RepositoryFindOptions<E>, ctx?: EntityHookContext): RepositoryFindOptions<E>;\n    beforeCount(options: RepositoryFindOptions<E>, ctx?: EntityHookContext): RepositoryFindOptions<E>;\n    beforeCreate(payload: E, ctx?: EntityHookContext): E;\n    static for<E extends PlainLiteralObject>(entity: Type<E>, paramName: string, fkColumn: string): Type<PathScopeHook<E>>;\n    private scope;\n    private optionalParamValue;\n}"
       },
       {
+        "name": "PendingOperation",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface PendingOperation<TInput = unknown, TOutput = unknown, TParams extends object = object> {\n    readonly builder: PendingBuilder;\n    readonly method: OperationHttpMethod;\n    readonly path: string | undefined;\n    readonly status: number | undefined;\n    readonly summary: string | undefined;\n    readonly public: boolean | undefined;\n    readonly acl: OperationAclConfig | undefined;\n    readonly transactional: boolean | undefined;\n    readonly deadlineMs: number | undefined;\n    readonly input: z.ZodObject | undefined;\n    readonly output: OperationOutputConfig;\n    readonly handler: OperationHandlerRef<TInput, TOutput, TParams>;\n    readonly decorators: readonly MethodDecorator[] | undefined;\n}"
+      },
+      {
         "name": "ROCKETS_CORE_SETTINGS_TOKEN",
         "kind": "value",
         "runtime": true,
         "signature": "ROCKETS_CORE_SETTINGS_TOKEN = \"ROCKETS_CORE_MODULE_OPTIONS_DEFAULT_SETTINGS_TOKEN\""
       },
       {
+        "name": "RecordAction",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type RecordAction = OperationRecord[string] & RecordActionHooks;"
+      },
+      {
+        "name": "RecordActionBuilders",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type RecordActionBuilders<Base extends string, Row extends PlainLiteralObject> = BoundBuilders<Base, undefined, RecordActionHooks<Row>>;"
+      },
+      {
+        "name": "RecordActionHooks",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RecordActionHooks<Row extends PlainLiteralObject = PlainLiteralObject> {\n    readonly hooks?: readonly RocketsEntityHookForResource<Row>[];\n}"
+      },
+      {
+        "name": "RecordActions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RecordActions extends Pick<OperationResourceDefinition, 'imports' | 'providers'> {\n    readonly operations: Readonly<Record<string, RecordAction>>;\n}"
+      },
+      {
         "name": "RecordResource",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RecordResource<M extends Model = Model, V extends Projection = Projection> {\n    readonly kind: ResourceKind.Record;\n    readonly key: string;\n    readonly entity: M;\n    readonly output: V;\n    readonly actions?: OperationResource;\n    readonly name: string;\n    readonly owner: string | false;\n    readonly crud: Pick<RocketsResourceDefinition<PlainLiteralObject>, 'repository' | 'path' | 'tags' | 'decorators' | 'dto' | 'operations'>;\n}"
+        "signature": "export interface RecordResource<M extends Model = Model, V extends Projection = Projection> {\n    readonly kind: ResourceKind.Record;\n    readonly key: string;\n    readonly entity: M;\n    readonly output: V;\n    readonly actions?: RecordActions;\n    readonly name: string;\n    readonly owner: string | false;\n    readonly crud: Pick<RocketsResourceDefinition<PlainLiteralObject>, 'repository' | 'path' | 'tags' | 'decorators' | 'acl' | 'dto' | 'operations'>;\n}"
       },
       {
         "name": "RelationOptions",
@@ -562,6 +610,12 @@
         "signature": "export interface WithActor {\n    readonly actor?: Actor;\n}"
       },
       {
+        "name": "ZodOperationResource",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type ZodOperationResource<TOps extends OperationRecord> = OperationResource & {\n    readonly authored: TOps;\n};"
+      },
+      {
         "name": "buildAppRegistrationPlan",
         "kind": "function",
         "runtime": true,
@@ -607,7 +661,7 @@
         "name": "defineResource",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineResource<I, O, const Paths, M extends Model, V extends Projection, const Base extends string = ''>(definition: RecordOptions & {\n    readonly entity: M;\n    readonly output: V;\n    readonly owner: Owner<Stored<NoInfer<M>>> | false;\n    readonly path?: Base;\n    readonly operations: Operations<I, O, Paths, Base, undefined, keyof Generated> & OneGenerated;\n}): RecordResource<M, V>;\nexport declare function defineResource<I, O, const Paths, const Base extends string, Params extends z.ZodObject | undefined = undefined>(definition: ActionOptions & {\n    readonly path: Base;\n    readonly params?: Params;\n    readonly entity?: never;\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly operations: Operations<I, O, Paths, Base, Params>;\n}): OperationResource;\nexport declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E> & {\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n}): CrudResource<E>;"
+        "signature": "export declare function defineResource<M extends Model, V extends Projection, const Base extends string = ''>(definition: Omit<RecordOptions, 'operations' | 'actions'> & {\n    readonly entity: M;\n    readonly output: V;\n    readonly owner: Owner<Stored<NoInfer<M>>> | false;\n    readonly path?: Base;\n    readonly operations: GeneratedOperations;\n    readonly actions?: (op: RecordActionBuilders<Base, Stored<NoInfer<M>>>) => OperationRecord;\n}): RecordResource<M, V>;\nexport declare function defineResource<const Base extends string, TOps extends OperationRecord, Params extends z.ZodObject | undefined = undefined>(definition: SharedOptions & {\n    readonly path: Base;\n    readonly params?: Params;\n    readonly entity?: never;\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly operations?: never;\n    readonly actions: (op: BoundBuilders<Base, Params>) => TOps;\n}): ZodOperationResource<TOps>;\nexport declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E> & {\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly actions?: never;\n}): CrudResource<E>;"
       },
       {
         "name": "defineSubResource",
@@ -2356,6 +2410,12 @@
         "signature": "export interface BaseUserMetadataEntityInterface {\n    id: string;\n    userId: string;\n    dateCreated: Date;\n    dateUpdated: Date;\n    dateDeleted: Date | null;\n    version: number;\n}"
       },
       {
+        "name": "BoundBuilders",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface BoundBuilders<TBase extends string, TParamsSchema extends z.ZodObject | undefined = undefined, TExtra extends object = {}> {\n    read<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: ReadBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    write<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: WriteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    delete<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: DeleteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    sse<TInput extends z.ZodObject | undefined = undefined, const TOpPath extends string = ''>(config: SseBuilderConfig<TInput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, Observable<MessageEvent>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n}"
+      },
+      {
         "name": "BoundRelation",
         "kind": "type",
         "runtime": false,
@@ -2474,6 +2534,12 @@
         "kind": "value",
         "runtime": true,
         "signature": "ERROR_MESSAGE_FALLBACK = \"Internal Server Error\""
+      },
+      {
+        "name": "EffectiveParams",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;"
       },
       {
         "name": "EnqueueResult",
@@ -2647,7 +2713,7 @@
         "name": "OperationContext",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface OperationContext<I = unknown, P extends object = Record<string, string>> {\n    readonly input: I;\n    readonly params: Readonly<P>;\n    readonly query: Readonly<Record<string, unknown>>;\n    readonly request: OperationRequest;\n    readonly response: OperationResponse;\n    readonly user: AuthorizedUser | undefined;\n    readonly signal: AbortSignal;\n}"
+        "signature": "export interface OperationContext<I = unknown, P extends object = Record<string, string>> {\n    readonly input: I;\n    readonly params: Readonly<P>;\n    readonly query: Readonly<Record<string, unknown>>;\n    readonly request: OperationRequest;\n    readonly response: OperationResponse;\n    readonly user: AuthorizedUser | undefined;\n    readonly context: AppContextHost;\n    readonly signal: AbortSignal;\n}"
       },
       {
         "name": "OperationHandler",
@@ -2678,6 +2744,12 @@
         "kind": "type",
         "runtime": false,
         "signature": "export type OperationHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';"
+      },
+      {
+        "name": "OperationRecord",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type OperationRecord = {\n    readonly [key: string]: {\n        readonly builder: PendingBuilder;\n        readonly method: OperationHttpMethod;\n        readonly path: string | undefined;\n        readonly status: number | undefined;\n        readonly summary: string | undefined;\n        readonly public: boolean | undefined;\n        readonly acl: OperationAclConfig | undefined;\n        readonly transactional: boolean | undefined;\n        readonly deadlineMs: number | undefined;\n        readonly input: z.ZodObject | undefined;\n        readonly output: OperationOutputConfig;\n        readonly handler: unknown;\n        readonly decorators: readonly MethodDecorator[] | undefined;\n    };\n};"
       },
       {
         "name": "OperationRequest",
@@ -2750,6 +2822,12 @@
         "kind": "class",
         "runtime": true,
         "signature": "export declare class PathScopeHook<E extends PlainLiteralObject> extends PassthroughEntityHookBase<E> {\n    protected readonly paramName: string;\n    protected readonly fkColumn: string;\n    beforeFindAndCount(options: RepositoryFindOptions<E>, ctx?: EntityHookContext): RepositoryFindOptions<E>;\n    beforeFindOne(options: RepositoryFindOneOptions<E>, ctx?: EntityHookContext): RepositoryFindOneOptions<E>;\n    beforeFind(options: RepositoryFindOptions<E>, ctx?: EntityHookContext): RepositoryFindOptions<E>;\n    beforeCount(options: RepositoryFindOptions<E>, ctx?: EntityHookContext): RepositoryFindOptions<E>;\n    beforeCreate(payload: E, ctx?: EntityHookContext): E;\n    static for<E extends PlainLiteralObject>(entity: Type<E>, paramName: string, fkColumn: string): Type<PathScopeHook<E>>;\n    private scope;\n    private optionalParamValue;\n}"
+      },
+      {
+        "name": "PendingOperation",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface PendingOperation<TInput = unknown, TOutput = unknown, TParams extends object = object> {\n    readonly builder: PendingBuilder;\n    readonly method: OperationHttpMethod;\n    readonly path: string | undefined;\n    readonly status: number | undefined;\n    readonly summary: string | undefined;\n    readonly public: boolean | undefined;\n    readonly acl: OperationAclConfig | undefined;\n    readonly transactional: boolean | undefined;\n    readonly deadlineMs: number | undefined;\n    readonly input: z.ZodObject | undefined;\n    readonly output: OperationOutputConfig;\n    readonly handler: OperationHandlerRef<TInput, TOutput, TParams>;\n    readonly decorators: readonly MethodDecorator[] | undefined;\n}"
       },
       {
         "name": "RATE_LIMIT_DEFAULTS_TOKEN",
@@ -2848,10 +2926,34 @@
         "signature": "export interface RateLimitStoreInterface {\n    consume(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;\n}"
       },
       {
+        "name": "RecordAction",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type RecordAction = OperationRecord[string] & RecordActionHooks;"
+      },
+      {
+        "name": "RecordActionBuilders",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type RecordActionBuilders<Base extends string, Row extends PlainLiteralObject> = BoundBuilders<Base, undefined, RecordActionHooks<Row>>;"
+      },
+      {
+        "name": "RecordActionHooks",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RecordActionHooks<Row extends PlainLiteralObject = PlainLiteralObject> {\n    readonly hooks?: readonly RocketsEntityHookForResource<Row>[];\n}"
+      },
+      {
+        "name": "RecordActions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RecordActions extends Pick<OperationResourceDefinition, 'imports' | 'providers'> {\n    readonly operations: Readonly<Record<string, RecordAction>>;\n}"
+      },
+      {
         "name": "RecordResource",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RecordResource<M extends Model = Model, V extends Projection = Projection> {\n    readonly kind: ResourceKind.Record;\n    readonly key: string;\n    readonly entity: M;\n    readonly output: V;\n    readonly actions?: OperationResource;\n    readonly name: string;\n    readonly owner: string | false;\n    readonly crud: Pick<RocketsResourceDefinition<PlainLiteralObject>, 'repository' | 'path' | 'tags' | 'decorators' | 'dto' | 'operations'>;\n}"
+        "signature": "export interface RecordResource<M extends Model = Model, V extends Projection = Projection> {\n    readonly kind: ResourceKind.Record;\n    readonly key: string;\n    readonly entity: M;\n    readonly output: V;\n    readonly actions?: RecordActions;\n    readonly name: string;\n    readonly owner: string | false;\n    readonly crud: Pick<RocketsResourceDefinition<PlainLiteralObject>, 'repository' | 'path' | 'tags' | 'decorators' | 'acl' | 'dto' | 'operations'>;\n}"
       },
       {
         "name": "RegisteredRoute",
@@ -3376,6 +3478,12 @@
         "signature": "export interface WithActor {\n    readonly actor?: Actor;\n}"
       },
       {
+        "name": "ZodOperationResource",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type ZodOperationResource<TOps extends OperationRecord> = OperationResource & {\n    readonly authored: TOps;\n};"
+      },
+      {
         "name": "assertFailClosedResponse",
         "kind": "function",
         "runtime": true,
@@ -3499,7 +3607,7 @@
         "name": "defineResource",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineResource<I, O, const Paths, M extends Model, V extends Projection, const Base extends string = ''>(definition: RecordOptions & {\n    readonly entity: M;\n    readonly output: V;\n    readonly owner: Owner<Stored<NoInfer<M>>> | false;\n    readonly path?: Base;\n    readonly operations: Operations<I, O, Paths, Base, undefined, keyof Generated> & OneGenerated;\n}): RecordResource<M, V>;\nexport declare function defineResource<I, O, const Paths, const Base extends string, Params extends z.ZodObject | undefined = undefined>(definition: ActionOptions & {\n    readonly path: Base;\n    readonly params?: Params;\n    readonly entity?: never;\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly operations: Operations<I, O, Paths, Base, Params>;\n}): OperationResource;\nexport declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E> & {\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n}): CrudResource<E>;"
+        "signature": "export declare function defineResource<M extends Model, V extends Projection, const Base extends string = ''>(definition: Omit<RecordOptions, 'operations' | 'actions'> & {\n    readonly entity: M;\n    readonly output: V;\n    readonly owner: Owner<Stored<NoInfer<M>>> | false;\n    readonly path?: Base;\n    readonly operations: GeneratedOperations;\n    readonly actions?: (op: RecordActionBuilders<Base, Stored<NoInfer<M>>>) => OperationRecord;\n}): RecordResource<M, V>;\nexport declare function defineResource<const Base extends string, TOps extends OperationRecord, Params extends z.ZodObject | undefined = undefined>(definition: SharedOptions & {\n    readonly path: Base;\n    readonly params?: Params;\n    readonly entity?: never;\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly operations?: never;\n    readonly actions: (op: BoundBuilders<Base, Params>) => TOps;\n}): ZodOperationResource<TOps>;\nexport declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E> & {\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly actions?: never;\n}): CrudResource<E>;"
       },
       {
         "name": "defineSubResource",
@@ -3735,7 +3843,13 @@
         "name": "BoundBuilders",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface BoundBuilders<TBase extends string, TParamsSchema extends z.ZodObject | undefined = undefined> {\n    read<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: ReadBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath>): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>>;\n    write<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: WriteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath>): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>>;\n    delete<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: DeleteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath>): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>>;\n    sse<TInput extends z.ZodObject | undefined = undefined, const TOpPath extends string = ''>(config: SseBuilderConfig<TInput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath>): PendingOperation<InferIn<TInput>, Observable<MessageEvent>, EffectiveParams<TBase, TOpPath, TParamsSchema>>;\n}"
+        "signature": "export interface BoundBuilders<TBase extends string, TParamsSchema extends z.ZodObject | undefined = undefined, TExtra extends object = {}> {\n    read<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: ReadBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    write<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: WriteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    delete<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, const TOpPath extends string = ''>(config: DeleteBuilderConfig<TInput, TOutput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, InferOut<TOutput>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n    sse<TInput extends z.ZodObject | undefined = undefined, const TOpPath extends string = ''>(config: SseBuilderConfig<TInput, EffectiveParams<TBase, TOpPath, TParamsSchema>, TOpPath> & TExtra): PendingOperation<InferIn<TInput>, Observable<MessageEvent>, EffectiveParams<TBase, TOpPath, TParamsSchema>> & TExtra;\n}"
+      },
+      {
+        "name": "BuilderHandler",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type BuilderHandler<I, O, P extends object> = OperationHandlerFn<I, O, P> | Type<{\n    readonly handle: OperationHandlerFn<I, O, P>;\n}> | {\n    readonly useClass: Type<{\n        readonly handle: OperationHandlerFn<I, O, P>;\n    }>;\n};"
       },
       {
         "name": "ComputeFn",
@@ -3748,6 +3862,12 @@
         "kind": "type",
         "runtime": false,
         "signature": "export type DeleteBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, TParams extends object = object, TOpPath extends string = ''> = SharedBuilderFields<TInput, TOutput, TParams> & {\n    readonly method?: DeleteMethod;\n    readonly path?: TOpPath;\n};"
+      },
+      {
+        "name": "EffectiveParams",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;"
       },
       {
         "name": "JsonEncoded",
@@ -3837,7 +3957,7 @@
         "name": "SseBuilderConfig",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface SseBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TParams extends object = object, TOpPath extends string = ''> {\n    readonly path?: TOpPath;\n    readonly summary?: string;\n    readonly public?: boolean;\n    readonly acl?: OperationAclConfig;\n    readonly input?: TInput;\n    readonly handler: OperationHandlerRef<InferIn<TInput>, Observable<MessageEvent>, TParams>;\n    readonly decorators?: readonly MethodDecorator[];\n}"
+        "signature": "export interface SseBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TParams extends object = object, TOpPath extends string = ''> {\n    readonly path?: TOpPath;\n    readonly summary?: string;\n    readonly public?: boolean;\n    readonly acl?: OperationAclConfig;\n    readonly input?: TInput;\n    readonly handler: BuilderHandler<InferIn<TInput>, Observable<MessageEvent>, TParams>;\n    readonly decorators?: readonly MethodDecorator[];\n}"
       },
       {
         "name": "UnwrappedField",
@@ -5973,19 +6093,11 @@
     ],
     "@concepta/rockets-core": [
       {
-        "name": "Action",
-        "kind": "interface",
-        "signature": "interface Action<I, O, P extends object> {\n    readonly method: OperationHttpMethod;\n    readonly path?: string;\n    readonly public?: boolean;\n    readonly status?: number;\n    readonly summary?: string;\n    readonly decorators?: readonly MethodDecorator[];\n    readonly input?: I & z.ZodObject;\n    readonly output: O & z.ZodObject;\n    readonly handler: OperationHandlerFn<z.output<I>, z.output<O>, P> | HandlerClass<z.output<I>, z.output<O>, P> | {\n        useClass: HandlerClass<z.output<I>, z.output<O>, P>;\n    };\n}",
+        "name": "BuilderHandler",
+        "kind": "type",
+        "signature": "export type BuilderHandler<I, O, P extends object> = OperationHandlerFn<I, O, P> | Type<{\n    readonly handle: OperationHandlerFn<I, O, P>;\n}> | {\n    readonly useClass: Type<{\n        readonly handle: OperationHandlerFn<I, O, P>;\n    }>;\n};",
         "referencedBy": [
-          "defineResource"
-        ]
-      },
-      {
-        "name": "ActionOptions",
-        "kind": "interface",
-        "signature": "export interface ActionOptions extends Pick<OperationResourceDefinition, 'imports' | 'providers' | 'tags' | 'decorators'> {\n    readonly operations: object;\n}",
-        "referencedBy": [
-          "defineResource"
+          "BoundBuilders"
         ]
       },
       {
@@ -5997,11 +6109,19 @@
         ]
       },
       {
-        "name": "EffectiveParams",
+        "name": "DeleteBuilderConfig",
         "kind": "type",
-        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "signature": "export type DeleteBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, TParams extends object = object, TOpPath extends string = ''> = SharedBuilderFields<TInput, TOutput, TParams> & {\n    readonly method?: DeleteMethod;\n    readonly path?: TOpPath;\n};",
         "referencedBy": [
-          "defineResource"
+          "BoundBuilders"
+        ]
+      },
+      {
+        "name": "DeleteMethod",
+        "kind": "type",
+        "signature": "type DeleteMethod = 'DELETE';",
+        "referencedBy": [
+          "BoundBuilders"
         ]
       },
       {
@@ -6015,17 +6135,33 @@
       {
         "name": "Generated",
         "kind": "interface",
-        "signature": "interface Generated {\n    list: true;\n    read: true;\n    create: {\n        input: z.ZodObject;\n    };\n    update: {\n        input: z.ZodObject;\n    };\n    delete: true;\n    replace: never;\n    restore: never;\n    softDelete: never;\n}",
+        "signature": "interface Generated {\n    list: true;\n    read: true;\n    create: {\n        input: z.ZodObject;\n    };\n    update: {\n        input: z.ZodObject;\n    };\n    delete: true;\n}",
         "referencedBy": [
           "defineResource"
         ]
       },
       {
-        "name": "HandlerClass",
+        "name": "GeneratedOperations",
         "kind": "type",
-        "signature": "type HandlerClass<I, O, P extends object> = Type<{\n    readonly handle: OperationHandlerFn<I, O, P>;\n}>;",
+        "signature": "type GeneratedOperations = Partial<Generated> & {\n    [K in keyof Generated]: Pick<Generated, K>;\n}[keyof Generated];",
         "referencedBy": [
           "defineResource"
+        ]
+      },
+      {
+        "name": "InferIn",
+        "kind": "type",
+        "signature": "type InferIn<TInput> = [\n    TInput\n] extends [\n    z.ZodObject\n] ? z.output<TInput> : unknown;",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
+      },
+      {
+        "name": "InferOut",
+        "kind": "type",
+        "signature": "type InferOut<TOutput> = [\n    TOutput\n] extends [\n    false\n] ? void : [\n    TOutput\n] extends [\n    z.ZodType\n] ? z.output<TOutput> : unknown;",
+        "referencedBy": [
+          "BoundBuilders"
         ]
       },
       {
@@ -6033,7 +6169,7 @@
         "kind": "type",
         "signature": "type MergeParams<A, B> = Omit<A, keyof B> & B;",
         "referencedBy": [
-          "defineResource"
+          "EffectiveParams"
         ]
       },
       {
@@ -6062,19 +6198,23 @@
         ]
       },
       {
-        "name": "OneGenerated",
+        "name": "OperationOutputConfig",
         "kind": "type",
-        "signature": "type OneGenerated = {\n    [K in keyof Generated]: Pick<Generated, K>;\n}[keyof Generated];",
+        "signature": "type OperationOutputConfig = OperationOutputSchema | false;",
         "referencedBy": [
-          "defineResource"
+          "BoundBuilders",
+          "OperationRecord",
+          "PendingOperation"
         ]
       },
       {
-        "name": "Operations",
+        "name": "OperationOutputSchema",
         "kind": "type",
-        "signature": "type Operations<I, O, Paths, Base extends string, Params extends z.ZodObject | undefined, Reserved extends keyof Generated = never> = {\n    [K in keyof O]: K extends Reserved ? Generated[K] : Action<K extends keyof I ? I[K] : unknown, O[K], EffectiveParams<Base, K extends keyof Paths ? Paths[K] extends string ? Paths[K] : '' : '', Params>>;\n} & {\n    [K in keyof I]: K extends Reserved ? Generated[K] : {\n        input?: I[K];\n    };\n} & {\n    [K in keyof Paths]: K extends Reserved ? Generated[K] : {\n        path?: Paths[K] & string;\n    };\n};",
+        "signature": "type OperationOutputSchema = z.ZodObject | z.ZodArray;",
         "referencedBy": [
-          "defineResource"
+          "BoundBuilders",
+          "OperationRecord",
+          "PendingOperation"
         ]
       },
       {
@@ -6090,7 +6230,7 @@
         "kind": "type",
         "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
         "referencedBy": [
-          "defineResource"
+          "EffectiveParams"
         ]
       },
       {
@@ -6098,7 +6238,16 @@
         "kind": "type",
         "signature": "export type PathParams<S extends string> = string extends S ? Record<string, string> : S extends `${string}:${infer Param}/${infer Rest}` ? {\n    [K in Param | keyof PathParams<`/${Rest}`>]: string;\n} : S extends `${string}:${infer Param}` ? {\n    [K in Param]: string;\n} : {};",
         "referencedBy": [
-          "defineResource"
+          "EffectiveParams"
+        ]
+      },
+      {
+        "name": "PendingBuilder",
+        "kind": "type",
+        "signature": "export type PendingBuilder = 'read' | 'write' | 'delete' | 'sse';",
+        "referencedBy": [
+          "OperationRecord",
+          "PendingOperation"
         ]
       },
       {
@@ -6111,9 +6260,25 @@
         ]
       },
       {
+        "name": "ReadBuilderConfig",
+        "kind": "type",
+        "signature": "export type ReadBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, TParams extends object = object, TOpPath extends string = ''> = SharedBuilderFields<TInput, TOutput, TParams> & {\n    readonly method?: ReadMethod;\n    readonly path?: TOpPath;\n};",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
+      },
+      {
+        "name": "ReadMethod",
+        "kind": "type",
+        "signature": "type ReadMethod = 'GET';",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
+      },
+      {
         "name": "RecordOptions",
         "kind": "interface",
-        "signature": "export interface RecordOptions extends ActionOptions {\n    readonly name: string;\n    readonly path?: string;\n    readonly owner: string | false;\n    readonly entity: Model;\n    readonly output: Projection;\n    readonly repository?: RocketsRepositoryModuleInterface;\n}",
+        "signature": "export interface RecordOptions extends SharedOptions {\n    readonly name: string;\n    readonly path?: string;\n    readonly owner: string | false;\n    readonly entity: Model;\n    readonly output: Projection;\n    readonly repository?: RocketsRepositoryModuleInterface;\n    readonly operations: object;\n    readonly actions?: (op: RecordActionBuilders<string, PlainLiteralObject>) => OperationRecord;\n}",
         "referencedBy": [
           "defineResource"
         ]
@@ -6132,6 +6297,30 @@
         "signature": "export type RocketsCoreOptions = typeof ROCKETS_CORE_OPTIONS_TYPE;",
         "referencedBy": [
           "RocketsCoreModule"
+        ]
+      },
+      {
+        "name": "SharedBuilderFields",
+        "kind": "interface",
+        "signature": "interface SharedBuilderFields<TInput extends z.ZodObject | undefined, TOutput extends OperationOutputConfig, TParams extends object> {\n    readonly status?: number;\n    readonly summary?: string;\n    readonly public?: boolean;\n    readonly acl?: OperationAclConfig;\n    readonly transactional?: boolean;\n    readonly deadlineMs?: number;\n    readonly input?: TInput;\n    readonly output: TOutput;\n    readonly handler: BuilderHandler<InferIn<TInput>, InferOut<TOutput>, TParams>;\n    readonly decorators?: readonly MethodDecorator[];\n}",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
+      },
+      {
+        "name": "SharedOptions",
+        "kind": "type",
+        "signature": "export type SharedOptions = Pick<OperationResourceDefinition, 'imports' | 'providers' | 'tags' | 'decorators' | 'acl'>;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "SseBuilderConfig",
+        "kind": "interface",
+        "signature": "export interface SseBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TParams extends object = object, TOpPath extends string = ''> {\n    readonly path?: TOpPath;\n    readonly summary?: string;\n    readonly public?: boolean;\n    readonly acl?: OperationAclConfig;\n    readonly input?: TInput;\n    readonly handler: BuilderHandler<InferIn<TInput>, Observable<MessageEvent>, TParams>;\n    readonly decorators?: readonly MethodDecorator[];\n}",
+        "referencedBy": [
+          "BoundBuilders"
         ]
       },
       {
@@ -6165,6 +6354,22 @@
         "referencedBy": [
           "SwaggerUiModule"
         ]
+      },
+      {
+        "name": "WriteBuilderConfig",
+        "kind": "type",
+        "signature": "export type WriteBuilderConfig<TInput extends z.ZodObject | undefined = undefined, TOutput extends OperationOutputConfig = OperationOutputSchema, TParams extends object = object, TOpPath extends string = ''> = SharedBuilderFields<TInput, TOutput, TParams> & {\n    readonly method?: WriteMethod;\n    readonly path?: TOpPath;\n};",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
+      },
+      {
+        "name": "WriteMethod",
+        "kind": "type",
+        "signature": "type WriteMethod = 'POST' | 'PUT' | 'PATCH';",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
       }
     ],
     "@concepta/rockets-core/zod": [
@@ -6173,12 +6378,9 @@
         "kind": "interface",
         "signature": "export interface AuthorizedUser {\n    id: string;\n    sub: string;\n    email?: string;\n    userRoles?: {\n        role: {\n            name: string;\n        };\n    }[];\n    claims?: Record<string, unknown>;\n}",
         "referencedBy": [
-          "DeleteBuilderConfig",
+          "BuilderHandler",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6231,14 +6433,6 @@
         "signature": "type DeleteMethod = 'DELETE';",
         "referencedBy": [
           "DeleteBuilderConfig"
-        ]
-      },
-      {
-        "name": "EffectiveParams",
-        "kind": "type",
-        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
-        "referencedBy": [
-          "BoundBuilders"
         ]
       },
       {
@@ -6357,7 +6551,7 @@
         "kind": "type",
         "signature": "type MergeParams<A, B> = Omit<A, keyof B> & B;",
         "referencedBy": [
-          "BoundBuilders"
+          "EffectiveParams"
         ]
       },
       {
@@ -6420,14 +6614,11 @@
       {
         "name": "OperationContext",
         "kind": "interface",
-        "signature": "export interface OperationContext<I = unknown, P extends object = Record<string, string>> {\n    readonly input: I;\n    readonly params: Readonly<P>;\n    readonly query: Readonly<Record<string, unknown>>;\n    readonly request: OperationRequest;\n    readonly response: OperationResponse;\n    readonly user: AuthorizedUser | undefined;\n    readonly signal: AbortSignal;\n}",
+        "signature": "export interface OperationContext<I = unknown, P extends object = Record<string, string>> {\n    readonly input: I;\n    readonly params: Readonly<P>;\n    readonly query: Readonly<Record<string, unknown>>;\n    readonly request: OperationRequest;\n    readonly response: OperationResponse;\n    readonly user: AuthorizedUser | undefined;\n    readonly context: AppContextHost;\n    readonly signal: AbortSignal;\n}",
         "referencedBy": [
-          "DeleteBuilderConfig",
+          "BuilderHandler",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6436,12 +6627,8 @@
         "kind": "interface",
         "signature": "export interface OperationHandler<I = unknown, O = unknown, P extends object = Record<string, string>> {\n    handle(ctx: OperationContext<I, P>): Promise<O> | O;\n}",
         "referencedBy": [
-          "DeleteBuilderConfig",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6450,12 +6637,8 @@
         "kind": "interface",
         "signature": "export interface OperationHandlerClassRef<I = unknown, O = unknown, P extends object = Record<string, string>> {\n    readonly useClass: Type<OperationHandler<I, O, P>>;\n}",
         "referencedBy": [
-          "DeleteBuilderConfig",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6464,12 +6647,9 @@
         "kind": "type",
         "signature": "export type OperationHandlerFn<I = unknown, O = unknown, P extends object = Record<string, string>> = (ctx: OperationContext<I, P>) => Promise<O> | O;",
         "referencedBy": [
-          "DeleteBuilderConfig",
+          "BuilderHandler",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6478,12 +6658,8 @@
         "kind": "type",
         "signature": "export type OperationHandlerRef<I = unknown, O = unknown, P extends object = Record<string, string>> = OperationHandlerFn<I, O, P> | Type<OperationHandler<I, O, P>> | OperationHandlerClassRef<I, O, P>;",
         "referencedBy": [
-          "DeleteBuilderConfig",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6529,12 +6705,9 @@
         "kind": "interface",
         "signature": "export interface OperationRequest {\n    readonly headers: Readonly<Record<string, string | string[] | undefined>>;\n    readonly params: Readonly<Record<string, string>>;\n    readonly query: Readonly<Record<string, unknown>>;\n    readonly raw: unknown;\n}",
         "referencedBy": [
-          "DeleteBuilderConfig",
+          "BuilderHandler",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6560,12 +6733,9 @@
         "kind": "interface",
         "signature": "export interface OperationResponse {\n    readonly raw: unknown;\n}",
         "referencedBy": [
-          "DeleteBuilderConfig",
+          "BuilderHandler",
           "OperationResourceInput",
           "PendingOperation",
-          "ReadBuilderConfig",
-          "SseBuilderConfig",
-          "WriteBuilderConfig",
           "ZodOperationResource"
         ]
       },
@@ -6590,7 +6760,7 @@
         "kind": "type",
         "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
         "referencedBy": [
-          "BoundBuilders"
+          "EffectiveParams"
         ]
       },
       {
@@ -6894,7 +7064,7 @@
       {
         "name": "SharedBuilderFields",
         "kind": "interface",
-        "signature": "interface SharedBuilderFields<TInput extends z.ZodObject | undefined, TOutput extends OperationOutputConfig, TParams extends object> {\n    readonly status?: number;\n    readonly summary?: string;\n    readonly public?: boolean;\n    readonly acl?: OperationAclConfig;\n    readonly transactional?: boolean;\n    readonly deadlineMs?: number;\n    readonly input?: TInput;\n    readonly output: TOutput;\n    readonly handler: OperationHandlerRef<InferIn<TInput>, InferOut<TOutput>, TParams>;\n    readonly decorators?: readonly MethodDecorator[];\n}",
+        "signature": "interface SharedBuilderFields<TInput extends z.ZodObject | undefined, TOutput extends OperationOutputConfig, TParams extends object> {\n    readonly status?: number;\n    readonly summary?: string;\n    readonly public?: boolean;\n    readonly acl?: OperationAclConfig;\n    readonly transactional?: boolean;\n    readonly deadlineMs?: number;\n    readonly input?: TInput;\n    readonly output: TOutput;\n    readonly handler: BuilderHandler<InferIn<TInput>, InferOut<TOutput>, TParams>;\n    readonly decorators?: readonly MethodDecorator[];\n}",
         "referencedBy": [
           "DeleteBuilderConfig",
           "ReadBuilderConfig",
