@@ -1515,11 +1515,11 @@ input is documented one parameter per property, and every route with supported
 path syntax documents exactly one required path parameter per placeholder (the
 `params` field schema where one is declared — required even when the field is
 `.optional()` / `.default()` — the catchall or `type: string` otherwise). A
-placeholder an explicit `@ApiParam({ name })` in `decorators` already
-documents keeps that single entry: its description stays, and it gains the
-generated value schema when it declares none; the response `$ref`s
-`<Resource>_<Method>_<Key>Output`. Two schemas that would claim the same
-component id fail at boot. The id is derived from the resource path, the
+placeholder an explicit `@ApiParam({ name })` in operation or resource
+`decorators` already documents keeps that single entry: its description stays,
+and it gains the generated value schema when it declares none; the response
+`$ref`s `<Resource>_<Method>_<Key>Output`. Two schemas that would claim the
+same component id fail at boot. The id is derived from the resource path, the
 method, the operation key and the operation's own path, and that transform
 folds punctuation and casing together — `foo-bar` and `fooBar` both yield
 `FooBar`. One schema instance reused across several operations is fine: the

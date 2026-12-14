@@ -283,6 +283,14 @@ operationResource({
   }),
 });
 
+// `$` is a name character, as in path-to-regexp.
+type _DollarSuffix = ExpectTrue<
+  AssertEqual<PathParams<'posts/:id$'>, { id$: string }>
+>;
+type _DollarPrefix = ExpectTrue<
+  AssertEqual<PathParams<'posts/:$id'>, { $id: string }>
+>;
+
 // Unsupported template syntax types no generated params (runtime keeps
 // the raw values on `ctx.request.params`).
 type _OptionalGroup = ExpectTrue<

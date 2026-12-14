@@ -15,7 +15,10 @@ import { defineOperationResource } from '../infrastructure/resource/define-opera
 import { assertValidOperationKey } from '../infrastructure/resource/operation-resource/operation-key';
 import { operationBodySchema } from '../infrastructure/resource/operation-resource/operation-body-schema';
 import { operationDtoBaseName } from '../infrastructure/resource/operation-resource/build-operation-controller';
-import { extractPathParamNames } from '../infrastructure/resource/operation-resource/path-params';
+import {
+  extractPathParamNames,
+  parsePathTemplate,
+} from '../infrastructure/resource/operation-resource/path-params';
 import { assertFailClosedResponse } from '../common/utils/open-api-schema.util';
 import type {
   OperationAclConfig,
@@ -489,7 +492,11 @@ function assertParamsSchemaMatchesPath(
   resourcePath: string,
   paramsSchema: z.ZodObject,
 ): void {
-  const pathKeys = new Set(extractPathParamNames(resourcePath));
+  // The grammar the generated route validates with; legacy extraction only
+  // for a template outside it (whose route keeps the legacy slot too).
+  const pathKeys = new Set(
+    parsePathTemplate(resourcePath) ?? extractPathParamNames(resourcePath),
+  );
   for (const key of Object.keys(paramsSchema.shape)) {
     if (!pathKeys.has(key)) {
       throw new Error(

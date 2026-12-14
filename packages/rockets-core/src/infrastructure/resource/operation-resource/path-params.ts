@@ -154,19 +154,78 @@ function allRequired(
  * The value schema for a placeholder the base schema does not name: the
  * base's explicit `.catchall(schema)` when it has one, a string otherwise.
  * A strict (`never`), strip (none) or loose (`unknown`) base has no value
- * schema to offer — the placeholder is the string Express delivers.
+ * schema to offer — the placeholder is the string Express delivers. Any
+ * other catchall, refinements and transforms included, applies as declared.
  */
 function undeclaredField(baseSchema: z.ZodObject | undefined): z.core.$ZodType {
   const catchall = baseSchema?.def.catchall;
+  if (catchall === undefined || catchall instanceof z.ZodNever) {
+    return z.string();
+  }
+  // Only a BARE `unknown` / `any` is the loose marker; one carrying a
+  // refinement or check is the author's validator and is kept.
   if (
-    catchall === undefined ||
-    catchall instanceof z.ZodNever ||
-    catchall instanceof z.ZodUnknown ||
-    catchall instanceof z.ZodAny
+    (catchall instanceof z.ZodUnknown || catchall instanceof z.ZodAny) &&
+    (catchall.def.checks ?? []).length === 0
   ) {
     return z.string();
   }
   return catchall;
+}
+
+/** The `definitions` / `$defs` of a converted root schema. */
+function localDefinitions(
+  root: Record<string, unknown>,
+): Record<string, unknown> {
+  const definitions = root.definitions ?? root.$defs;
+  return isRecord(definitions) ? definitions : {};
+}
+
+const LOCAL_REF = /^#\/(?:definitions|\$defs)\/(.+)$/;
+
+/**
+ * One property schema with its local `$ref`s replaced by the definitions
+ * they point at. A property schema is copied onto a hand-written
+ * `@ApiParam()` entry, where no root carries those definitions any more —
+ * a `$ref` left in place would dangle. A recursive (or missing) definition
+ * cannot be inlined: `undefined` then, and the entry keeps the value
+ * schema it had.
+ */
+function inlineLocalRefs(
+  node: unknown,
+  definitions: Record<string, unknown>,
+  resolving: readonly string[],
+): unknown {
+  if (Array.isArray(node)) {
+    const items = node.map((item) =>
+      inlineLocalRefs(item, definitions, resolving),
+    );
+    return items.includes(undefined) ? undefined : items;
+  }
+  if (!isRecord(node)) return node;
+  const ref = node.$ref;
+  const target = typeof ref === 'string' ? LOCAL_REF.exec(ref)?.[1] : undefined;
+  if (target !== undefined) {
+    if (resolving.includes(target) || !(target in definitions)) {
+      return undefined;
+    }
+    const resolved = inlineLocalRefs(definitions[target], definitions, [
+      ...resolving,
+      target,
+    ]);
+    if (!isRecord(resolved)) return undefined;
+    const siblings = Object.fromEntries(
+      Object.entries(node).filter(([key]) => key !== '$ref'),
+    );
+    return { ...resolved, ...siblings };
+  }
+  const copy: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(node)) {
+    const inlined = inlineLocalRefs(value, definitions, resolving);
+    if (inlined === undefined && value !== undefined) return undefined;
+    copy[key] = inlined;
+  }
+  return copy;
 }
 
 /** Own keys of `source` named in `keys`, and nothing else. */
@@ -299,13 +358,13 @@ export function compileOperationParams(
       };
     },
     describe: (name) => {
-      const properties = describeAll.input({
-        target: 'openapi-3.0',
-      }).properties;
+      const root = describeAll.input({ target: 'openapi-3.0' });
+      const properties = root.properties;
       const property: unknown = isRecord(properties)
         ? properties[name]
         : undefined;
-      return isRecord(property) ? property : undefined;
+      const inlined = inlineLocalRefs(property, localDefinitions(root), []);
+      return isRecord(inlined) ? inlined : undefined;
     },
   };
 }

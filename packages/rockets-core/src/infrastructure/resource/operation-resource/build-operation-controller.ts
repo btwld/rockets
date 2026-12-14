@@ -616,17 +616,18 @@ export function buildOperationController(
   if (!bearerAuth) {
     AuthPublic({ classLevel: true })(OperationResourceController);
   }
-  if (definition.decorators?.length) {
-    for (const decorator of definition.decorators) {
-      decorator(OperationResourceController);
-    }
-  }
-
   Object.defineProperty(OperationResourceController, 'name', {
     value: uniqueName,
   });
 
-  for (const operation of operations) {
+  // Route methods first, resource decorators second, route checks last.
+  // A class-level decorator that targets methods (`@ApiParam()`,
+  // `@ApiQuery()`, `@ApiHeader()`, `@ApiBody()`) only reaches methods that
+  // already carry route metadata — applied before them it recorded
+  // nothing. The checks in each finaliser read the class metadata those
+  // decorators write (a resource-level `Transactional()`), so they run
+  // after.
+  const finalisers = operations.map((operation) =>
     attachOperationMethod(
       OperationResourceController,
       operation,
@@ -636,7 +637,15 @@ export function buildOperationController(
       bearerAuth,
       handlerAliases,
       aclDecorators[operation.key],
-    );
+    ),
+  );
+  if (definition.decorators?.length) {
+    for (const decorator of definition.decorators) {
+      decorator(OperationResourceController);
+    }
+  }
+  for (const finalise of finalisers) {
+    finalise();
   }
 
   return OperationResourceController;
@@ -851,7 +860,7 @@ function attachOperationMethod(
   controllerBearerAuth: boolean,
   handlerAliases: ReadonlyMap<unknown, symbol>,
   aclDecorators: readonly MethodDecorator[] | undefined,
-): void {
+): () => void {
   const methodName = operation.key;
   const isSse = operation.responseMode === 'sse';
   const routeDecorator = isSse
@@ -1060,119 +1069,106 @@ function attachOperationMethod(
     }
     applyDecorators(...aclDecorators)(proto, methodName, descriptor);
   }
-  if (operation.public === true && descriptor.value !== undefined) {
+  // Everything below reads metadata the resource-level decorators may
+  // write, so it runs once they are applied (see `buildOperationController`).
+  const routeDescriptor = descriptor;
+  return () => {
+    if (operation.public === true && routeDescriptor.value !== undefined) {
+      Reflect.defineMetadata(
+        SWAGGER_API_SECURITY_METADATA,
+        [{}],
+        routeDescriptor.value,
+      );
+    }
+    // LAST, after every decorator has written: the invariants below are
+    // about the metadata that actually got registered, not the metadata
+    // this file intended to register.
+    if (routeDescriptor.value !== undefined) {
+      assertRegisteredRouteShape(
+        operation,
+        controllerClass,
+        routeDescriptor.value as object,
+        label,
+      );
+      // Read from the SAME metadata the assertions just validated, and
+      // only after every decorator has written: a resource-level
+      // `Transactional()` and a route-level `Transactional(false)` both
+      // land here. A transactional route never settles its response on an
+      // abort — see `race()` in `createDeadlineGuard`.
+      settleOnAbort = !isTransactional(
+        routeDescriptor.value as object,
+        controllerClass,
+      );
+    }
+    Object.defineProperty(proto, methodName, routeDescriptor);
+
+    // A schema on the slot is what the class-level pipe validates AND what
+    // Swagger documents: the body as a `$ref` to its named component, the
+    // query / params expanded one parameter per property.
+    const bodySchema = readsQuery ? undefined : operation.inputSchema;
+    const querySchema = readsQuery ? operation.inputSchema : undefined;
+    (bodySchema === undefined ? Body() : Body({ schema: bodySchema }))(
+      proto,
+      methodName,
+      0,
+    );
+    (querySchema === undefined ? Query() : Query({ schema: querySchema }))(
+      proto,
+      methodName,
+      1,
+    );
+    paramsSchema =
+      routeParams === undefined
+        ? resourceParamsSchema
+        : routeParams.schema(
+            claimExplicitPathParams(routeParams, routeDescriptor.value),
+          );
+    Param()(proto, methodName, 2);
+    (paramsSchema === undefined ? Param() : Param({ schema: paramsSchema }))(
+      proto,
+      methodName,
+      3,
+    );
+    Req()(proto, methodName, 4);
+    Res({ passthrough: true })(proto, methodName, 5);
+    AuthUser()(proto, methodName, 6);
+
+    // Swagger's route-arg scan (`ParameterMetadataAccessor.explore`) reads
+    // `design:paramtypes` FIRST and returns nothing when the method has
+    // none — TypeScript emits that metadata for a decorated class method,
+    // but `routeHandler` is a plain function assigned to the prototype, so
+    // without this stamp every schema above validated and NONE documented
+    // (no request body, no query, no path parameters). `Object` per slot
+    // is what `emitDecoratorMetadata` writes for an untyped parameter: a
+    // slot carrying a schema documents through it, and swagger drops a
+    // schema-less `Object` slot, which is exactly what the raw params /
+    // request / response / user slots should do.
     Reflect.defineMetadata(
-      SWAGGER_API_SECURITY_METADATA,
-      [{}],
-      descriptor.value,
+      PARAMTYPES_METADATA,
+      ROUTE_HANDLER_PARAMTYPES,
+      proto,
+      methodName,
     );
-  }
-  // LAST, after every decorator has written: the invariants below are
-  // about the metadata that actually got registered, not the metadata
-  // this file intended to register.
-  if (descriptor.value !== undefined) {
-    assertRegisteredRouteShape(
-      operation,
-      controllerClass,
-      descriptor.value as object,
-      label,
-    );
-    // Read from the SAME metadata the assertions just validated, and
-    // only after every decorator has written: a resource-level
-    // `Transactional()` and a route-level `Transactional(false)` both
-    // land here. A transactional route never settles its response on an
-    // abort — see `race()` in `createDeadlineGuard`.
-    settleOnAbort = !isTransactional(
-      descriptor.value as object,
-      controllerClass,
-    );
-  }
-  Object.defineProperty(proto, methodName, descriptor);
-
-  // A schema on the slot is what the class-level pipe validates AND what
-  // Swagger documents: the body as a `$ref` to its named component, the
-  // query / params expanded one parameter per property.
-  const bodySchema = readsQuery ? undefined : operation.inputSchema;
-  const querySchema = readsQuery ? operation.inputSchema : undefined;
-  (bodySchema === undefined ? Body() : Body({ schema: bodySchema }))(
-    proto,
-    methodName,
-    0,
-  );
-  (querySchema === undefined ? Query() : Query({ schema: querySchema }))(
-    proto,
-    methodName,
-    1,
-  );
-  paramsSchema =
-    routeParams === undefined
-      ? resourceParamsSchema
-      : routeParams.schema(
-          claimExplicitPathParams(
-            routeParams,
-            controllerClass,
-            descriptor.value,
-          ),
-        );
-  Param()(proto, methodName, 2);
-  (paramsSchema === undefined ? Param() : Param({ schema: paramsSchema }))(
-    proto,
-    methodName,
-    3,
-  );
-  Req()(proto, methodName, 4);
-  Res({ passthrough: true })(proto, methodName, 5);
-  AuthUser()(proto, methodName, 6);
-
-  // Swagger's route-arg scan (`ParameterMetadataAccessor.explore`) reads
-  // `design:paramtypes` FIRST and returns nothing when the method has
-  // none — TypeScript emits that metadata for a decorated class method,
-  // but `routeHandler` is a plain function assigned to the prototype, so
-  // without this stamp every schema above validated and NONE documented
-  // (no request body, no query, no path parameters). `Object` per slot
-  // is what `emitDecoratorMetadata` writes for an untyped parameter: a
-  // slot carrying a schema documents through it, and swagger drops a
-  // schema-less `Object` slot, which is exactly what the raw params /
-  // request / response / user slots should do.
-  Reflect.defineMetadata(
-    PARAMTYPES_METADATA,
-    ROUTE_HANDLER_PARAMTYPES,
-    proto,
-    methodName,
-  );
+  };
 }
 
 /**
  * Path placeholders an explicit `@ApiParam()` already documents — on the
- * operation (`decorators`) or the controller (resource `decorators`).
+ * operation (`decorators`) or the resource (`decorators`; swagger records a
+ * class-level `@ApiParam()` on each route method, which is why resource
+ * decorators are applied after the methods exist).
  * Swagger lists explicit parameters beside the ones it expands from the
  * params schema without merging them, so a placeholder documented both
  * ways appeared twice. The explicit entry wins: it keeps its description
  * and its own `schema` / `type` when it declares one, gains the generated
  * value schema when it does not, and is required like every path param.
- * Method-level entries are completed in place; a controller-level entry
- * is shared by every operation and is left as written.
  */
 function claimExplicitPathParams(
   routeParams: OperationParams,
-  controllerClass: Type<unknown>,
   method: unknown,
 ): ReadonlySet<string> {
   const claimed = new Set<string>();
-  const readPathNames = (target: object): void => {
-    const entries: unknown = Reflect.getMetadata(
-      SWAGGER_API_PARAMETERS_METADATA,
-      target,
-    );
-    if (!Array.isArray(entries)) return;
-    for (const entry of entries) {
-      if (isExplicitPathParam(entry, routeParams)) claimed.add(entry.name);
-    }
-  };
-  readPathNames(controllerClass);
   if (typeof method !== 'function') return claimed;
-  readPathNames(method);
-
   const entries: unknown = Reflect.getMetadata(
     SWAGGER_API_PARAMETERS_METADATA,
     method,
@@ -1182,6 +1178,7 @@ function claimExplicitPathParams(
       SWAGGER_API_PARAMETERS_METADATA,
       entries.map((entry: unknown) => {
         if (!isExplicitPathParam(entry, routeParams)) return entry;
+        claimed.add(entry.name);
         const declaresValue = 'schema' in entry || 'type' in entry;
         const schema = declaresValue
           ? undefined

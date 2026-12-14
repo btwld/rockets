@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { withOpenApi } from '@concepta/nestjs-core';
 import { z } from 'zod';
 
 import { compileOperationParams, parsePathTemplate } from './path-params';
@@ -133,6 +134,51 @@ describe('compileOperationParams', () => {
       tag: 'ab',
     });
     expect(short.issues?.map((issue) => issue.path)).toEqual([['tag']]);
+  });
+
+  it('keeps a refined unknown catchall instead of a plain string', async () => {
+    const base = z
+      .object({ postId: z.string() })
+      .catchall(
+        z
+          .unknown()
+          .refine((value) => typeof value === 'string' && value.length >= 3),
+      );
+    const schema = compile('posts/:postId', base, 'tags/:tag').schema(
+      new Set(),
+    );
+    const short = await schema['~standard'].validate({ postId: 'p', tag: 'x' });
+    expect(short.issues?.map((issue) => issue.path)).toEqual([['tag']]);
+    await expect(
+      schema['~standard'].validate({ postId: 'p', tag: 'xyz' }),
+    ).resolves.toEqual({ value: { postId: 'p', tag: 'xyz' } });
+  });
+
+  it('describes a named field without dangling local references', () => {
+    const params = compile(
+      'notes/:id',
+      z.strictObject({ id: withOpenApi(z.uuid(), 'NoteId') }),
+      'pin',
+    );
+    const described = params.describe('id');
+    expect(described).toMatchObject({ type: 'string', format: 'uuid' });
+    expect(JSON.stringify(described)).not.toContain('$ref');
+  });
+
+  it('describes nothing for a recursive named field rather than a dangling $ref', () => {
+    interface Tree {
+      readonly children: readonly Tree[];
+    }
+    const tree: z.ZodType<Tree> = withOpenApi(
+      z.object({
+        get children() {
+          return z.array(tree);
+        },
+      }),
+      'Tree',
+    );
+    const params = compile('trees/:tree', z.object({ tree }), '');
+    expect(params.describe('tree')).toBeUndefined();
   });
 
   it('accepts optional and defaulted base fields but documents them required', async () => {

@@ -7,6 +7,7 @@ import {
 import { ApiParam } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { withOpenApi } from '@concepta/nestjs-core';
 import { z } from 'zod';
 import request from 'supertest';
 
@@ -257,6 +258,8 @@ const files = operationResource({
 const boards = operationResource({
   path: 'boards/:boardId',
   public: true,
+  // Resource-level: swagger records it on every route method.
+  decorators: [ApiParam({ name: 'boardId', description: 'Board ID' })],
   params: z.object({ boardId: z.string().min(2).default('main') }),
   operations: (op) => ({
     column: op.read({
@@ -266,6 +269,64 @@ const boards = operationResource({
         boardId: ctx.params.boardId,
         columnId: ctx.params.columnId,
       }),
+    }),
+  }),
+});
+
+const notes = operationResource({
+  path: 'notes/:id',
+  public: true,
+  params: z.strictObject({ id: withOpenApi(z.uuid(), 'NoteId') }),
+  operations: (op) => ({
+    pin: op.write({
+      path: 'pin',
+      output: z.object({ id: z.string() }),
+      decorators: [ApiParam({ name: 'id', description: 'Note ID' })],
+      handler: (ctx) => ({ id: ctx.params.id }),
+    }),
+  }),
+});
+
+const labels = operationResource({
+  path: 'labels/:labelId',
+  public: true,
+  params: z.object({ labelId: z.string() }).catchall(
+    z.unknown().refine((value) => {
+      hit('label.catchall');
+      return typeof value === 'string' && value.length >= 3;
+    }),
+  ),
+  operations: (op) => ({
+    child: op.read({
+      path: 'children/:child',
+      output: z.object({ child: z.string() }),
+      handler: (ctx) => ({ child: ctx.params.child }),
+    }),
+  }),
+});
+
+const dollarSuffix = operationResource({
+  path: 'dollar-suffix/:id$',
+  public: true,
+  params: z.object({ id$: z.string().min(2) }),
+  operations: (op) => ({
+    show: op.read({
+      path: '',
+      output: z.object({ id: z.string() }),
+      handler: (ctx) => ({ id: ctx.params.id$ }),
+    }),
+  }),
+});
+
+const dollarPrefix = operationResource({
+  path: 'dollar-prefix/:$id',
+  public: true,
+  params: z.object({ $id: z.string().min(2) }),
+  operations: (op) => ({
+    show: op.read({
+      path: '',
+      output: z.object({ id: z.string() }),
+      handler: (ctx) => ({ id: ctx.params.$id }),
     }),
   }),
 });
@@ -307,6 +368,10 @@ describe('operation path params (base + operation placeholders)', () => {
             tags,
             files,
             boards,
+            notes,
+            labels,
+            dollarSuffix,
+            dollarPrefix,
           ],
           global: true,
         }),
@@ -464,6 +529,29 @@ describe('operation path params (base + operation placeholders)', () => {
         .expect(400);
     });
 
+    it('keeps a refined unknown catchall as the child validator', async () => {
+      await request(app.getHttpServer())
+        .get('/labels/l-1/children/x')
+        .expect(400);
+      await request(app.getHttpServer())
+        .get('/labels/l-1/children/xyz')
+        .expect(200)
+        .expect({ child: 'xyz' });
+      expect(calls['label.catchall']).toBe(2);
+    });
+
+    it('accepts `$` in placeholder names with matching declared params', async () => {
+      await request(app.getHttpServer())
+        .get('/dollar-suffix/ab')
+        .expect(200)
+        .expect({ id: 'ab' });
+      await request(app.getHttpServer()).get('/dollar-suffix/a').expect(400);
+      await request(app.getHttpServer())
+        .get('/dollar-prefix/cd')
+        .expect(200)
+        .expect({ id: 'cd' });
+    });
+
     it('validates a placeholder documented by an explicit @ApiParam', async () => {
       await request(app.getHttpServer())
         .post('/posts/p-1/archive')
@@ -556,6 +644,29 @@ describe('operation path params (base + operation placeholders)', () => {
           schema: expect.objectContaining({ type: 'string' }),
         }),
       ]);
+    });
+
+    it('inlines a named field schema into an explicit @ApiParam entry', () => {
+      const params = pathParams('/notes/{id}/pin', 'post');
+      expect(params).toEqual([
+        expect.objectContaining({
+          name: 'id',
+          description: 'Note ID',
+          required: true,
+          schema: expect.objectContaining({ type: 'string', format: 'uuid' }),
+        }),
+      ]);
+      expect(JSON.stringify(params)).not.toContain('$ref');
+    });
+
+    it('keeps a resource-level @ApiParam description as the single entry', () => {
+      const params = pathParams('/boards/{boardId}/columns/{columnId}', 'get');
+      expect(params.map((p) => p.name).sort()).toEqual(['boardId', 'columnId']);
+      expect(params.find((p) => p.name === 'boardId')).toMatchObject({
+        description: 'Board ID',
+        required: true,
+        schema: { type: 'string', minLength: 2 },
+      });
     });
 
     it('generates no path parameters for unsupported template syntax', () => {
