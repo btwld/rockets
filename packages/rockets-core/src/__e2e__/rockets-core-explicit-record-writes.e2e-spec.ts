@@ -20,7 +20,13 @@ import {
 } from '@concepta/rockets-repository-typeorm';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import request from 'supertest';
-import { Column, DataSource, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import {
+  Column,
+  DataSource,
+  Entity,
+  PrimaryGeneratedColumn,
+  VersionColumn,
+} from 'typeorm';
 import { z } from 'zod';
 import type {
   AuthAdapterInterface,
@@ -30,7 +36,10 @@ import type {
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
-import { defineResource } from '../infrastructure/resource/define-resource';
+import {
+  defineResource,
+  type RecordResource,
+} from '../infrastructure/resource/define-resource';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { USER_METADATA_MODULE_ENTITY_KEY } from '../rockets-core.constants';
 
@@ -546,7 +555,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         },
       });
     const boot = async (
-      resource: ReturnType<typeof record>,
+      resource: RecordResource,
       repository:
         | ReturnType<typeof defineTypeOrmRepository>
         | typeof TypeOrmRepositoryModule,
@@ -636,6 +645,116 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       } finally {
         await mapped.close();
       }
+    });
+
+    describe('reads which fields TypeORM saves and loads', () => {
+      class Address {
+        @Column({ type: 'varchar' }) city!: string;
+      }
+
+      @Entity('record_mapped_places')
+      class MappedPlace {
+        @PrimaryGeneratedColumn('uuid') id!: string;
+        @Column({ type: 'varchar' }) name!: string;
+        @Column(() => Address) address!: Address;
+        @Column({ type: 'varchar', update: false }) code!: string;
+        @Column({ type: 'varchar', insert: false, nullable: true })
+        audit!: string | null;
+        @Column({ type: 'varchar', select: false, default: 's' })
+        secret!: string;
+        @VersionColumn() version!: number;
+      }
+
+      const created = z.strictObject({
+        name: z.string(),
+        address: z.strictObject({ city: z.string() }),
+        code: z.string(),
+      });
+      const shown = z.strictObject({
+        id: z.uuid(),
+        name: z.string(),
+        address: z.object({ city: z.string() }),
+        code: z.string(),
+        version: z.number(),
+      });
+      const place = (options: {
+        readonly create?: z.ZodObject;
+        readonly update?: z.ZodObject;
+        readonly output?: z.ZodObject;
+      }) =>
+        defineResource({
+          name: 'MappedPlace',
+          entity: MappedPlace,
+          owner: false,
+          output: options.output ?? shown,
+          operations: {
+            read: true,
+            create: { input: options.create ?? created },
+            update: {
+              input: options.update ?? created.omit({ code: true }).partial(),
+            },
+          },
+        });
+
+      it('serves an embedded object and the columns each write saves', async () => {
+        const mapped = await boot(place({}), typeorm());
+        try {
+          const server = mapped.getHttpServer();
+          const res = await request(server)
+            .post('/mapped-places')
+            .auth('user-a', { type: 'bearer' })
+            .send({ name: 'Home', address: { city: 'Oslo' }, code: 'H' })
+            .expect(201);
+          const { id } = res.body;
+          await request(server)
+            .patch(`/mapped-places/${id}`)
+            .auth('user-a', { type: 'bearer' })
+            .send({ address: { city: 'Rome' } })
+            .expect(200);
+          await request(server)
+            .get(`/mapped-places/${id}`)
+            .auth('user-a', { type: 'bearer' })
+            .expect(200, {
+              id,
+              name: 'Home',
+              address: { city: 'Rome' },
+              code: 'H',
+              version: 2,
+            });
+        } finally {
+          await mapped.close();
+        }
+      });
+
+      it.each([
+        [
+          'an embedded leaf as a top-level input',
+          place({ create: created.extend({ city: z.string() }) }),
+          'MappedPlace.create input "city" is not stored by the entity.',
+        ],
+        [
+          'a column that updates never save',
+          place({ update: created.partial() }),
+          'MappedPlace.update input "code" is not stored by the entity.',
+        ],
+        [
+          'a column that creates never save',
+          place({ create: created.extend({ audit: z.string() }) }),
+          'MappedPlace.create input "audit" is not stored by the entity.',
+        ],
+        [
+          'a column reads never load',
+          place({ output: shown.extend({ secret: z.string() }) }),
+          'MappedPlace output requires "secret", which the entity does not store.',
+        ],
+        [
+          'an embedded leaf as a top-level output',
+          place({ output: shown.extend({ city: z.string() }) }),
+          'MappedPlace output requires "city", which the entity does not store.',
+        ],
+      ])('fails at boot for %s', async (_case, resource, message) => {
+        await expect(boot(resource, typeorm())).rejects.toThrow(message);
+      });
     });
 
     it('keeps booting a store that does not declare complete metadata', async () => {

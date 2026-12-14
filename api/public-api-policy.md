@@ -95,10 +95,12 @@ consumer-migration obligations below apply from 1.0 onward.
   or update must roll back. Code that reads a plan is unaffected. Code that
   builds a plan literal, such as a test fixture, adds
   `rollbackWrites: new Map()`.
-- `RocketsRepositoryModuleInterface` gains an optional `completeMetadata`
-  capability, which `defineTypeOrmRepository` sets. This is an additive,
-  optional field. Records over mapped classes on such a store get a boot
-  check, and a mismatch they previously hid now stops the boot.
+- `RocketsRepositoryModuleInterface` gains an optional `storedFields`
+  capability, typed by the new `RepositoryStoredFields` and
+  `RepositoryStoredFieldsSource`, which `defineTypeOrmRepository` sets.
+  This is an additive, optional field. Records over mapped classes on such
+  a store get a boot check, and a mismatch they previously hid now stops
+  the boot.
 
 ## Updating the report
 

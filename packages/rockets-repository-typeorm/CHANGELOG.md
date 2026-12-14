@@ -8,9 +8,11 @@
   demand. Relation targets for the new `defineResource` form resolve inside
   the app’s registration plan. Standalone compiler calls retain their
   existing registry.
-- `defineTypeOrmRepository` sets `completeMetadata: true`. A record over a
-  mapped class now fails at boot when a generated input field is unmapped
-  or a required output field is neither mapped nor a getter.
+- `defineTypeOrmRepository` reports `storedFields` from TypeORM's entity
+  metadata: top-level properties, with embedded objects and column
+  `insert`, `update` and `select` options applied. A record over a mapped
+  class now fails at boot when a generated input is not saved by its
+  operation, or a required output is neither loaded nor a getter.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

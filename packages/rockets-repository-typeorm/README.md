@@ -313,14 +313,18 @@ entry, or a pnpm `resolutions` entry.
 
 Returns a `RepositoryBootstrap` — pass it as `repository` to
 `RocketsCoreModule.forRoot`, `RocketsModule.forRoot`, or `createServer`.
-It sets `completeMetadata: true`: TypeORM reports every mapped column and
-relation. At boot, a `defineResource` record over a mapped class fails if a
-generated input field is unmapped or a required output field is neither
-mapped nor a class getter. TypeORM would otherwise drop that input without
-an error. Embedded objects are not listed. Accept their leaf columns, or
-derive the object in a `z.preprocess` output. The class
-`TypeOrmRepositoryModule` declares no such capability, so its records skip
-this check.
+It also reports `storedFields` from TypeORM's own entity metadata, read
+from this connection's DataSource at boot. A `defineResource` record over a
+mapped class fails at boot in these cases. A create input is not saved on
+insert. An update input is not saved on update. A required output is not
+loaded by a plain read and is not a class getter. TypeORM would otherwise
+drop that input without an error, or fail the read with a 500. Fields are
+top-level properties. An embedded object is one field, such as `address`,
+never its leaf columns such as `city`. Column `insert: false`,
+`update: false` and `select: false` apply. A relation is writable when its
+side owns the key or cascades the write, and readable only when eager. The
+class `TypeOrmRepositoryModule` reports no fields, so its records skip this
+check.
 
 ### Helpers
 

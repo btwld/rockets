@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { TypeOrmRepositoryModule } from '@concepta/nestjs-repository-typeorm';
+import { DataSource } from 'typeorm';
 
 // Imported from the package index (not the module directly) so this spec fails
 // to compile if `defineTypeOrmRepository` stops being part of the public
@@ -36,7 +37,7 @@ describe('defineTypeOrmRepository', () => {
       .spyOn(TypeOrmRepositoryModule, 'forFeature')
       .mockReturnValue(featureModule);
 
-    expect(repository.completeMetadata).toBe(true);
+    expect(repository.storedFields?.inject).toEqual([DataSource]);
     expect(repository.forFeature(entities)).toBe(featureModule);
     expect(forFeature).toHaveBeenCalledWith(entities);
   });

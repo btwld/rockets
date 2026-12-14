@@ -7,6 +7,7 @@ import type {
   RepositoryProviderOptions,
 } from '@concepta/nestjs-repository';
 import { assertSingleTypeOrmInstance } from './assert-single-typeorm';
+import { typeOrmStoredFieldsSource } from './stored-fields';
 
 /**
  * TypeORM repository bootstrap whose root entity list is derived by the
@@ -18,8 +19,8 @@ export function defineTypeOrmRepository<
   return {
     name: 'typeorm-bootstrap',
 
-    // TypeORM reports every mapped column and relation in `metadata`.
-    completeMetadata: true,
+    // TypeORM's own metadata says what each write saves and a read loads.
+    storedFields: typeOrmStoredFieldsSource(connection),
 
     // Mapped classes do not need the optional Zod peer. Load the compiler
     // only when a schema row is actually assembled by the planner.

@@ -20,11 +20,13 @@
   and checks run once per write response. A repository that provides no
   transaction factory fails at boot when it holds such a record.
   `AppRegistrationPlan` gains `rollbackWrites`, which lists those records.
-- `RocketsRepositoryModuleInterface.completeMetadata` marks a repository
-  whose metadata lists every saved and loaded property. A record over a
-  mapped class on such a repository fails at boot when a generated input
-  is unmapped or a required output is neither mapped nor a getter. Before,
-  TypeORM dropped the input silently and the read failed with a 500.
+- `RocketsRepositoryModuleInterface.storedFields` lets a store with a
+  fixed mapping report the top-level properties a mapped class saves on
+  insert and update and loads on read (`RepositoryStoredFields`). A record
+  over a mapped class on such a store fails at boot when a generated input
+  is not saved by its operation, or a required output is neither loaded nor
+  a getter. Before, TypeORM dropped the input silently and the read failed
+  with a 500.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve

@@ -1,3 +1,4 @@
+import type { InjectionToken, PlainLiteralObject, Type } from '@nestjs/common';
 import { RepositoryModuleInterface } from '@concepta/nestjs-repository';
 
 import { SchemaEntityCompiler } from './schema-entity-compiler.interface';
@@ -18,11 +19,34 @@ export interface RocketsRepositoryModuleInterface
   extends RepositoryModuleInterface {
   readonly entityCompiler?: SchemaEntityCompiler;
   /**
-   * Set when each repository this module provides lists every property it
-   * saves and loads in `metadata.columns` and `metadata.relations`. Rockets
-   * then checks a mapped-class record's generated inputs and required
-   * outputs against that metadata at boot. Leave it unset for a store
-   * without a fixed column mapping, such as a document store.
+   * Set by a store with a fixed mapping to report the top-level properties
+   * of a mapped entity class that it saves and loads. Rockets checks a
+   * mapped-class record's generated inputs and required outputs against it
+   * at boot. Leave it unset for a store without a fixed mapping, such as a
+   * document store.
    */
-  readonly completeMetadata?: boolean;
+  readonly storedFields?: RepositoryStoredFieldsSource;
+}
+
+/** Top-level properties of a mapped entity class, as the store maps them. */
+export interface RepositoryStoredFields {
+  /** Properties a create saves. */
+  readonly insert: ReadonlySet<string>;
+  /** Properties an update saves. */
+  readonly update: ReadonlySet<string>;
+  /** Properties every loaded row carries. */
+  readonly select: ReadonlySet<string>;
+}
+
+/**
+ * Resolves {@link RepositoryStoredFields} at boot, once the store's mapping
+ * exists. `inject` lists the Nest tokens passed to `resolve` after the
+ * entity class.
+ */
+export interface RepositoryStoredFieldsSource {
+  readonly inject: ReadonlyArray<InjectionToken>;
+  resolve(
+    entity: Type<PlainLiteralObject>,
+    ...dependencies: unknown[]
+  ): RepositoryStoredFields;
 }
