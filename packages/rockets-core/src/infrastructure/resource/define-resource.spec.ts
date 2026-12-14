@@ -1651,13 +1651,13 @@ describe('defineResource', () => {
       // remains as defence in depth for code paths that bypass the
       // type checker (loose `as` casts, reflection-driven configs).
       expect(() =>
+        // @ts-expect-error — empty-string is not a key of WidgetEntity.
         defineResource({
           key: 'widget',
           entity: WidgetEntity,
           path: 'widgets',
           tags: ['Widgets'],
           subResources: {
-            // @ts-expect-error — empty-string is not a key of WidgetEntity.
             '': defineSubResource({
               key: 'widgetPart',
               owner: false,
@@ -1876,13 +1876,13 @@ describe('defineResource', () => {
       }
       // WidgetEntity.parts is PartEntity[]. Passing CompletelyUnrelated
       // for the `parts` segment must NOT type-check.
+      // @ts-expect-error — entity mismatch: parts requires PartEntity, not CompletelyUnrelated.
       defineResource({
         key: 'widget',
         entity: WidgetEntity,
         path: 'widgets',
         tags: ['Widgets'],
         subResources: {
-          // @ts-expect-error — entity mismatch: parts requires PartEntity, not CompletelyUnrelated.
           parts: defineSubResource({
             key: 'mismatch',
             owner: false,

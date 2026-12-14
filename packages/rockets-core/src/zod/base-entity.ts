@@ -1,5 +1,34 @@
 import { z } from 'zod';
 import { f } from './fields';
+import { readFieldMetaDeep } from './field-meta';
+
+/** An ordinary, extensible Zod row with a generated UUID and no audit fields. */
+export function defineEntity<Shape extends z.ZodRawShape>(
+  fields: Shape & ('id' extends keyof Shape ? never : unknown),
+) {
+  if (Object.prototype.hasOwnProperty.call(fields, 'id')) {
+    throw new Error('defineEntity supplies the generated id.');
+  }
+  const entity = z.object({ id: f.pk(), ...fields });
+  assertEntityIdentity(entity);
+  return entity;
+}
+
+/** Recheck at registration since .extend() can replace the primary key. */
+export function assertEntityIdentity(entity: z.ZodObject): void {
+  const { id } = entity.shape;
+  const db = id instanceof z.ZodUUID ? readFieldMetaDeep(id).db : undefined;
+  if (!db?.pk || !db.generated) {
+    throw new Error(
+      'A schema entity requires a generated UUID id. Use defineEntity or f.pk().',
+    );
+  }
+  for (const [key, field] of Object.entries(entity.shape)) {
+    if (key !== 'id' && readFieldMetaDeep(field).db?.pk) {
+      throw new Error(`Unexpected second primary key: ${key}`);
+    }
+  }
+}
 
 /**
  * Entity presets composed from the audit field helpers in {@link f}. They

@@ -18,6 +18,15 @@ export function defineTypeOrmRepository<
   return {
     name: 'typeorm-bootstrap',
 
+    // Mapped classes do not need the optional Zod peer. Load the compiler
+    // only when a schema row is actually assembled by the planner.
+    get entityCompiler() {
+      const {
+        typeOrmZodEntityCompiler,
+      }: typeof import('./zod') = require('./zod');
+      return typeOrmZodEntityCompiler;
+    },
+
     forFeature(entities: RepositoryProviderOptions[]): DynamicRepositoryModule {
       return TypeOrmRepositoryModule.forFeature(entities);
     },

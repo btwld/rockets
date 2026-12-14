@@ -61,6 +61,7 @@ export interface CompileEntityOptions {
   readonly name: string;
   /** Physical table name, e.g. `tags`. */
   readonly table: string;
+  readonly resolveRelation?: SchemaEntityCompilerOptions['resolveRelation'];
 }
 
 /**
@@ -96,7 +97,13 @@ export function compileEntity<S extends z.ZodObject>(
   Object.defineProperty(cls, 'name', { value: options.name });
 
   for (const [key, field] of Object.entries(schema.shape)) {
-    compileColumn(cls, key, field, `${options.name}.${key}`);
+    compileColumn(
+      cls,
+      key,
+      field,
+      `${options.name}.${key}`,
+      options.resolveRelation,
+    );
   }
 
   // Schema-level meta → class-level decorators (composite constraints).
@@ -109,7 +116,7 @@ export function compileEntity<S extends z.ZodObject>(
   }
 
   Entity(options.table)(cls);
-  registerSchemaEntity(schema, cls);
+  if (!options.resolveRelation) registerSchemaEntity(schema, cls);
   // Sanctioned boundary assertion: decorators apply the persistence shape at
   // runtime — TS cannot observe them structurally. {@link SchemaPersistenceRow}
   // is the schema output (`Date` columns included); {@link WireRow} stays the
@@ -122,6 +129,7 @@ function compileColumn(
   key: string,
   field: z.ZodType,
   path: string,
+  resolveRelation = resolveRelationTarget,
 ): void {
   const proto: object = cls.prototype;
   const { base, optional, nullable, hasDefault, defaultValue, meta } =
@@ -168,6 +176,7 @@ function compileColumn(
   if (meta.relation !== undefined) {
     compileRelation(proto, key, base, {
       relation: meta.relation,
+      resolveRelation,
       nullable: optional || nullable,
       index: db.index === true,
       path,
@@ -194,6 +203,7 @@ function compileColumn(
 }
 
 interface CompileRelationOptions {
+  readonly resolveRelation: typeof resolveRelationTarget;
   readonly relation: RocketsRelationFieldMeta;
   readonly nullable: boolean;
   readonly index: boolean;
@@ -242,7 +252,7 @@ function compileRelation(
       path,
     );
     OneToMany(
-      () => resolveRelationTarget(relation.target, path),
+      () => options.resolveRelation(relation.target, path),
       (child: PlainLiteralObject) => child[inverseProperty],
       { eager },
     )(proto, key);
@@ -267,7 +277,7 @@ function compileRelation(
     ...(relation.onDelete !== undefined ? { onDelete: relation.onDelete } : {}),
   };
   const targetThunk = (): Type<PlainLiteralObject> =>
-    resolveRelationTarget(relation.target, path);
+    options.resolveRelation(relation.target, path);
   if (kind === 'oneToOne') {
     OneToOne(targetThunk, relationOptions)(proto, property);
   } else {

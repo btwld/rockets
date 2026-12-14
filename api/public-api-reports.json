@@ -250,6 +250,12 @@
         "signature": "ROCKETS_CORE_SETTINGS_TOKEN = \"ROCKETS_CORE_MODULE_OPTIONS_DEFAULT_SETTINGS_TOKEN\""
       },
       {
+        "name": "RecordResource",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RecordResource<M extends Model = Model, V extends Projection = Projection> {\n    readonly kind: ResourceKind.Record;\n    readonly key: string;\n    readonly entity: M;\n    readonly output: V;\n    readonly actions?: OperationResource;\n    readonly name: string;\n    readonly owner: string | false;\n    readonly crud: Pick<RocketsResourceDefinition<PlainLiteralObject>, 'repository' | 'path' | 'tags' | 'decorators' | 'dto' | 'operations'>;\n}"
+      },
+      {
         "name": "RelationOptions",
         "kind": "interface",
         "runtime": false,
@@ -259,7 +265,7 @@
         "name": "RepositoryBootstrap",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryBootstrap extends RepositoryModuleInterface {\n    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;\n}"
+        "signature": "export interface RepositoryBootstrap extends RocketsRepositoryModuleInterface {\n    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;\n}"
       },
       {
         "name": "RepositoryInterface",
@@ -307,13 +313,13 @@
         "name": "ResourceInput",
         "kind": "type",
         "runtime": false,
-        "signature": "export type ResourceInput<E extends PlainLiteralObject = PlainLiteralObject> = CrudResource<E> | ModuleResource | OperationResource | RocketsResourceConfig;"
+        "signature": "export type ResourceInput<E extends PlainLiteralObject = PlainLiteralObject> = RecordResource | CrudResource<E> | ModuleResource | OperationResource | RocketsResourceConfig;"
       },
       {
         "name": "ResourceKind",
         "kind": "enum",
         "runtime": true,
-        "signature": "export declare enum ResourceKind {\n    Crud = \"crud\",\n    Module = \"module\",\n    Sub = \"sub\",\n    Operation = \"operation\"\n}"
+        "signature": "export declare enum ResourceKind {\n    Crud = \"crud\",\n    Record = \"record\",\n    Module = \"module\",\n    Sub = \"sub\",\n    Operation = \"operation\"\n}"
       },
       {
         "name": "ResourceOperationConfig",
@@ -457,7 +463,7 @@
         "name": "SchemaEntityCompilerOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface SchemaEntityCompilerOptions {\n    readonly name: string;\n    readonly table: string;\n}"
+        "signature": "export interface SchemaEntityCompilerOptions {\n    readonly name: string;\n    readonly table: string;\n    readonly resolveRelation?: (target: () => unknown, path: string) => Type<PlainLiteralObject>;\n}"
       },
       {
         "name": "SwaggerUiService",
@@ -586,6 +592,12 @@
         "signature": "export declare function defineAuthAdapter<Adapter extends AuthAdapterInterface>(adapter: Type<Adapter>, options?: DefineAuthAdapterOptions): AuthBootstrap<Adapter>;"
       },
       {
+        "name": "defineEntity",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function defineEntity<Shape extends z.ZodRawShape>(fields: Shape & ('id' extends keyof Shape ? never : unknown)): z.ZodObject<{\n    id: z.ZodUUID;\n} & Shape & (\"id\" extends keyof Shape ? never : unknown) extends infer T ? {\n    -readonly [P in keyof T]: T[P];\n} : never, z.core.$strip>;"
+      },
+      {
         "name": "defineModuleResource",
         "kind": "function",
         "runtime": true,
@@ -595,7 +607,7 @@
         "name": "defineResource",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E>): CrudResource<E>;"
+        "signature": "export declare function defineResource<I, O, const Paths, M extends Model, V extends Projection, const Base extends string = ''>(definition: RecordOptions & {\n    readonly entity: M;\n    readonly output: V;\n    readonly owner: Owner<Stored<NoInfer<M>>> | false;\n    readonly path?: Base;\n    readonly operations: Operations<I, O, Paths, Base, undefined, keyof Generated> & OneGenerated;\n}): RecordResource<M, V>;\nexport declare function defineResource<I, O, const Paths, const Base extends string, Params extends z.ZodObject | undefined = undefined>(definition: ActionOptions & {\n    readonly path: Base;\n    readonly params?: Params;\n    readonly entity?: never;\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly operations: Operations<I, O, Paths, Base, Params>;\n}): OperationResource;\nexport declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E> & {\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n}): CrudResource<E>;"
       },
       {
         "name": "defineSubResource",
@@ -2836,6 +2848,12 @@
         "signature": "export interface RateLimitStoreInterface {\n    consume(key: string, limit: number, windowMs: number): Promise<RateLimitResult>;\n}"
       },
       {
+        "name": "RecordResource",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RecordResource<M extends Model = Model, V extends Projection = Projection> {\n    readonly kind: ResourceKind.Record;\n    readonly key: string;\n    readonly entity: M;\n    readonly output: V;\n    readonly actions?: OperationResource;\n    readonly name: string;\n    readonly owner: string | false;\n    readonly crud: Pick<RocketsResourceDefinition<PlainLiteralObject>, 'repository' | 'path' | 'tags' | 'decorators' | 'dto' | 'operations'>;\n}"
+      },
+      {
         "name": "RegisteredRoute",
         "kind": "interface",
         "runtime": false,
@@ -2863,7 +2881,7 @@
         "name": "RepositoryBootstrap",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryBootstrap extends RepositoryModuleInterface {\n    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;\n}"
+        "signature": "export interface RepositoryBootstrap extends RocketsRepositoryModuleInterface {\n    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;\n}"
       },
       {
         "name": "RepositoryInterface",
@@ -2929,13 +2947,13 @@
         "name": "ResourceInput",
         "kind": "type",
         "runtime": false,
-        "signature": "export type ResourceInput<E extends PlainLiteralObject = PlainLiteralObject> = CrudResource<E> | ModuleResource | OperationResource | RocketsResourceConfig;"
+        "signature": "export type ResourceInput<E extends PlainLiteralObject = PlainLiteralObject> = RecordResource | CrudResource<E> | ModuleResource | OperationResource | RocketsResourceConfig;"
       },
       {
         "name": "ResourceKind",
         "kind": "enum",
         "runtime": true,
-        "signature": "export declare enum ResourceKind {\n    Crud = \"crud\",\n    Module = \"module\",\n    Sub = \"sub\",\n    Operation = \"operation\"\n}"
+        "signature": "export declare enum ResourceKind {\n    Crud = \"crud\",\n    Record = \"record\",\n    Module = \"module\",\n    Sub = \"sub\",\n    Operation = \"operation\"\n}"
       },
       {
         "name": "ResourceOperationConfig",
@@ -3127,7 +3145,7 @@
         "name": "SchemaEntityCompilerOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface SchemaEntityCompilerOptions {\n    readonly name: string;\n    readonly table: string;\n}"
+        "signature": "export interface SchemaEntityCompilerOptions {\n    readonly name: string;\n    readonly table: string;\n    readonly resolveRelation?: (target: () => unknown, path: string) => Type<PlainLiteralObject>;\n}"
       },
       {
         "name": "SchemaValidatorConflictCheck",
@@ -3454,6 +3472,12 @@
         "signature": "export declare function defineAuthAdapter<Adapter extends AuthAdapterInterface>(adapter: Type<Adapter>, options?: DefineAuthAdapterOptions): AuthBootstrap<Adapter>;"
       },
       {
+        "name": "defineEntity",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function defineEntity<Shape extends z.ZodRawShape>(fields: Shape & ('id' extends keyof Shape ? never : unknown)): z.ZodObject<{\n    id: z.ZodUUID;\n} & Shape & (\"id\" extends keyof Shape ? never : unknown) extends infer T ? {\n    -readonly [P in keyof T]: T[P];\n} : never, z.core.$strip>;"
+      },
+      {
         "name": "defineHook",
         "kind": "function",
         "runtime": true,
@@ -3475,7 +3499,7 @@
         "name": "defineResource",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E>): CrudResource<E>;"
+        "signature": "export declare function defineResource<I, O, const Paths, M extends Model, V extends Projection, const Base extends string = ''>(definition: RecordOptions & {\n    readonly entity: M;\n    readonly output: V;\n    readonly owner: Owner<Stored<NoInfer<M>>> | false;\n    readonly path?: Base;\n    readonly operations: Operations<I, O, Paths, Base, undefined, keyof Generated> & OneGenerated;\n}): RecordResource<M, V>;\nexport declare function defineResource<I, O, const Paths, const Base extends string, Params extends z.ZodObject | undefined = undefined>(definition: ActionOptions & {\n    readonly path: Base;\n    readonly params?: Params;\n    readonly entity?: never;\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n    readonly operations: Operations<I, O, Paths, Base, Params>;\n}): OperationResource;\nexport declare function defineResource<E extends PlainLiteralObject>(definition: RocketsResourceDefinition<E> & {\n    readonly output?: never;\n    readonly owner?: never;\n    readonly name?: never;\n}): CrudResource<E>;"
       },
       {
         "name": "defineSubResource",
@@ -4413,7 +4437,7 @@
         "name": "CompileEntityOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface CompileEntityOptions {\n    readonly name: string;\n    readonly table: string;\n}"
+        "signature": "export interface CompileEntityOptions {\n    readonly name: string;\n    readonly table: string;\n    readonly resolveRelation?: SchemaEntityCompilerOptions['resolveRelation'];\n}"
       },
       {
         "name": "compileEntity",
@@ -5949,6 +5973,22 @@
     ],
     "@concepta/rockets-core": [
       {
+        "name": "Action",
+        "kind": "interface",
+        "signature": "interface Action<I, O, P extends object> {\n    readonly method: OperationHttpMethod;\n    readonly path?: string;\n    readonly public?: boolean;\n    readonly status?: number;\n    readonly summary?: string;\n    readonly decorators?: readonly MethodDecorator[];\n    readonly input?: I & z.ZodObject;\n    readonly output: O & z.ZodObject;\n    readonly handler: OperationHandlerFn<z.output<I>, z.output<O>, P> | HandlerClass<z.output<I>, z.output<O>, P> | {\n        useClass: HandlerClass<z.output<I>, z.output<O>, P>;\n    };\n}",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "ActionOptions",
+        "kind": "interface",
+        "signature": "export interface ActionOptions extends Pick<OperationResourceDefinition, 'imports' | 'providers' | 'tags' | 'decorators'> {\n    readonly operations: object;\n}",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
         "name": "Ctx",
         "kind": "type",
         "signature": "type Ctx = EntityHookContext | undefined;",
@@ -5957,11 +5997,52 @@
         ]
       },
       {
+        "name": "EffectiveParams",
+        "kind": "type",
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
         "name": "ElementOf",
         "kind": "type",
         "signature": "export type ElementOf<T> = T extends ReadonlyArray<infer U> ? U : NonNullable<T>;",
         "referencedBy": [
           "RocketsResourceDefinition"
+        ]
+      },
+      {
+        "name": "Generated",
+        "kind": "interface",
+        "signature": "interface Generated {\n    list: true;\n    read: true;\n    create: {\n        input: z.ZodObject;\n    };\n    update: {\n        input: z.ZodObject;\n    };\n    delete: true;\n    replace: never;\n    restore: never;\n    softDelete: never;\n}",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "HandlerClass",
+        "kind": "type",
+        "signature": "type HandlerClass<I, O, P extends object> = Type<{\n    readonly handle: OperationHandlerFn<I, O, P>;\n}>;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "MergeParams",
+        "kind": "type",
+        "signature": "type MergeParams<A, B> = Omit<A, keyof B> & B;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "Model",
+        "kind": "type",
+        "signature": "export type Model = z.ZodObject | Type<PlainLiteralObject>;",
+        "referencedBy": [
+          "RecordResource",
+          "defineResource"
         ]
       },
       {
@@ -5981,6 +6062,63 @@
         ]
       },
       {
+        "name": "OneGenerated",
+        "kind": "type",
+        "signature": "type OneGenerated = {\n    [K in keyof Generated]: Pick<Generated, K>;\n}[keyof Generated];",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "Operations",
+        "kind": "type",
+        "signature": "type Operations<I, O, Paths, Base extends string, Params extends z.ZodObject | undefined, Reserved extends keyof Generated = never> = {\n    [K in keyof O]: K extends Reserved ? Generated[K] : Action<K extends keyof I ? I[K] : unknown, O[K], EffectiveParams<Base, K extends keyof Paths ? Paths[K] extends string ? Paths[K] : '' : '', Params>>;\n} & {\n    [K in keyof I]: K extends Reserved ? Generated[K] : {\n        input?: I[K];\n    };\n} & {\n    [K in keyof Paths]: K extends Reserved ? Generated[K] : {\n        path?: Paths[K] & string;\n    };\n};",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "Owner",
+        "kind": "type",
+        "signature": "type Owner<Row> = Exclude<{\n    [K in keyof Row]: Row[K] extends string ? K : never;\n}[keyof Row] & string, 'id'>;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "ParamsFromSchema",
+        "kind": "type",
+        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "PathParams",
+        "kind": "type",
+        "signature": "export type PathParams<S extends string> = string extends S ? Record<string, string> : S extends `${string}:${infer Param}/${infer Rest}` ? {\n    [K in Param | keyof PathParams<`/${Rest}`>]: string;\n} : S extends `${string}:${infer Param}` ? {\n    [K in Param]: string;\n} : {};",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "Projection",
+        "kind": "type",
+        "signature": "export type Projection = z.ZodObject | z.ZodPreprocess<z.ZodObject>;",
+        "referencedBy": [
+          "RecordResource",
+          "defineResource"
+        ]
+      },
+      {
+        "name": "RecordOptions",
+        "kind": "interface",
+        "signature": "export interface RecordOptions extends ActionOptions {\n    readonly name: string;\n    readonly path?: string;\n    readonly owner: string | false;\n    readonly entity: Model;\n    readonly output: Projection;\n    readonly repository?: RocketsRepositoryModuleInterface;\n}",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
         "name": "RocketsCoreAsyncOptions",
         "kind": "type",
         "signature": "export type RocketsCoreAsyncOptions = typeof ROCKETS_CORE_ASYNC_OPTIONS_TYPE;",
@@ -5994,6 +6132,14 @@
         "signature": "export type RocketsCoreOptions = typeof ROCKETS_CORE_OPTIONS_TYPE;",
         "referencedBy": [
           "RocketsCoreModule"
+        ]
+      },
+      {
+        "name": "Stored",
+        "kind": "type",
+        "signature": "type Stored<M extends Model> = M extends z.ZodObject ? z.output<M> : M extends Type<infer Row> ? Row : never;",
+        "referencedBy": [
+          "defineResource"
         ]
       },
       {
@@ -6090,7 +6236,7 @@
       {
         "name": "EffectiveParams",
         "kind": "type",
-        "signature": "type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
         "referencedBy": [
           "BoundBuilders"
         ]
@@ -6563,7 +6709,7 @@
       {
         "name": "ResourceKind",
         "kind": "enum",
-        "signature": "export declare enum ResourceKind {\n    Crud = \"crud\",\n    Module = \"module\",\n    Sub = \"sub\",\n    Operation = \"operation\"\n}",
+        "signature": "export declare enum ResourceKind {\n    Crud = \"crud\",\n    Record = \"record\",\n    Module = \"module\",\n    Sub = \"sub\",\n    Operation = \"operation\"\n}",
         "referencedBy": [
           "ZodOperationResource",
           "ZodResourceDefinition",
@@ -6733,7 +6879,7 @@
       {
         "name": "SchemaEntityCompilerOptions",
         "kind": "interface",
-        "signature": "export interface SchemaEntityCompilerOptions {\n    readonly name: string;\n    readonly table: string;\n}",
+        "signature": "export interface SchemaEntityCompilerOptions {\n    readonly name: string;\n    readonly table: string;\n    readonly resolveRelation?: (target: () => unknown, path: string) => Type<PlainLiteralObject>;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityDefinition",
           "ZodModuleResourceInput",

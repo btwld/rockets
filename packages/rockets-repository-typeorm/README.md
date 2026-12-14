@@ -199,7 +199,14 @@ DELETE /pets/:id
 
 The zod layer is ORM-free: it describes schemas and delegates entity
 generation to a `SchemaEntityCompiler`. This package ships the TypeORM one.
-Bind it once, in a file every resource imports:
+For a `defineResource` with a schema `entity` and an explicit `output`,
+`defineTypeOrmRepository` supplies the compiler on demand. The planner
+resolves schema relation targets separately for each app and repository.
+Install the `zod` peer for this form. Existing mapped classes keep their
+table names and skip compilation.
+
+For `zodResource`, `zodSubResource` and metadata helpers, bind the compiler
+once in a file every resource imports.
 
 ```typescript
 // src/zod-bindings.ts
@@ -220,8 +227,7 @@ Then resources are written against schemas, and the entity class comes out
 of the compiler. The capability matrix for the zod layer lives in the
 [core README](https://github.com/btwld/rockets/blob/main/packages/rockets-core/README.md#zod-first-resources-conceptarockets-corezod).
 
-`zod` is a peer used only by the `/zod` subpath — importing the main entry
-does not pull it in.
+Importing the main entry alone leaves the optional `zod` peer unloaded.
 
 ### Point at another driver
 

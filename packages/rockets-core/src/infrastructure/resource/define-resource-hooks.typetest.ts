@@ -36,11 +36,11 @@ const _tokenAcceptsPassthrough: RocketsEntityHookForResource<TypetestWidgetEntit
 
 void _tokenAcceptsPassthrough;
 
+// @ts-expect-error — only EntityHookBase / PassthroughEntityHookBase subclasses are allowed
 void defineResource({
   key: 'typetestWidget2',
   entity: TypetestWidgetEntity,
   path: 'typetest-widgets',
   tags: ['Typetest'],
-  // @ts-expect-error — only EntityHookBase / PassthroughEntityHookBase subclasses are allowed
   hooks: [NotAnEntityHook],
 });
