@@ -55,7 +55,7 @@
         "name": "AppRegistrationPlan",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n}"
+        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly rollbackWrites: ReadonlyMap<string, string>;\n}"
       },
       {
         "name": "AuthAdapterInterface",
@@ -2239,7 +2239,7 @@
         "name": "AppRegistrationPlan",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n}"
+        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly rollbackWrites: ReadonlyMap<string, string>;\n}"
       },
       {
         "name": "AuthAdapterInterface",

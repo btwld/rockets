@@ -13,6 +13,13 @@
   A record output treats a stored NULL as absent for a field it declares
   optional and not nullable, so an omitted `z.string().optional()` no
   longer fails reads, lists and edits with a 500 on SQL stores.
+  Generated record create and update run in a transaction and validate the
+  saved row against the output before commit. A row the output rejects,
+  such as an edit that completes an invalid row, returns 400 and rolls
+  back. Before, it was stored and answered with a 500. Output transforms
+  and checks run once per write response. A repository that provides no
+  transaction factory fails at boot when it holds such a record.
+  `AppRegistrationPlan` gains `rollbackWrites`, which lists those records.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve

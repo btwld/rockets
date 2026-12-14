@@ -22,6 +22,7 @@ import {
   type OperationRecord,
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
+import { validateRecordWrites } from './record-write-contract';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
 /**
@@ -343,6 +344,18 @@ export function defineExplicitResource(
     throw new Error('Custom operation wiring requires a custom operation.');
   }
   const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
+  // Generated writes check the saved row inside their transaction.
+  const validated = validateRecordWrites(response);
+  for (const op of ['create', 'update'] as const) {
+    const write = generated[op];
+    if (write) {
+      generated[op] = {
+        ...write,
+        transactional: true,
+        decorators: [validated],
+      };
+    }
+  }
   return {
     kind: ResourceKind.Record,
     key,

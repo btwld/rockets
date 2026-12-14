@@ -7,9 +7,13 @@ import {
 } from '@nestjs/common';
 import { APP_INTERCEPTOR, DiscoveryModule, Reflector } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
-import { RepositoryModule } from '@concepta/nestjs-repository';
+import {
+  RepositoryModule,
+  type RepositoryModuleInterface,
+} from '@concepta/nestjs-repository';
 import { CrudModule } from '@concepta/nestjs-crud';
 import { AuthUserContextOverlay } from '@concepta/nestjs-authentication';
+import type { RepositoryPersistenceConfig } from './domain/interfaces/repository-persistence.interface';
 import type { RocketsResourceConfig } from './domain/interfaces/rockets-resource.interface';
 import { collectBootstrapForRootImports } from './infrastructure/repository/collect-bootstrap-for-root-imports';
 import {
@@ -120,6 +124,36 @@ function definitionTransform(
   };
 }
 
+/**
+ * A record's generated create and update reject a saved row that breaks
+ * its output, then roll the write back. `TransactionScope` runs without a
+ * transaction for a store that registers no factory, which would keep that
+ * row. Refuse such a store when it holds one of those records. The check
+ * reads the adapter's own `forFeature` result, so the adapter still runs
+ * once.
+ */
+function requireRollback(
+  { module, entities }: RepositoryPersistenceConfig,
+  rollbackWrites: ReadonlyMap<string, string>,
+): RepositoryModuleInterface {
+  const record = entities
+    .map(({ key }) => rollbackWrites.get(key))
+    .find((name) => name !== undefined);
+  if (record === undefined) return module;
+  return {
+    name: module.name,
+    forFeature(features) {
+      const feature = module.forFeature(features);
+      if (!feature.transactionFactories?.length) {
+        throw new Error(
+          `${record} validates generated writes before they commit, but repository "${module.name}" provides no transaction factory to roll them back. Use a repository with transactions or remove create and update.`,
+        );
+      }
+      return feature;
+    },
+  };
+}
+
 function createCoreImports(
   extras: RocketsCoreOptionsExtrasInterface,
   plan: AppRegistrationPlan,
@@ -145,7 +179,12 @@ function createCoreImports(
   // `buildAppRegistrationPlan`. One `RepositoryModule.forFeature`
   // import per adapter group.
   for (const entry of plan.entityRegistrations) {
-    imports.push(RepositoryModule.forFeature(entry));
+    imports.push(
+      RepositoryModule.forFeature({
+        entities: entry.entities,
+        module: requireRollback(entry, plan.rollbackWrites),
+      }),
+    );
   }
 
   // Nest module slices contributed by `defineModuleResource()`. Each is an

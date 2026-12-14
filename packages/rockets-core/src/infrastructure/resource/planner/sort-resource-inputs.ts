@@ -23,6 +23,7 @@ export function sortResourceInputs(
   const moduleBundles: ModuleResource[] = [];
   const operationBundles: OperationResource[] = [];
   const manualResources: RocketsResourceConfig[] = [];
+  const rollbackWrites = new Map<string, string>();
 
   const collectGenerated = (bundle: CrudResource): void => {
     registerSchema(bundle);
@@ -34,6 +35,10 @@ export function sortResourceInputs(
 
   for (const definition of resources) {
     if ('kind' in definition && definition.kind === ResourceKind.Record) {
+      const { operations } = definition.crud;
+      if (operations && ('create' in operations || 'update' in operations)) {
+        rollbackWrites.set(definition.key, definition.name);
+      }
       collectGenerated(buildRecord(definition));
       if (definition.actions) operationBundles.push(definition.actions);
     } else if (isCrudResource(definition)) {
@@ -52,5 +57,6 @@ export function sortResourceInputs(
     moduleBundles,
     operationBundles,
     manualResources,
+    rollbackWrites,
   };
 }

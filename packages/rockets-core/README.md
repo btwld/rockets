@@ -371,6 +371,14 @@ one generated operation in a record resource.
   create, read, list and edit responses. A `.nullable()` or `.nullish()`
   field keeps its `null`. A `z.preprocess` output receives the stored row
   unchanged, and its declared object applies the same rule.
+- **Saved rows**. Generated create and update run in a transaction. The
+  saved row includes repository ids and defaults and, for an edit, the
+  stored fields the request left out. Before commit, Rockets validates it
+  against `output`. A row that breaks a constraint returns 400 and the
+  write rolls back, so the stored row stays unchanged. Output transforms
+  and checks run once per response. The record's repository must provide
+  transactions, as TypeORM and Firestore do. A store without them fails at
+  boot while it holds a record with create or update.
 - **Actions**. Declare a method, output object and handler for each action.
   Input comes from the query for GET and DELETE and the body for POST,
   PUT and PATCH. The operation key is the default path. Supply `path` to

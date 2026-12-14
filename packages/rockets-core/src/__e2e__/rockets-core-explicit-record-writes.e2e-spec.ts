@@ -132,6 +132,63 @@ const cards = defineResource({
   },
 });
 
+@Entity('record_jobs')
+class JobEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) ownerId!: string;
+  @Column({ type: 'varchar' }) title!: string;
+  @Column({ type: 'boolean', default: false }) done!: boolean;
+  @Column({ type: 'integer', default: 0 }) remaining!: number;
+}
+
+// Counts every call into the output's own transform and async refinement.
+const calls = { transform: 0, refine: 0 };
+const jobOutput = z
+  .strictObject({
+    id: z.uuid(),
+    title: z
+      .string()
+      .max(4)
+      .transform((value) => {
+        calls.transform++;
+        return value;
+      }),
+    done: z.boolean(),
+    remaining: z.number(),
+  })
+  .refine(
+    async (job) => {
+      calls.refine++;
+      return !job.done || job.remaining === 0;
+    },
+    { message: 'A done job has no remaining work', path: ['done'] },
+  );
+
+// Inputs are looser than the output: only the saved row shows the conflict.
+const jobs = defineResource({
+  name: 'Job',
+  entity: JobEntity,
+  owner: 'ownerId',
+  output: jobOutput,
+  operations: {
+    list: true,
+    read: true,
+    create: {
+      input: z.strictObject({
+        title: z.string().trim(),
+        remaining: z.int().min(0).optional(),
+      }),
+    },
+    update: {
+      input: z.strictObject({
+        title: z.string().optional(),
+        done: z.boolean().optional(),
+        remaining: z.int().min(0).optional(),
+      }),
+    },
+  },
+});
+
 describe('explicit defineResource stored-row contract (e2e)', () => {
   let app: INestApplication;
   let db: DataSource;
@@ -142,7 +199,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         TypeOrmModule.forRoot({
           type: 'sqlite',
           database: ':memory:',
-          entities: [MemoEntity, DraftEntity, CardEntity],
+          entities: [MemoEntity, DraftEntity, CardEntity, JobEntity],
           synchronize: true,
           dropSchema: true,
         }),
@@ -151,7 +208,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
           auth: defineAuthAdapter(Identity),
           providers: [Identity],
           repository: TypeOrmRepositoryModule,
-          resources: [memos, drafts, cards],
+          resources: [memos, drafts, cards, jobs],
           global: true,
         }),
       ],
@@ -162,7 +219,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
     db = app.get(DataSource);
   });
   beforeEach(async () => {
-    for (const entity of [MemoEntity, DraftEntity, CardEntity]) {
+    for (const entity of [MemoEntity, DraftEntity, CardEntity, JobEntity]) {
       await db.getRepository(entity).clear();
     }
   });
@@ -233,6 +290,93 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       expect(card.label).toBe('#Plan');
       const [draft] = (await get('/drafts').expect(200)).body.data;
       expect(draft.mood).toBe('calm');
+    });
+  });
+  describe('a generated write', () => {
+    const storedJobs = () =>
+      db.query('SELECT id, title, done, remaining FROM record_jobs');
+
+    it('returns 400 and stores nothing when the created row breaks the output', async () => {
+      const res = await post('/jobs', { title: ' Toolong ' }).expect(400);
+      expect(res.body.message).toMatch(/title/);
+      expect(await storedJobs()).toEqual([]);
+    });
+
+    it('serves storage defaults, generated ids and input transforms once', async () => {
+      const before = { ...calls };
+      const created = await post('/jobs', {
+        title: ' Ship ',
+        remaining: 1,
+      }).expect(201);
+      const id = z.uuid().parse(created.body.id);
+      expect(created.body).toEqual({
+        id,
+        title: 'Ship',
+        done: false,
+        remaining: 1,
+      });
+      expect(calls).toEqual({
+        transform: before.transform + 1,
+        refine: before.refine + 1,
+      });
+      await patch(`/jobs/${id}`, { remaining: 0 }).expect(200, {
+        id,
+        title: 'Ship',
+        done: false,
+        remaining: 0,
+      });
+      expect(calls).toEqual({
+        transform: before.transform + 2,
+        refine: before.refine + 2,
+      });
+    });
+
+    it('returns 400 and keeps the row when an edit completes an invalid row', async () => {
+      const { body } = await post('/jobs', {
+        title: 'Ship',
+        remaining: 1,
+      }).expect(201);
+      const stored = await storedJobs();
+      const done = await patch(`/jobs/${body.id}`, { done: true }).expect(400);
+      expect(done.body.message).toBe('done: A done job has no remaining work');
+      await patch(`/jobs/${body.id}`, { title: 'Longer' }).expect(400);
+      expect(await storedJobs()).toEqual(stored);
+      await patch(`/jobs/${body.id}`, { done: true, remaining: 0 }).expect(
+        200,
+        { id: body.id, title: 'Ship', done: true, remaining: 0 },
+      );
+    });
+  });
+  describe('a repository without transactions', () => {
+    // A store whose writes could never be rolled back.
+    const NoTransactions = {
+      name: 'NoTransactions',
+      forFeature: (
+        entities: Parameters<typeof TypeOrmRepositoryModule.forFeature>[0],
+      ) => ({
+        ...TypeOrmRepositoryModule.forFeature(entities),
+        transactionFactories: undefined,
+      }),
+    };
+    const assemble = (resource: typeof jobs) =>
+      RocketsCoreModule.forRoot({
+        auth: defineAuthAdapter(Identity),
+        repository: NoTransactions,
+        resources: [resource],
+      });
+
+    it('refuses generated writes and keeps read-only records', () => {
+      expect(() => assemble(jobs)).toThrow(
+        'Job validates generated writes before they commit, but repository "NoTransactions" provides no transaction factory to roll them back.',
+      );
+      const readOnly = defineResource({
+        name: 'Job',
+        entity: JobEntity,
+        owner: 'ownerId',
+        output: jobOutput,
+        operations: { list: true, read: true },
+      });
+      expect(() => assemble(readOnly)).not.toThrow();
     });
   });
 });

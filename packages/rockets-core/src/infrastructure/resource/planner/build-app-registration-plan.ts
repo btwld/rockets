@@ -54,6 +54,7 @@ export function buildAppRegistrationPlan(args: {
     moduleBundles,
     operationBundles,
     manualResources,
+    rollbackWrites,
   } = sortResourceInputs(args.resources, args.repository);
 
   const entityRegistry = buildEntityRegistry(
@@ -104,5 +105,6 @@ export function buildAppRegistrationPlan(args: {
     entityRegistrations,
     nestModules,
     accessControlQueryServices,
+    rollbackWrites,
   };
 }

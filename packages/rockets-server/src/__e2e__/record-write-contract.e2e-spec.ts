@@ -47,6 +47,32 @@ const memos = defineResource({
   },
 });
 
+const job = defineEntity({
+  title: z.string(),
+  done: z.boolean(),
+  remaining: z.int().min(0),
+});
+const jobInput = job.omit({ id: true }).strict();
+
+// The output is stricter than the row and the inputs.
+const jobs = defineResource({
+  name: 'Job',
+  entity: job,
+  owner: false,
+  output: job
+    .extend({ title: z.string().max(4) })
+    .strict()
+    .refine((row) => !row.done || row.remaining === 0, {
+      message: 'A done job has no remaining work',
+      path: ['done'],
+    }),
+  operations: {
+    read: true,
+    create: { input: jobInput },
+    update: { input: jobInput.partial() },
+  },
+});
+
 const repository = defineTypeOrmRepository({
   type: 'sqlite',
   database: ':memory:',
@@ -60,7 +86,7 @@ describe('explicit record writes over Zod rows', () => {
       imports: [
         createServer({
           auth: { ...defineAuthAdapter(Identity), identity: { repository } },
-          resources: [memos],
+          resources: [memos, jobs],
         }),
       ],
     }).compile();
@@ -97,5 +123,36 @@ describe('explicit record writes over Zod rows', () => {
       .auth('a', as)
       .send({ note: 'n' })
       .expect(200, { id, title: 'Ship', note: 'n', tag: null });
+  });
+
+  it('rejects a saved row that breaks the output and keeps the table unchanged', async () => {
+    const rows = () =>
+      app.get(DataSource).query('SELECT id, title, done, remaining FROM jobs');
+    await api()
+      .post('/jobs')
+      .auth('a', as)
+      .send({ title: 'Toolong', done: false, remaining: 0 })
+      .expect(400);
+    expect(await rows()).toEqual([]);
+    const created = await api()
+      .post('/jobs')
+      .auth('a', as)
+      .send({ title: 'Ship', done: false, remaining: 1 })
+      .expect(201);
+    const { id } = created.body;
+    const stored = await rows();
+    expect(stored).toHaveLength(1);
+    const refused = await api()
+      .patch(`/jobs/${id}`)
+      .auth('a', as)
+      .send({ done: true })
+      .expect(400);
+    expect(refused.body.message).toBe('done: A done job has no remaining work');
+    expect(await rows()).toEqual(stored);
+    await api()
+      .patch(`/jobs/${id}`)
+      .auth('a', as)
+      .send({ done: true, remaining: 0 })
+      .expect(200, { id, title: 'Ship', done: true, remaining: 0 });
   });
 });
