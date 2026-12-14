@@ -35,7 +35,9 @@ export function typeOrmStoredFields(
     const key = topLevel(column.embeddedMetadata, column.propertyName);
     if (column.isInsert) insert.add(key);
     if (column.isUpdate) update.add(key);
-    if (column.isSelect) select.add(key);
+    // A relation's virtual join column is not hydrated under the relation
+    // property. The eager check below decides whether a read loads it.
+    if (column.isSelect && !column.isVirtual) select.add(key);
   }
   for (const relation of metadata.relations) {
     const key = topLevel(relation.embeddedMetadata, relation.propertyName);

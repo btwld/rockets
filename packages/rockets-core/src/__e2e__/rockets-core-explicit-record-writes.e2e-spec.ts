@@ -24,6 +24,7 @@ import {
   Column,
   DataSource,
   Entity,
+  ManyToOne,
   PrimaryGeneratedColumn,
   VersionColumn,
 } from 'typeorm';
@@ -559,6 +560,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       repository:
         | ReturnType<typeof defineTypeOrmRepository>
         | typeof TypeOrmRepositoryModule,
+      others: readonly RecordResource[] = [],
     ) => {
       const imports =
         repository === TypeOrmRepositoryModule
@@ -579,7 +581,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
             auth: defineAuthAdapter(Identity),
             providers: [Identity],
             repository,
-            resources: [resource],
+            resources: [resource, ...others],
           }),
         ],
         providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
@@ -754,6 +756,52 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         ],
       ])('fails at boot for %s', async (_case, resource, message) => {
         await expect(boot(resource, typeorm())).rejects.toThrow(message);
+      });
+
+      it('loads a relation without an FK column only when it is eager', async () => {
+        @Entity('record_mapped_owners')
+        class MappedOwner {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+        }
+        @Entity('record_mapped_pets')
+        class MappedPet {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+          @ManyToOne(() => MappedOwner) owner!: MappedOwner;
+        }
+        @Entity('record_mapped_eager_pets')
+        class MappedEagerPet {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+          @ManyToOne(() => MappedOwner, { eager: true }) owner!: MappedOwner;
+        }
+        const owners = defineResource({
+          name: 'MappedOwner',
+          entity: MappedOwner,
+          owner: false,
+          output: z.strictObject({ id: z.uuid() }),
+          operations: { read: true },
+        });
+        const pets = (name: string, entity: typeof MappedPet) =>
+          defineResource({
+            name,
+            entity,
+            owner: false,
+            output: z.strictObject({
+              id: z.uuid(),
+              owner: z.object({ id: z.uuid() }),
+            }),
+            operations: { read: true },
+          });
+        await expect(
+          boot(pets('MappedPet', MappedPet), typeorm(), [owners]),
+        ).rejects.toThrow(
+          'MappedPet output requires "owner", which the entity does not store.',
+        );
+        const mapped = await boot(
+          pets('MappedEagerPet', MappedEagerPet),
+          typeorm(),
+          [owners],
+        );
+        await mapped.close();
       });
     });
 
