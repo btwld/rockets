@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- With `@nestjs/platform-express` installed, replace
+  `await NestFactory.create(createServer(definition), options)` with
+  `await createApp(definition, options)`. Setup errors reject the promise.
+  Keep your existing configuration, `init()` or `listen()`, and `close()`
+  calls. Keep `createServer` for embedding or a custom HTTP adapter.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed
