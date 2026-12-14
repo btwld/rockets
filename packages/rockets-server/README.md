@@ -519,6 +519,11 @@ The second argument accepts Nest application options such as `logger` and
 and provider errors reject the promise. Initialization hooks and route
 policy checks run later, when you call `init()` or `listen()`.
 
+If startup fails before `createApp()` returns an application, Nest may
+leave connections opened by earlier providers active. In a long-running
+host, keep a cleanup handle for those resources and close them before
+retrying startup.
+
 ### `createServer(definition)`
 
 Accepts the same static definition as `RocketsModule.forRoot()` and returns
