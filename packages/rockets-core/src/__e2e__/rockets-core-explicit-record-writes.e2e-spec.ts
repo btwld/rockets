@@ -92,7 +92,12 @@ class DraftEntity {
   @Column({ type: 'varchar' }) title!: string;
   @Column({ type: 'varchar', nullable: true }) note!: string | null;
   @Column({ type: 'varchar', nullable: true }) mood!: string | null;
+  @Column({ type: 'varchar', nullable: true }) slug!: string | null;
+  @Column({ type: 'varchar', nullable: true }) kind!: string | null;
 }
+
+// Counts the output transform that runs after the string check.
+let slugTrims = 0;
 
 const drafts = defineResource({
   name: 'Draft',
@@ -101,11 +106,25 @@ const drafts = defineResource({
   // A field that maps NULL itself still receives the stored NULL.
   output: memoOutput.omit({ tag: true }).extend({
     mood: z.preprocess((value) => value ?? 'calm', z.string()).optional(),
+    // Both reject null before any transform runs.
+    slug: z
+      .string()
+      .transform((value) => {
+        slugTrims++;
+        return value.trim();
+      })
+      .optional(),
+    kind: z.literal('x').optional(),
   }),
   operations: {
     list: true,
     read: true,
-    create: { input: memoInput.omit({ tag: true }) },
+    create: {
+      input: memoInput.omit({ tag: true }).extend({
+        slug: z.string().optional(),
+        kind: z.literal('x').optional(),
+      }),
+    },
   },
 });
 
@@ -359,6 +378,27 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       expect(card.label).toBe('#Plan');
       const [draft] = (await get('/drafts').expect(200)).body.data;
       expect(draft.mood).toBe('calm');
+      expect(draft).not.toHaveProperty('slug');
+      expect(draft).not.toHaveProperty('kind');
+    });
+
+    it('keeps transformed strings and literals once they hold a value', async () => {
+      const created = await post('/drafts', {
+        title: 'Plan',
+        slug: ' a ',
+        kind: 'x',
+      }).expect(201);
+      const { id } = created.body;
+      expect(created.body).toMatchObject({ slug: 'a', kind: 'x' });
+      const before = slugTrims;
+      await get(`/drafts/${id}`).expect(200, {
+        id,
+        title: 'Plan',
+        mood: 'calm',
+        slug: 'a',
+        kind: 'x',
+      });
+      expect(slugTrims).toBe(before + 1);
     });
   });
   describe('a generated write', () => {

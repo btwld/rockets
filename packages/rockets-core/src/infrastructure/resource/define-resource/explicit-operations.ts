@@ -192,8 +192,10 @@ function acceptsAbsent(field: z.ZodType): boolean {
 }
 
 // True only when the structure alone shows that the field rejects null.
-// Coercion, pipes, catch, lazy and custom fields may turn null into a
-// valid value, so they keep the stored value unchanged.
+// Coercion, catch, lazy, custom fields and pipes whose input side is a
+// transform, such as `z.preprocess`, may turn null into a valid value, so
+// they keep the stored value unchanged. A pipe whose input side rejects
+// null, such as `z.string().transform(...)`, fails before its transform.
 function rejectsNull(field: z.core.$ZodType): boolean {
   if (
     field instanceof z.ZodOptional ||
@@ -201,6 +203,12 @@ function rejectsNull(field: z.core.$ZodType): boolean {
     field instanceof z.ZodReadonly
   ) {
     return rejectsNull(field.def.innerType);
+  }
+  if (field instanceof z.ZodPipe) {
+    return rejectsNull(field.def.in);
+  }
+  if (field instanceof z.ZodLiteral) {
+    return !field.def.values.includes(null);
   }
   if (field instanceof z.ZodUnion) {
     return field.options.every(rejectsNull);

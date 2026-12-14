@@ -371,10 +371,12 @@ one generated operation in a record resource.
   `tasks.output`.
 - **Stored values**. A SQL store saves an omitted optional field as NULL.
   The output treats that NULL as absent when it declares the field optional
-  and not nullable, such as `note: z.string().optional()`. This applies to
-  create, read, list and edit responses. A `.nullable()` or `.nullish()`
-  field keeps its `null`. A `z.preprocess` output receives the stored row
-  unchanged, and its declared object applies the same rule.
+  and its type rejects null, such as `note: z.string().optional()`,
+  `z.literal('x').optional()` or `z.string().transform(trim).optional()`.
+  This applies to create, read, list and edit responses. A `.nullable()`,
+  `.nullish()`, coerced or `z.preprocess` field keeps its `null`. A
+  `z.preprocess` output receives the stored row unchanged, and its declared
+  object applies the same rule.
 - **Saved rows**. Generated create and update run in a transaction. The
   saved row includes repository ids and defaults and, for an edit, the
   stored fields the request left out. Before commit, Rockets validates it
