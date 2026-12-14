@@ -90,6 +90,14 @@ consumer-migration obligations below apply from 1.0 onward.
   every concrete preprocess, because its reverse transform takes the
   object input contravariantly. A runtime check still requires a real
   `z.preprocess`. The change only widens an unreleased type.
+- `PathParams` follows the supported template grammar: `:fileId.:ext`
+  yields `fileId` and `ext` (not `fileId.:ext`), and a template with
+  optional groups, wildcards, quoted or non-ASCII names yields `{}`.
+  `EffectiveParams` drops index signatures from the `params` schema output
+  (a loose or catchall base used to type every operation-path placeholder
+  as `unknown`) while keeping every declared key and its output type, and
+  types undeclared placeholders as the explicit catchall's output or
+  `string`. The migration note is in the root `CHANGELOG.md`.
 
 ## Updating the report
 

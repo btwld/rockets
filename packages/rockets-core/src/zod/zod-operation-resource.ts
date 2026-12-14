@@ -15,11 +15,17 @@ import { defineOperationResource } from '../infrastructure/resource/define-opera
 import { assertValidOperationKey } from '../infrastructure/resource/operation-resource/operation-key';
 import { operationBodySchema } from '../infrastructure/resource/operation-resource/operation-body-schema';
 import { operationDtoBaseName } from '../infrastructure/resource/operation-resource/build-operation-controller';
+import {
+  extractPathParamNames,
+  parsePathTemplate,
+} from '../infrastructure/resource/operation-resource/path-params';
 import { assertFailClosedResponse } from '../common/utils/open-api-schema.util';
 import type {
   OperationAclConfig,
   ResourceAclConfig,
 } from '../domain/interfaces/resource-acl.interface';
+
+export { extractPathParamNames };
 
 type InferIn<TInput> = [TInput] extends [z.ZodObject]
   ? z.output<TInput>
@@ -34,33 +40,195 @@ type InferOut<TOutput> = [TOutput] extends [false]
 type OperationOutputSchema = z.ZodObject | z.ZodArray;
 type OperationOutputConfig = OperationOutputSchema | false;
 
+type NameStartChar =
+  | 'a'
+  | 'b'
+  | 'c'
+  | 'd'
+  | 'e'
+  | 'f'
+  | 'g'
+  | 'h'
+  | 'i'
+  | 'j'
+  | 'k'
+  | 'l'
+  | 'm'
+  | 'n'
+  | 'o'
+  | 'p'
+  | 'q'
+  | 'r'
+  | 's'
+  | 't'
+  | 'u'
+  | 'v'
+  | 'w'
+  | 'x'
+  | 'y'
+  | 'z'
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'D'
+  | 'E'
+  | 'F'
+  | 'G'
+  | 'H'
+  | 'I'
+  | 'J'
+  | 'K'
+  | 'L'
+  | 'M'
+  | 'N'
+  | 'O'
+  | 'P'
+  | 'Q'
+  | 'R'
+  | 'S'
+  | 'T'
+  | 'U'
+  | 'V'
+  | 'W'
+  | 'X'
+  | 'Y'
+  | 'Z'
+  | '_'
+  | '$';
+type NameChar =
+  | NameStartChar
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9';
+type PlaceholderDelimiter =
+  | '/'
+  | '.'
+  | '-'
+  | '~'
+  | ','
+  | ';'
+  | '='
+  | '@'
+  | '&'
+  | '%';
+type UnsupportedTemplateChar =
+  | '{'
+  | '}'
+  | '*'
+  | '\\'
+  | '"'
+  | '('
+  | ')'
+  | '['
+  | ']'
+  | '+'
+  | '?'
+  | '!';
+
+/** `[name, rest]` of a placeholder body, or `false` outside the grammar. */
+type ReadPlaceholder<
+  S extends string,
+  Name extends string = '',
+> = S extends `${infer C}${infer Rest}`
+  ? C extends NameChar
+    ? ReadPlaceholder<Rest, `${Name}${C}`>
+    : C extends PlaceholderDelimiter
+    ? [Name, S]
+    : false
+  : [Name, ''];
+
+/**
+ * Placeholder names of a template, or `false` when it uses syntax outside
+ * the supported grammar — the same rules as the runtime
+ * `parsePathTemplate`.
+ */
+type PlaceholderNames<
+  S extends string,
+  Found extends string = never,
+> = S extends `${string}${UnsupportedTemplateChar}${string}`
+  ? false
+  : S extends `${string}:${infer After}`
+  ? After extends `${NameStartChar}${string}`
+    ? ReadPlaceholder<After> extends [
+        infer Name extends string,
+        infer Rest extends string,
+      ]
+      ? PlaceholderNames<Rest, Found | Name>
+      : false
+    : false
+  : Found;
+
 /**
  * Extract `:param` names from a path template into a string-record type.
  * Decision (#50): keys map to path segments verbatim (no kebab-case).
+ * `:fileId.:ext` yields `fileId` and `ext`. A template outside the
+ * supported grammar (optional groups, wildcards, quoted or non-ASCII
+ * names) yields `{}`: no generated params are typed or validated for it,
+ * and its raw values stay on `ctx.request.params`.
  */
 export type PathParams<S extends string> = string extends S
   ? Record<string, string>
-  : S extends `${string}:${infer Param}/${infer Rest}`
-  ? { [K in Param | keyof PathParams<`/${Rest}`>]: string }
-  : S extends `${string}:${infer Param}`
-  ? { [K in Param]: string }
-  : {};
+  : PlaceholderNames<S> extends infer Names
+  ? [Names] extends [false]
+    ? {}
+    : { [K in Names & string]: string }
+  : never;
 
 type MergeParams<A, B> = Omit<A, keyof B> & B;
 
+/**
+ * The base schema's output, minus any index signature. A loose or
+ * catchall base carries one; kept, `Omit<…, string>` would swallow every
+ * operation-path placeholder. Declared keys always survive — runtime
+ * already requires each to be a base placeholder.
+ */
 type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [
   TParamsSchema,
 ] extends [z.ZodObject]
-  ? z.output<TParamsSchema>
+  ? {
+      [K in keyof z.output<TParamsSchema> as string extends K
+        ? never
+        : number extends K
+        ? never
+        : symbol extends K
+        ? never
+        : K]: z.output<TParamsSchema>[K];
+    }
   : {};
+
+/**
+ * Value type of a placeholder the base schema does not declare: the
+ * output of the base's explicit `.catchall(schema)`, or `string` (no
+ * catchall, strict, or loose — `unknown` — base).
+ */
+type UndeclaredParam<TParamsSchema extends z.ZodObject | undefined> = [
+  TParamsSchema,
+] extends [z.ZodObject]
+  ? string extends keyof z.output<TParamsSchema>
+    ? unknown extends z.output<TParamsSchema>[string]
+      ? string
+      : z.output<TParamsSchema>[string]
+    : string
+  : string;
 
 export type EffectiveParams<
   TBase extends string,
   TOpPath extends string,
   TParamsSchema extends z.ZodObject | undefined,
 > = MergeParams<
-  PathParams<TBase>,
-  MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>
+  {
+    [K in
+      | keyof PathParams<TBase>
+      | keyof PathParams<TOpPath>]: UndeclaredParam<TParamsSchema>;
+  },
+  ParamsFromSchema<TParamsSchema>
 >;
 
 type ReadMethod = 'GET';
@@ -293,8 +461,10 @@ export interface OperationResourceInput<
   readonly acl?: ResourceAclConfig;
   /**
    * Optional zod object for path params. Keys must be `:params` present on
-   * `path`. Validated at request time (400). Improves `ctx.params` typing
-   * when the schema output is narrower than `string`.
+   * `path` and required. Validated at request time (400) together with the
+   * operation path's own placeholders, which — like any base placeholder
+   * the schema leaves out — are required strings. Improves `ctx.params`
+   * typing when the schema output is narrower than `string`.
    */
   readonly params?: TParamsSchema;
   /**
@@ -318,25 +488,15 @@ export type ZodOperationResource<TOps extends OperationRecord> =
     readonly authored: TOps;
   };
 
-/** Runtime extract of `:param` names from a path template. */
-export function extractPathParamNames(path: string): string[] {
-  const names: string[] = [];
-  const re = /:([A-Za-z_][A-Za-z0-9_]*)/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(path)) !== null) {
-    const name = match[1];
-    if (name !== undefined && !names.includes(name)) {
-      names.push(name);
-    }
-  }
-  return names;
-}
-
 function assertParamsSchemaMatchesPath(
   resourcePath: string,
   paramsSchema: z.ZodObject,
 ): void {
-  const pathKeys = new Set(extractPathParamNames(resourcePath));
+  // The grammar the generated route validates with; legacy extraction only
+  // for a template outside it (whose route keeps the legacy slot too).
+  const pathKeys = new Set(
+    parsePathTemplate(resourcePath) ?? extractPathParamNames(resourcePath),
+  );
   for (const key of Object.keys(paramsSchema.shape)) {
     if (!pathKeys.has(key)) {
       throw new Error(

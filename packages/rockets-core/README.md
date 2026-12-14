@@ -462,7 +462,11 @@ export const ops = operationResource({
 ```
 
 `output` is required (schema or `false`). Path defaults to the operation key.
-Optional resource-level `params` validates `:path` params. Full rules:
+Optional resource-level `params` validates the resource path's `:params`,
+each on its own keys; placeholders it does not name (an operation path's
+`:noteId`) use its explicit catchall or are required strings. Every
+`:name` placeholder is one required OpenAPI path parameter; other
+path-to-regexp syntax keeps raw params. Full rules:
 [CONFIGURATION.md §6a](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md#6a-operationresource--typed-non-crud-endpoints-issue-43--50).
 Class handlers may be passed directly or as `{ useClass: Handler }`; explicit
 resource providers for the same token take precedence over auto-registration.

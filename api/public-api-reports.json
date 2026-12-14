@@ -3771,7 +3771,7 @@
         "name": "PathParams",
         "kind": "type",
         "runtime": false,
-        "signature": "export type PathParams<S extends string> = string extends S ? Record<string, string> : S extends `${string}:${infer Param}/${infer Rest}` ? {\n    [K in Param | keyof PathParams<`/${Rest}`>]: string;\n} : S extends `${string}:${infer Param}` ? {\n    [K in Param]: string;\n} : {};"
+        "signature": "export type PathParams<S extends string> = string extends S ? Record<string, string> : PlaceholderNames<S> extends infer Names ? [\n    Names\n] extends [\n    false\n] ? {} : {\n    [K in Names & string]: string;\n} : never;"
       },
       {
         "name": "PendingOperation",
@@ -5999,7 +5999,7 @@
       {
         "name": "EffectiveParams",
         "kind": "type",
-        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<{\n    [K in keyof PathParams<TBase> | keyof PathParams<TOpPath>]: UndeclaredParam<TParamsSchema>;\n}, ParamsFromSchema<TParamsSchema>>;",
         "referencedBy": [
           "defineResource"
         ]
@@ -6062,6 +6062,22 @@
         ]
       },
       {
+        "name": "NameChar",
+        "kind": "type",
+        "signature": "type NameChar = NameStartChar | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "NameStartChar",
+        "kind": "type",
+        "signature": "type NameStartChar = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l' | 'm' | 'n' | 'o' | 'p' | 'q' | 'r' | 's' | 't' | 'u' | 'v' | 'w' | 'x' | 'y' | 'z' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M' | 'N' | 'O' | 'P' | 'Q' | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z' | '_' | '$';",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
         "name": "OneGenerated",
         "kind": "type",
         "signature": "type OneGenerated = {\n    [K in keyof Generated]: Pick<Generated, K>;\n}[keyof Generated];",
@@ -6088,7 +6104,7 @@
       {
         "name": "ParamsFromSchema",
         "kind": "type",
-        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
+        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? {\n    [K in keyof z.output<TParamsSchema> as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: z.output<TParamsSchema>[K];\n} : {};",
         "referencedBy": [
           "defineResource"
         ]
@@ -6096,7 +6112,23 @@
       {
         "name": "PathParams",
         "kind": "type",
-        "signature": "export type PathParams<S extends string> = string extends S ? Record<string, string> : S extends `${string}:${infer Param}/${infer Rest}` ? {\n    [K in Param | keyof PathParams<`/${Rest}`>]: string;\n} : S extends `${string}:${infer Param}` ? {\n    [K in Param]: string;\n} : {};",
+        "signature": "export type PathParams<S extends string> = string extends S ? Record<string, string> : PlaceholderNames<S> extends infer Names ? [\n    Names\n] extends [\n    false\n] ? {} : {\n    [K in Names & string]: string;\n} : never;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "PlaceholderDelimiter",
+        "kind": "type",
+        "signature": "type PlaceholderDelimiter = '/' | '.' | '-' | '~' | ',' | ';' | '=' | '@' | '&' | '%';",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "PlaceholderNames",
+        "kind": "type",
+        "signature": "type PlaceholderNames<S extends string, Found extends string = never> = S extends `${string}${UnsupportedTemplateChar}${string}` ? false : S extends `${string}:${infer After}` ? After extends `${NameStartChar}${string}` ? ReadPlaceholder<After> extends [\n    infer Name extends string,\n    infer Rest extends string\n] ? PlaceholderNames<Rest, Found | Name> : false : false : Found;",
         "referencedBy": [
           "defineResource"
         ]
@@ -6107,6 +6139,14 @@
         "signature": "export type Projection = z.ZodObject | (z.ZodType<object, unknown> & {\n    readonly in: z.core.$ZodTransform;\n    readonly out: z.ZodObject;\n});",
         "referencedBy": [
           "RecordResource",
+          "defineResource"
+        ]
+      },
+      {
+        "name": "ReadPlaceholder",
+        "kind": "type",
+        "signature": "type ReadPlaceholder<S extends string, Name extends string = ''> = S extends `${infer C}${infer Rest}` ? C extends NameChar ? ReadPlaceholder<Rest, `${Name}${C}`> : C extends PlaceholderDelimiter ? [\n    Name,\n    S\n] : false : [\n    Name,\n    ''\n];",
+        "referencedBy": [
           "defineResource"
         ]
       },
@@ -6164,6 +6204,22 @@
         "signature": "export type SwaggerUiOptions = Omit<typeof SWAGGER_UI_OPTIONS_TYPE, 'global'>;",
         "referencedBy": [
           "SwaggerUiModule"
+        ]
+      },
+      {
+        "name": "UndeclaredParam",
+        "kind": "type",
+        "signature": "type UndeclaredParam<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? string extends keyof z.output<TParamsSchema> ? unknown extends z.output<TParamsSchema>[string] ? string : z.output<TParamsSchema>[string] : string : string;",
+        "referencedBy": [
+          "defineResource"
+        ]
+      },
+      {
+        "name": "UnsupportedTemplateChar",
+        "kind": "type",
+        "signature": "type UnsupportedTemplateChar = '{' | '}' | '*' | '//' | '\"' | '(' | ')' | '[' | ']' | '+' | '?' | '!';",
+        "referencedBy": [
+          "defineResource"
         ]
       }
     ],
@@ -6236,7 +6292,7 @@
       {
         "name": "EffectiveParams",
         "kind": "type",
-        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<PathParams<TBase>, MergeParams<PathParams<TOpPath>, ParamsFromSchema<TParamsSchema>>>;",
+        "signature": "export type EffectiveParams<TBase extends string, TOpPath extends string, TParamsSchema extends z.ZodObject | undefined> = MergeParams<{\n    [K in keyof PathParams<TBase> | keyof PathParams<TOpPath>]: UndeclaredParam<TParamsSchema>;\n}, ParamsFromSchema<TParamsSchema>>;",
         "referencedBy": [
           "BoundBuilders"
         ]
@@ -6394,6 +6450,22 @@
         "referencedBy": [
           "ZodModuleResourceEntityInput",
           "ZodModuleResourceInput"
+        ]
+      },
+      {
+        "name": "NameChar",
+        "kind": "type",
+        "signature": "type NameChar = NameStartChar | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';",
+        "referencedBy": [
+          "PathParams"
+        ]
+      },
+      {
+        "name": "NameStartChar",
+        "kind": "type",
+        "signature": "type NameStartChar = 'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l' | 'm' | 'n' | 'o' | 'p' | 'q' | 'r' | 's' | 't' | 'u' | 'v' | 'w' | 'x' | 'y' | 'z' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M' | 'N' | 'O' | 'P' | 'Q' | 'R' | 'S' | 'T' | 'U' | 'V' | 'W' | 'X' | 'Y' | 'Z' | '_' | '$';",
+        "referencedBy": [
+          "PathParams"
         ]
       },
       {
@@ -6588,7 +6660,7 @@
       {
         "name": "ParamsFromSchema",
         "kind": "type",
-        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? z.output<TParamsSchema> : {};",
+        "signature": "type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? {\n    [K in keyof z.output<TParamsSchema> as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: z.output<TParamsSchema>[K];\n} : {};",
         "referencedBy": [
           "BoundBuilders"
         ]
@@ -6616,11 +6688,35 @@
         ]
       },
       {
+        "name": "PlaceholderDelimiter",
+        "kind": "type",
+        "signature": "type PlaceholderDelimiter = '/' | '.' | '-' | '~' | ',' | ';' | '=' | '@' | '&' | '%';",
+        "referencedBy": [
+          "PathParams"
+        ]
+      },
+      {
+        "name": "PlaceholderNames",
+        "kind": "type",
+        "signature": "type PlaceholderNames<S extends string, Found extends string = never> = S extends `${string}${UnsupportedTemplateChar}${string}` ? false : S extends `${string}:${infer After}` ? After extends `${NameStartChar}${string}` ? ReadPlaceholder<After> extends [\n    infer Name extends string,\n    infer Rest extends string\n] ? PlaceholderNames<Rest, Found | Name> : false : false : Found;",
+        "referencedBy": [
+          "PathParams"
+        ]
+      },
+      {
         "name": "ReadMethod",
         "kind": "type",
         "signature": "type ReadMethod = 'GET';",
         "referencedBy": [
           "ReadBuilderConfig"
+        ]
+      },
+      {
+        "name": "ReadPlaceholder",
+        "kind": "type",
+        "signature": "type ReadPlaceholder<S extends string, Name extends string = ''> = S extends `${infer C}${infer Rest}` ? C extends NameChar ? ReadPlaceholder<Rest, `${Name}${C}`> : C extends PlaceholderDelimiter ? [\n    Name,\n    S\n] : false : [\n    Name,\n    ''\n];",
+        "referencedBy": [
+          "PathParams"
         ]
       },
       {
@@ -6917,6 +7013,22 @@
           "ZodResourceDefinition",
           "ZodSubResourceDefinition",
           "zodSubResource"
+        ]
+      },
+      {
+        "name": "UndeclaredParam",
+        "kind": "type",
+        "signature": "type UndeclaredParam<TParamsSchema extends z.ZodObject | undefined> = [\n    TParamsSchema\n] extends [\n    z.ZodObject\n] ? string extends keyof z.output<TParamsSchema> ? unknown extends z.output<TParamsSchema>[string] ? string : z.output<TParamsSchema>[string] : string : string;",
+        "referencedBy": [
+          "BoundBuilders"
+        ]
+      },
+      {
+        "name": "UnsupportedTemplateChar",
+        "kind": "type",
+        "signature": "type UnsupportedTemplateChar = '{' | '}' | '*' | '//' | '\"' | '(' | ')' | '[' | ']' | '+' | '?' | '!';",
+        "referencedBy": [
+          "PathParams"
         ]
       },
       {

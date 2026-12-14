@@ -21,6 +21,30 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   actions. TypeORM supplies the compiler at assembly time. Existing calls
   remain supported. See the core README for migration and table naming.
 
+### Fixed
+
+- **Operation routes validate and document every path placeholder.** A
+  strict resource `params` schema (`z.strictObject({ postId })`) rejected
+  every request to a child route such as `notes/:noteId` with a 400, and
+  placeholders no schema named — the child segment, or every placeholder of
+  a route with no `params` (`kanban-cards/:id/edit`) — were missing from
+  OpenAPI. Each `operationResource` / endpoint `defineResource` route now
+  runs the base schema on its own keys only and validates every other
+  placeholder with the base's explicit catchall or as a required string,
+  each part once and async-first. It documents one required path parameter
+  per placeholder, merged with an explicit `@ApiParam()` when one names it.
+  Resource-level `decorators` are now applied after the route methods exist,
+  so a method-targeting swagger decorator there (`@ApiParam()`,
+  `@ApiQuery()`, `@ApiHeader()`, `@ApiBody()`) takes effect instead of
+  recording nothing. `ctx.params` types child placeholders as `string` (or
+  the catchall output) under a loose or catchall base, where they used to
+  type as `unknown`, and `files/:fileId.:ext` now types both keys instead of
+  a `fileId.:ext` key. Path syntax outside `:name` placeholders (optional
+  groups, wildcards, quoted or non-ASCII names) keeps its previous runtime
+  and is not typed or documented; see `CONFIGURATION.md` §6a. **Migration:**
+  a placeholder name repeated in one route (`posts/:id` + `notes/:id`, or
+  `:id-:id`) now fails at define time — rename one.
+
 ## [0.1.0-alpha.3] - 2026-09-23
 
 ### Changed
