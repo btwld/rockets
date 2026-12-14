@@ -39,6 +39,16 @@ void tasks.output.pick({ title: true });
 // @ts-expect-error The public projection hides the owner.
 void tasks.output.shape.ownerId;
 
+const projected = defineResource({
+  ...model,
+  output: z.preprocess((row) => row, task),
+  operations: { read: true },
+});
+void projected.output.out.shape.title;
+const pipe = task.pipe(task);
+// @ts-expect-error An ordinary object pipe is not a record projection.
+defineResource({ ...model, output: pipe, operations: { read: true } });
+
 const board = z.object({ board: z.enum(['home', 'work']) });
 const boards = defineResource({
   path: 'boards/:board',

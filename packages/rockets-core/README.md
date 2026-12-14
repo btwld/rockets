@@ -356,10 +356,15 @@ one generated operation in a record resource.
   `user` when authorizing lookups and writes.
 - **Wire contract**. Generated writes require a strict object that omits
   `id` and the owner column. The explicit `output` lists public fields, so
-  the stored `ownerId` above stays off the wire. Rockets names the OpenAPI
-  components, including `TaskResponseDto`, `TaskResponseDtoPaginatedDto`
-  and `TaskCreateInputDto`. The `RecordResource` result retains
-  `tasks.key`, `tasks.entity` and `tasks.output`.
+  the stored `ownerId` above stays off the wire, even from a strict output.
+  For a Zod row, app assembly rejects an input field or required
+  output field that the row does not store. A mapped class is not checked
+  because decorators cannot prove that a field is unmapped. To derive a
+  field, make the output a `z.preprocess` that receives the stored row.
+  Rockets names the OpenAPI components, including `TaskResponseDto`,
+  `TaskResponseDtoPaginatedDto` and `TaskCreateInputDto`. The
+  `RecordResource` result retains `tasks.key`, `tasks.entity` and
+  `tasks.output`.
 - **Actions**. Declare a method, output object and handler for each action.
   Input comes from the query for GET and DELETE and the body for POST,
   PUT and PATCH. The operation key is the default path. Supply `path` to

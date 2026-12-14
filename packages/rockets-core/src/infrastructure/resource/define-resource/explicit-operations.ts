@@ -24,7 +24,18 @@ import {
 import { defaultPathFromKey } from './defaults';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
-export type Projection = z.ZodObject | z.ZodPreprocess<z.ZodObject>;
+/**
+ * An object output, or a `z.preprocess` whose function receives the stored
+ * row. `z.ZodPreprocess<z.ZodObject>` would reject every concrete preprocess:
+ * its reverse transform takes the object's specific input contravariantly.
+ * The definition check still requires a real `z.preprocess`.
+ */
+export type Projection =
+  | z.ZodObject
+  | (z.ZodType<object, unknown> & {
+      readonly in: z.core.$ZodTransform;
+      readonly out: z.ZodObject;
+    });
 
 export interface ActionOptions
   extends Pick<
@@ -173,6 +184,27 @@ function persistedString(field: z.ZodType | undefined): boolean {
   return compute === undefined && relation === undefined;
 }
 
+// A strict output rejects every stored column it omits, such as the owner.
+// Validate only the fields it declares. Strip-mode objects already drop
+// undeclared keys and a preprocess output sees the raw row by design.
+function publicFields(output: Projection): Projection {
+  if (
+    !(output instanceof z.ZodObject) ||
+    !(output.def.catchall instanceof z.ZodNever)
+  ) {
+    return output;
+  }
+  const keys = Object.keys(output.shape);
+  return z.preprocess((row) => {
+    if (typeof row !== 'object' || row === null) return row;
+    const picked: Record<string, unknown> = {};
+    for (const key of keys) {
+      if (key in row) picked[key] = Reflect.get(row, key);
+    }
+    return picked;
+  }, output);
+}
+
 const sharedKeys = [
   'path',
   'operations',
@@ -238,7 +270,7 @@ export function defineExplicitResource(
   if (!custom && (options.providers || options.imports)) {
     throw new Error('Custom operation wiring requires a custom operation.');
   }
-  const response = withOpenApi(output, `${name}ResponseDto`);
+  const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
   return {
     kind: ResourceKind.Record,
     key,

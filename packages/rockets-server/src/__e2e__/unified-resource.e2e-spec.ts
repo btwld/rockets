@@ -9,6 +9,7 @@ import {
   defineResource,
   extractBearerToken,
   type AuthAttemptResult,
+  type RecordResource,
   type AuthRequest,
 } from '../index';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
@@ -137,6 +138,34 @@ const catalog = defineResource({
   operations: { create: { input: draft }, read: true },
 });
 
+// Strict output over a row that also stores the owner column.
+const strictTasks = defineResource({
+  ...model,
+  name: 'StrictTask',
+  output: task.strict(),
+  operations: {
+    list: true,
+    read: true,
+    create: { input: draft },
+    update: { input: draft },
+  },
+});
+
+// An intentional projection that derives a field the row does not store.
+const stickers = defineResource({
+  name: 'Sticker',
+  entity: task,
+  owner: false,
+  output: z.preprocess(
+    (row) =>
+      typeof row === 'object' && row !== null
+        ? { ...row, label: `#${String(Reflect.get(row, 'title'))}` }
+        : row,
+    task.extend({ label: z.string() }).strict(),
+  ),
+  operations: { create: { input: draft }, read: true },
+});
+
 const repository = defineTypeOrmRepository({
   type: 'sqlite',
   database: ':memory:',
@@ -150,7 +179,7 @@ describe('defineResource with explicit operations', () => {
       imports: [
         createServer({
           auth: { ...defineAuthAdapter(Identity), identity: { repository } },
-          resources: [tasks, articles, boards, catalog],
+          resources: [tasks, articles, boards, catalog, strictTasks, stickers],
         }),
       ],
     }).compile();
@@ -438,6 +467,124 @@ describe('defineResource with explicit operations', () => {
         repository,
       }),
     ).toThrow(/response schema is open/);
+  });
+
+  it('serves a strict output from stored rows that carry the owner', async () => {
+    const api = request(app.getHttpServer());
+    const rows = () => app.get(DataSource).query('SELECT * FROM strictTasks');
+    const saved = await api
+      .post('/strict-tasks')
+      .auth('a', { type: 'bearer' })
+      .send({ title: ' Plan ' })
+      .expect(201);
+    const id = z.uuid().parse(saved.body.id);
+    expect(saved.body).toEqual({ id, title: 'Plan' });
+    expect(await rows()).toEqual([{ id, title: 'Plan', ownerId: 'a' }]);
+    const path = '/strict-tasks/' + id;
+    await api.get(path).auth('a', { type: 'bearer' }).expect(200, saved.body);
+    const list = await api
+      .get('/strict-tasks')
+      .auth('a', { type: 'bearer' })
+      .expect(200);
+    expect(list.body.data).toEqual([saved.body]);
+    await api
+      .patch(path)
+      .auth('a', { type: 'bearer' })
+      .send({ title: 'Ship' })
+      .expect(200, { id, title: 'Ship' });
+    await api
+      .get(path)
+      .auth('a', { type: 'bearer' })
+      .expect(200, { id, title: 'Ship' });
+
+    for (const body of [{ title: 'x', note: 'n' }, { title: ' ' }]) {
+      await api
+        .post('/strict-tasks')
+        .auth('a', { type: 'bearer' })
+        .send(body)
+        .expect(400);
+      await api
+        .patch(path)
+        .auth('a', { type: 'bearer' })
+        .send(body)
+        .expect(400);
+    }
+    expect(await rows()).toEqual([{ id, title: 'Ship', ownerId: 'a' }]);
+  });
+
+  it('keeps a preprocess output that derives an unstored field', async () => {
+    const api = request(app.getHttpServer());
+    const saved = await api
+      .post('/stickers')
+      .auth('a', { type: 'bearer' })
+      .send({ title: 'Star' })
+      .expect(201);
+    const id = z.uuid().parse(saved.body.id);
+    expect(saved.body).toEqual({ id, title: 'Star', label: '#Star' });
+    await api
+      .get('/stickers/' + id)
+      .auth('b', { type: 'bearer' })
+      .expect(200, saved.body);
+    expect(await app.get(DataSource).query('SELECT * FROM stickers')).toEqual([
+      { id, title: 'Star' },
+    ]);
+    const doc = app.get(SwaggerUiService).createDocument(app);
+    expect(doc.components?.schemas?.StrictTaskResponseDto).toMatchObject({
+      properties: { id: { type: 'string' }, title: { type: 'string' } },
+      additionalProperties: false,
+    });
+    expect(doc.components?.schemas?.StickerResponseDto).toHaveProperty(
+      'properties.label',
+    );
+  });
+
+  it('resolves forward references in output fields when assembling the app', () => {
+    const task = defineResource({
+      ...model,
+      output: model.output.extend({ extra: z.lazy(() => extra) }),
+      operations: { list: true },
+    });
+    const extra = z.string().optional();
+    const plan = buildAppRegistrationPlan({ resources: [task], repository });
+    expect(plan.entityRegistrations[0].entities).toHaveLength(1);
+  });
+
+  it('rejects outputs and inputs the row cannot store before any write', () => {
+    const plan = (resource: RecordResource) =>
+      buildAppRegistrationPlan({ resources: [resource], repository });
+    const Task = defineEntity(draft.shape);
+    const row = {
+      name: 'Task',
+      entity: Task.extend({ ownerId: z.string() }),
+      owner: 'ownerId',
+    } as const;
+    expect(() =>
+      plan(
+        defineResource({
+          ...row,
+          output: Task.extend({ titel: z.string() }),
+          operations: { create: { input: draft } },
+        }),
+      ),
+    ).toThrow('Task output requires "titel", which the entity does not store.');
+    expect(() =>
+      plan(
+        defineResource({
+          ...row,
+          output: Task,
+          operations: { create: { input: draft.extend({ note: z.string() }) } },
+        }),
+      ),
+    ).toThrow('Task.create input "note" is not stored by the entity.');
+    expect(() =>
+      plan(
+        defineResource({
+          ...row,
+          output: Task.strict(),
+          operations: { create: { input: draft }, update: { input: draft } },
+        }),
+      ),
+    ).not.toThrow();
   });
 
   it('requires strict generated writes that exclude identity and ownership', () => {

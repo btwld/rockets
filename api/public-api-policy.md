@@ -85,6 +85,11 @@ consumer-migration obligations below apply from 1.0 onward.
   `CrudResponsePaginatedDto`, and `CrudInvalidResponseDto` removed. Wire
   shapes are unchanged; the note for consumers is in
   `packages/rockets-server-auth/CHANGELOG.md`.
+- The explicit `defineResource` output type `Projection` accepts any
+  `z.preprocess` over an object. `z.ZodPreprocess<z.ZodObject>` rejected
+  every concrete preprocess, because its reverse transform takes the
+  object input contravariantly. A runtime check still requires a real
+  `z.preprocess`. The change only widens an unreleased type.
 
 ## Updating the report
 

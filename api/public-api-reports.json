@@ -6104,7 +6104,7 @@
       {
         "name": "Projection",
         "kind": "type",
-        "signature": "export type Projection = z.ZodObject | z.ZodPreprocess<z.ZodObject>;",
+        "signature": "export type Projection = z.ZodObject | (z.ZodType<object, unknown> & {\n    readonly in: z.core.$ZodTransform;\n    readonly out: z.ZodObject;\n});",
         "referencedBy": [
           "RecordResource",
           "defineResource"

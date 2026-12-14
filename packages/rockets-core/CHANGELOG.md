@@ -7,11 +7,20 @@
 - `defineResource` accepts a Zod row or mapped class with an explicit
   output, owner policy and generated or custom operations. Endpoint-only
   definitions register no row. `defineEntity` adds a generated UUID.
+  A strict output receives only its declared fields. For a Zod row, input
+  fields and required output fields the row does not store fail at
+  registration time, without running schema defaults or transforms.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve
   deployed table names. Consumers switching exhaustively on `ResourceKind`
   should handle `ResourceKind.Record`.
+
+### Changed
+
+- `unwrapField(...).defaultValue` is read on access, so metadata reads
+  through `unwrapField` and `readFieldMetaDeep` no longer call a default
+  function.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

@@ -6,6 +6,10 @@ import {
 } from '../../../common';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
 import type { ZodResourceManifest } from '../../../zod/zod-resource-contracts';
+import {
+  readFieldMetaDeep,
+  relationPropertyFor,
+} from '../../../zod/field-meta';
 import { resolveRelationTarget } from '../../../zod/schema-registry';
 import { OwnerScopeHook } from '../../hooks/owner-scope.hook';
 import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
@@ -13,6 +17,54 @@ import type { RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
 
 type Entity = Type<PlainLiteralObject>;
+
+// Zod's structural marker for an object key that may be absent. Reading it
+// runs no default, transform or refinement. Without it, Zod rejects a
+// missing key, even for z.unknown() and z.any().
+function acceptsAbsent(field: z.ZodType): boolean {
+  return field._zod.optin === 'optional';
+}
+
+// Wait for app assembly so lazy output fields can reference later declarations.
+// A class can be mapped outside its decorators, so only check Zod rows here.
+function assertWireMatchesEntity({
+  name,
+  entity,
+  output,
+  crud: { operations },
+}: RecordResource): void {
+  if (!(entity instanceof z.ZodObject)) return;
+  const stored = new Set<string>();
+  for (const [key, field] of Object.entries(entity.shape)) {
+    const { compute, relation } = readFieldMetaDeep(field);
+    if (compute !== undefined) continue;
+    stored.add(key);
+    if (relation !== undefined && relation.kind !== 'hasMany') {
+      stored.add(relationPropertyFor(key, relation, `${name}.${key}`));
+    }
+  }
+  if (operations && ('create' in operations || 'update' in operations)) {
+    for (const op of ['create', 'update'] as const) {
+      const input = operations[op]?.input;
+      if (!(input instanceof z.ZodObject)) continue;
+      const key = Object.keys(input.shape).find((key) => !stored.has(key));
+      if (key !== undefined) {
+        throw new Error(
+          `${name}.${op} input "${key}" is not stored by the entity. Add it to the entity or remove it from the input.`,
+        );
+      }
+    }
+  }
+  // A preprocess output is the author's projection and may derive fields.
+  if (!(output instanceof z.ZodObject)) return;
+  for (const [key, field] of Object.entries(output.shape)) {
+    if (!stored.has(key) && !acceptsAbsent(field)) {
+      throw new Error(
+        `${name} output requires "${key}", which the entity does not store. Add it to the entity, make it optional or derive it in a z.preprocess output.`,
+      );
+    }
+  }
+}
 
 // TypeORM evaluates relation thunks after planning. Keep each store's
 // bindings alive for that lookup without sharing them between app boots.
@@ -100,6 +152,7 @@ export function createRecordResourceBuilder(
 
   function buildRecord(resource: RecordResource): CrudResource {
     const { key, owner, crud } = resource;
+    assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
     return buildCrud({
       ...crud,
