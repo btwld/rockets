@@ -1398,11 +1398,28 @@ limited to Rockets-owned resource declarations; use
 actual Nest adapter routes with global prefix, versioning, and hand-written
 controllers applied. Status `204` with an output schema is rejected at define
 time. The return value exposes `authored` (typed pending ops) for inference
-consumers; function handlers get full `ctx` typing — injectable class `handle`
-methods do not (TypeScript method bivariance).
+consumers; function handlers get full `ctx` typing, and an injectable class
+whose `handle` requires more input or params than the operation declares
+fails to compile.
 Class handlers can be passed as `handler: TransferHttpHandler` or explicitly as
 `handler: { useClass: TransferHttpHandler }`; a matching local provider in
 `providers` wins over auto-registration.
+
+**Repository calls.** `ctx.context` is the request's app context (the
+value a CQRS handler gets as `query.context`). Forward it as `ctx` on every
+repository call so the route's hooks, the actor and a `transactional: true`
+transaction apply (§8a).
+
+**On a record.** The same builders declare custom routes on a
+`defineResource` record through `actions: (op) => ({ ... })`, next to its
+generated `operations`. The record applies its owner policy to them: an
+action whose path starts with `:id` gets a row lookup before the handler
+(`404` for a missing or foreign row, `401` without a user on an owned
+record), and repository calls with `ctx.context` are owner-scoped and
+stamped. Per-action `hooks` opt in to more. The record's `acl`, `tags` and
+`decorators` apply to both controllers. See the core README, "Put
+generated routes and actions on one resource". `defineResource({ path,
+actions })` with no record is `operationResource` under another name.
 
 **Auth / ACL.** Resource `public: true` opens the whole controller. On a secured
 resource, mark individual ops with `public: true`. Setting `public: false` on

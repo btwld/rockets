@@ -5,8 +5,9 @@
 ### Added
 
 - `defineResource` accepts a Zod row or mapped class with an explicit
-  output, owner policy and generated or custom operations. Endpoint-only
-  definitions register no row. `defineEntity` adds a generated UUID.
+  output, owner policy, generated `operations` and custom `actions`.
+  Endpoint-only definitions register no row. `defineEntity` adds a
+  generated UUID.
   A strict output receives only its declared fields. For a Zod row, input
   fields and required output fields the row does not store fail at
   registration time, without running schema defaults or transforms.
@@ -16,8 +17,32 @@
   deployed table names. Consumers switching exhaustively on `ResourceKind`
   should handle `ResourceKind.Record`.
 
+- Record actions observe the record's owner policy. An action whose path
+  starts with `:id` looks the row up before its handler runs: a missing or
+  another user's row answers `404`, and an owned record without a signed-in
+  user answers `401`. The actions controller is built at app assembly, so a
+  Zod row and a mapped class share one entity registration. The record's
+  `acl` applies to generated routes and actions alike.
+- `OperationContext.context` is the request's app context. Repository calls
+  that forward it as `ctx` carry the route's hooks, the actor and an open
+  transaction; on a record action they are owner-scoped and stamped.
+  Per-action `hooks` add entity hooks to one action and are checked at boot.
+
 ### Changed
 
+- **Breaking for the unreleased record form.** Custom routes move from
+  `operations` to `actions: (op) => ({ ... })`, built with the
+  `operationResource` builders: `op.read`, `op.write` (POST by default),
+  `op.delete` and `op.sse`. A record's `operations` accepts only `list`,
+  `read`, `create`, `update` and `delete`, and an endpoint-only definition
+  is `defineResource({ path, actions })`. The object form
+  (`{ method, output, handler }`) is removed. Migration: core README,
+  "Migrating an existing resource".
+- `OperationHandler.handle` is a function property. A class handler whose
+  `handle` requires more input or params than its operation declares now
+  fails to compile instead of being accepted by method bivariance.
+- `BoundBuilders` takes an optional third type parameter for fields every
+  builder accepts.
 - `unwrapField(...).defaultValue` is read on access, so metadata reads
   through `unwrapField` and `readFieldMetaDeep` no longer call a default
   function.

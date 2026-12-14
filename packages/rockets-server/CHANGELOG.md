@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Re-exports the `defineResource` record form with `actions` for custom
+  routes, and the `RecordAction`, `RecordActionBuilders`,
+  `RecordActionHooks` and `RecordActions` types. Custom routes on a record
+  move from `operations` to `actions: (op) => ({ ... })`; see the
+  `@concepta/rockets-core` changelog and README for the migration.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed

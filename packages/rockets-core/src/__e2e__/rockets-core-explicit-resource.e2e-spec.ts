@@ -8,16 +8,26 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  ConflictException,
   Global,
+  Inject,
   Injectable,
   Module,
+  UnauthorizedException,
+  type ExecutionContext,
   type INestApplication,
 } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, REQUEST } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
-import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
+import {
+  Where,
+  getDynamicRepositoryToken,
+  type RepositoryInterface,
+} from '@concepta/nestjs-repository';
+import type { AccessControlServiceInterface } from '@concepta/nestjs-access-control';
+import { AccessControl } from 'accesscontrol';
 import request from 'supertest';
 import { Column, DataSource, Entity, PrimaryGeneratedColumn } from 'typeorm';
 import { z } from 'zod';
@@ -29,6 +39,13 @@ import type {
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
+import {
+  EntityHook,
+  PassthroughEntityHookBase,
+} from '../infrastructure/hooks/entity-hook';
+import { InjectDynamicRepository } from '../common';
+import type { OperationContext } from '../domain/interfaces/operation-resource.interface';
+import type { AuthorizedUser } from '../domain/interfaces/auth-user.interface';
 import {
   defineResource,
   type RecordResource,
@@ -86,24 +103,160 @@ const title = z.string().trim().min(1);
 const draft = z.strictObject({ title });
 const Note = defineEntity(draft.shape);
 
+type Draft = z.output<typeof draft>;
+type ById = { id: string };
+
+// Every call a handler receives, so a test can prove one never ran.
+const handled: string[] = [];
+// Every `beforeFindOne` the opt-in hook observed.
+const audited: string[] = [];
+
+@Injectable()
+class Stamp {
+  readonly value = 'graded';
+}
+
+@EntityHook({ entity: NoteEntity })
+@Injectable()
+class AuditNoteHook extends PassthroughEntityHookBase<NoteEntity> {
+  override beforeFindOne(
+    options: Parameters<
+      PassthroughEntityHookBase<NoteEntity>['beforeFindOne']
+    >[0],
+  ) {
+    audited.push('beforeFindOne');
+    return options;
+  }
+}
+
+@Injectable()
+class NoteReader {
+  constructor(
+    @InjectDynamicRepository('note')
+    readonly notes: RepositoryInterface<NoteEntity>,
+  ) {}
+}
+
+// Class handler: Nest DI, the request and the owner-scoped repository.
+@Injectable()
+class GradeNote {
+  constructor(
+    private readonly stamp: Stamp,
+    private readonly reader: NoteReader,
+    @Inject(REQUEST) private readonly req: { headers: Record<string, string> },
+  ) {}
+
+  async handle({ params, input, context }: OperationContext<Draft, ById>) {
+    handled.push('grade:' + params.id);
+    const row = await this.reader.notes.findOne({
+      where: Where.eq<NoteEntity>('id', params.id),
+      ctx: context,
+    });
+    const trace = this.req.headers['x-trace'] ?? '-';
+    return {
+      title: [this.stamp.value, row?.title, input.title, trace].join(' '),
+    };
+  }
+}
+
+// Reads by id through `ctx.context`, bypassing the guard on purpose.
+@Injectable()
+class PeekNote {
+  constructor(private readonly reader: NoteReader) {}
+
+  async handle({ input, context }: OperationContext<{ id: string }>) {
+    const row = await this.reader.notes.findOne({
+      where: Where.eq<NoteEntity>('id', input.id),
+      ctx: context,
+    });
+    return { title: row?.title ?? 'none' };
+  }
+}
+
+@Injectable()
+class ListMine {
+  constructor(private readonly reader: NoteReader) {}
+
+  async handle({ context }: OperationContext) {
+    const rows = await this.reader.notes.find({ ctx: context });
+    return { titles: rows.map((row) => row.title).sort() };
+  }
+}
+
+@Injectable()
+class CreateNote {
+  constructor(private readonly reader: NoteReader) {}
+
+  async handle({ input, context }: OperationContext<Draft>) {
+    const row = await this.reader.notes.create(
+      { title: input.title, ownerId: 'spoofed' },
+      { ctx: context },
+    );
+    if (input.title === 'rollback') {
+      throw new ConflictException('rolled back');
+    }
+    return { id: row.id, title: row.title };
+  }
+}
+
+const created = z.object({ id: z.string(), title: z.string() });
+
 const notes = defineResource({
   name: 'Note',
   entity: NoteEntity,
   owner: 'ownerId',
   output: Note.strict(),
+  providers: [Stamp, NoteReader],
   operations: {
     list: true,
     read: true,
     create: { input: draft },
     update: { input: draft },
     delete: true,
-    shout: {
-      method: 'POST',
+  },
+  actions: (op) => ({
+    shout: op.write({
       input: draft,
       output: draft,
       handler: ({ input }) => ({ title: input.title.toUpperCase() }),
-    },
-  },
+    }),
+    grade: op.write({
+      path: ':id/grade',
+      input: draft,
+      output: draft,
+      handler: GradeNote,
+    }),
+    peek: op.write({
+      acl: false,
+      input: z.object({ id: z.string() }),
+      output: draft,
+      handler: PeekNote,
+    }),
+    audit: op.write({
+      acl: false,
+      input: z.object({ id: z.string() }),
+      output: draft,
+      hooks: [AuditNoteHook],
+      handler: PeekNote,
+    }),
+    mine: op.read({
+      path: 'mine/titles',
+      output: z.object({ titles: z.array(z.string()) }),
+      handler: ListMine,
+    }),
+    quick: op.write({
+      status: 201,
+      input: draft,
+      output: created,
+      handler: CreateNote,
+    }),
+    atomic: op.write({
+      transactional: true,
+      input: draft,
+      output: created,
+      handler: CreateNote,
+    }),
+  }),
 });
 
 // An intentional projection derives a field the row does not store.
@@ -119,18 +272,28 @@ const cards = defineResource({
     Note.extend({ label: z.string() }).strict(),
   ),
   operations: { create: { input: draft }, read: true },
+  actions: (op) => ({
+    // Shared rows: the item lookup still runs, with no owner filter.
+    flip: op.write({
+      path: ':id/flip',
+      output: z.object({ id: z.string() }),
+      handler: ({ params }) => {
+        handled.push('flip:' + params.id);
+        return { id: params.id };
+      },
+    }),
+  }),
 });
 
 const echo = defineResource({
   path: 'echo',
-  operations: {
-    ping: {
-      method: 'GET',
+  actions: (op) => ({
+    ping: op.read({
       public: true,
       output: z.object({ ok: z.boolean() }),
       handler: () => ({ ok: true }),
-    },
-  },
+    }),
+  }),
 });
 
 describe('explicit defineResource write and response contract (e2e)', () => {
@@ -164,6 +327,9 @@ describe('explicit defineResource write and response contract (e2e)', () => {
   });
   beforeEach(async () => {
     await db.getRepository(NoteEntity).clear();
+    await db.getRepository(CardEntity).clear();
+    handled.length = 0;
+    audited.length = 0;
   });
   afterAll(async () => app?.close());
 
@@ -182,6 +348,7 @@ describe('explicit defineResource write and response contract (e2e)', () => {
       request(app.getHttpServer()).get(path).auth(user, { type: 'bearer' }),
   });
   const storedNotes = () => db.getRepository(NoteEntity).find();
+  const randomMissingId = '00000000-0000-4000-8000-000000000000';
 
   it('projects a strict output on create, read, list and edit while storing the owner', async () => {
     const created = await as('user-a')
@@ -212,6 +379,124 @@ describe('explicit defineResource write and response contract (e2e)', () => {
     ]);
     await as('user-a').post('/notes/shout', { title: 'hey' }).expect(200, {
       title: 'HEY',
+    });
+  });
+
+  describe('record actions', () => {
+    const create = async (user: string, title: string) =>
+      z
+        .uuid()
+        .parse((await as(user).post('/notes', { title }).expect(201)).body.id);
+
+    it('looks up the addressed row with the owner policy before an item action', async () => {
+      const id = await create('user-a', 'Essay');
+      await as('user-b')
+        .post(`/notes/${id}/grade`, { title: 'A+' })
+        .expect(404);
+      await request(app.getHttpServer())
+        .post(`/notes/${id}/grade`)
+        .send({ title: 'A+' })
+        .expect(401);
+      await as('user-a')
+        .post(`/notes/${randomMissingId}/grade`, { title: 'A+' })
+        .expect(404);
+      expect(handled).toEqual([]);
+
+      await as('user-a')
+        .post(`/notes/${id}/grade`, { title: 'A+' })
+        .set('x-trace', 't1')
+        .expect(200, { title: 'graded Essay A+ t1' });
+      expect(handled).toEqual([`grade:${id}`]);
+    });
+
+    it('keeps the existence check on a shared record', async () => {
+      const card = await as('user-a').post('/cards', { title: 'Shared' });
+      const id = z.uuid().parse(card.body.id);
+      await as('user-b').post(`/cards/${randomMissingId}/flip`, {}).expect(404);
+      await as('user-b').post(`/cards/${id}/flip`, {}).expect(200, { id });
+      expect(handled).toEqual([`flip:${id}`]);
+    });
+
+    it('scopes and stamps repository calls made with ctx.context', async () => {
+      const mine = await create('user-a', 'Mine');
+      await create('user-b', 'Theirs');
+      await as('user-a')
+        .get('/notes/mine/titles')
+        .expect(200, { titles: ['Mine'] });
+      // A collection action has no guard; the owner hook still scopes it.
+      await as('user-b')
+        .post('/notes/peek', { id: mine })
+        .expect(200, { title: 'none' });
+      await as('user-a')
+        .post('/notes/peek', { id: mine })
+        .expect(200, { title: 'Mine' });
+
+      const quick = await as('user-a')
+        .post('/notes/quick', { title: 'Quick' })
+        .expect(201);
+      const row = await db
+        .getRepository(NoteEntity)
+        .findOneByOrFail({ id: z.uuid().parse(quick.body.id) });
+      expect(row).toEqual({
+        id: quick.body.id,
+        ownerId: 'user-a',
+        title: 'Quick',
+      });
+    });
+
+    it('runs an opt-in hook only on the action that lists it', async () => {
+      const id = await create('user-a', 'Watched');
+      await as('user-a').post('/notes/peek', { id }).expect(200);
+      await as('user-a').get(`/notes/${id}`).expect(200);
+      expect(audited).toEqual([]);
+      await as('user-a')
+        .post('/notes/audit', { id })
+        .expect(200, { title: 'Watched' });
+      expect(audited).toEqual(['beforeFindOne']);
+    });
+
+    it('rolls back a transactional action that writes through ctx.context', async () => {
+      await as('user-a')
+        .post('/notes/atomic', { title: 'rollback' })
+        .expect(409);
+      // Without the transaction the same write stays committed.
+      await as('user-a')
+        .post('/notes/quick', { title: 'rollback' })
+        .expect(409);
+      expect((await storedNotes()).map(({ title }) => title)).toEqual([
+        'rollback',
+      ]);
+      await as('user-a').post('/notes/atomic', { title: 'kept' }).expect(200);
+      expect(await storedNotes()).toHaveLength(2);
+    });
+
+    it('documents bearer auth, the path parameter and named components', () => {
+      const doc = app.get(SwaggerUiService).createDocument(app);
+      const grade = doc.paths['/notes/{id}/grade']?.post;
+      expect(grade?.security).toEqual([{ bearer: [] }]);
+      // Documented exactly like the generated item routes.
+      const itemParam = doc.paths['/notes/{id}'].get?.parameters?.find(
+        (param) => 'name' in param && param.name === 'id',
+      );
+      expect(itemParam).toBeDefined();
+      expect(grade?.parameters).toEqual([itemParam]);
+      const ref = (value: unknown) =>
+        String(Reflect.get(Object(value), '$ref'))
+          .split('/')
+          .pop() ?? '';
+      const body = ref(
+        grade?.requestBody &&
+          'content' in grade.requestBody &&
+          grade.requestBody.content['application/json'].schema,
+      );
+      const response = grade?.responses[200];
+      const out = ref(
+        response &&
+          'content' in response &&
+          response.content?.['application/json'].schema,
+      );
+      expect(doc.components?.schemas?.[body]).toBeDefined();
+      expect(doc.components?.schemas?.[out]).toBeDefined();
     });
   });
 
@@ -440,5 +725,114 @@ describe('explicit defineResource write and response contract (e2e)', () => {
         }).entityRegistrations[0].entities.map(({ entity }) => entity),
       ).toEqual([AnnotatedNote, PlainRow]);
     });
+  });
+});
+
+describe('record actions under access control (e2e)', () => {
+  // `<role>:<id>` bearer tokens.
+  @Injectable()
+  class RoleIdentity implements AuthAdapterInterface {
+    async authenticate(req: AuthRequest): Promise<AuthAttemptResult> {
+      const [role, id] = (extractBearerToken(req) ?? '').split(':');
+      if (!role || !id) return { matched: false };
+      return {
+        matched: true,
+        user: { id, sub: id, userRoles: [{ role: { name: role } }] },
+      };
+    }
+  }
+
+  class Roles implements AccessControlServiceInterface {
+    async getUser(context: ExecutionContext): Promise<unknown> {
+      return context.switchToHttp().getRequest().user;
+    }
+    async getUserRoles(context: ExecutionContext): Promise<string[]> {
+      const user: Pick<AuthorizedUser, 'userRoles'> | undefined = context
+        .switchToHttp()
+        .getRequest().user;
+      if (!user) throw new UnauthorizedException();
+      return user.userRoles?.map(({ role }) => role.name) ?? [];
+    }
+  }
+
+  const rules = new AccessControl();
+  rules.grant('editor').resource('note').createAny().readAny().updateAny();
+  rules.grant('viewer').resource('note').createAny().readAny();
+
+  const guarded = defineResource({
+    name: 'Note',
+    entity: NoteEntity,
+    owner: 'ownerId',
+    output: Note.strict(),
+    acl: { resource: 'note' },
+    operations: { create: { input: draft }, read: true },
+    actions: (op) => ({
+      rename: op.write({
+        path: ':id/rename',
+        acl: 'update',
+        input: draft,
+        output: draft,
+        handler: ({ input }) => ({ title: input.title }),
+      }),
+    }),
+  });
+
+  let app: INestApplication;
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        TypeOrmModule.forRoot({
+          type: 'sqlite',
+          database: ':memory:',
+          entities: [NoteEntity],
+          synchronize: true,
+          dropSchema: true,
+        }),
+        MetaModule,
+        RocketsCoreModule.forRoot({
+          auth: defineAuthAdapter(RoleIdentity),
+          providers: [RoleIdentity],
+          repository: TypeOrmRepositoryModule,
+          resources: [guarded],
+          accessControl: {
+            service: new Roles(),
+            settings: { rules },
+            appFilter: false,
+            enforceGrants: true,
+          },
+          global: true,
+        }),
+      ],
+      providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+  afterAll(async () => app?.close());
+
+  it('applies the record acl to its actions', async () => {
+    const api = request(app.getHttpServer());
+    const note = await api
+      .post('/notes')
+      .auth('viewer:alice', { type: 'bearer' })
+      .send({ title: 'Draft' })
+      .expect(201);
+    const path = `/notes/${z.uuid().parse(note.body.id)}/rename`;
+    await api
+      .post(path)
+      .auth('viewer:alice', { type: 'bearer' })
+      .send({ title: 'Final' })
+      .expect(403);
+    // Granted, yet still owner-scoped.
+    await api
+      .post(path)
+      .auth('editor:bob', { type: 'bearer' })
+      .send({ title: 'Final' })
+      .expect(404);
+    await api
+      .post(path)
+      .auth('editor:alice', { type: 'bearer' })
+      .send({ title: 'Final' })
+      .expect(200, { title: 'Final' });
   });
 });

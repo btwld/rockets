@@ -207,9 +207,15 @@ export type OperationRecord = {
   };
 };
 
+/**
+ * Typed builders handed to an `operations` / `actions` callback. `TExtra`
+ * adds fields an authoring surface accepts on every builder — the record
+ * form of `defineResource` uses it for per-action `hooks`.
+ */
 export interface BoundBuilders<
   TBase extends string,
   TParamsSchema extends z.ZodObject | undefined = undefined,
+  TExtra extends object = {},
 > {
   read<
     TInput extends z.ZodObject | undefined = undefined,
@@ -221,12 +227,14 @@ export interface BoundBuilders<
       TOutput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     InferOut<TOutput>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 
   write<
     TInput extends z.ZodObject | undefined = undefined,
@@ -238,12 +246,14 @@ export interface BoundBuilders<
       TOutput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     InferOut<TOutput>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 
   delete<
     TInput extends z.ZodObject | undefined = undefined,
@@ -255,12 +265,14 @@ export interface BoundBuilders<
       TOutput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     InferOut<TOutput>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 
   sse<
     TInput extends z.ZodObject | undefined = undefined,
@@ -270,12 +282,14 @@ export interface BoundBuilders<
       TInput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     Observable<MessageEvent>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 }
 
 export interface OperationResourceInput<
@@ -497,9 +511,9 @@ function compileOperation(
   };
 }
 
-// Both authoring forms feed the same pending descriptor to compileOperation.
-// Keep the handler identity (and hence the callback's inferred type) intact.
-export function pendingJsonOperation<Handler>(
+// One pending descriptor for every JSON builder. Keep the handler identity
+// (and hence the callback's inferred type) intact.
+function pendingJsonOperation<Handler>(
   builder: Exclude<PendingBuilder, 'sse'>,
   config: Omit<
     SharedBuilderFields<z.ZodObject | undefined, OperationOutputConfig, object>,
@@ -560,7 +574,8 @@ function toPendingSse<
   };
 }
 
-function createBoundBuilders<
+/** The `op` builders; `defineResource` wraps them to carry record hooks. */
+export function createBoundBuilders<
   TBase extends string,
   TParamsSchema extends z.ZodObject | undefined,
 >(): BoundBuilders<TBase, TParamsSchema> {

@@ -42,7 +42,7 @@ import {
   PATH_METADATA,
   SSE_METADATA,
 } from '@nestjs/common/constants';
-import { RuntimeException } from '@concepta/nestjs-core';
+import { RuntimeException, getAppContext } from '@concepta/nestjs-core';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { Transactional, isTransactional } from '@concepta/nestjs-repository';
 import { catchError, isObservable, throwError, type Observable } from 'rxjs';
@@ -887,6 +887,9 @@ function attachOperationMethod(
       request: operationRequest,
       response: { raw: response },
       user,
+      // The interceptors (hooks, actor, transaction) define their overlays
+      // on this same per-request host before the handler runs.
+      context: getAppContext(request),
       signal: deadline.signal,
     };
 

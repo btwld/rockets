@@ -1,9 +1,12 @@
-import type { PlainLiteralObject, Type } from '@nestjs/common';
+import { UseGuards, type PlainLiteralObject, type Type } from '@nestjs/common';
+import { UseHooks } from '@concepta/nestjs-core';
+import { ApiParam } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
   deriveEntityKey,
   type RocketsRepositoryModuleInterface,
 } from '../../../common';
+import type { OperationResource } from '../../../domain/interfaces/operation-resource.interface';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
 import type { ZodResourceManifest } from '../../../zod/zod-resource-contracts';
 import {
@@ -11,12 +14,52 @@ import {
   relationPropertyFor,
 } from '../../../zod/field-meta';
 import { resolveRelationTarget } from '../../../zod/schema-registry';
+import { operationResource } from '../../../zod/zod-operation-resource';
+import { PathScopeGuard } from '../../guards/path-scope.guard';
 import { OwnerScopeHook } from '../../hooks/owner-scope.hook';
 import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
-import type { RecordResource } from '../define-resource';
+import type { RecordAction, RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
 
 type Entity = Type<PlainLiteralObject>;
+
+/** A record's assembled routes and the opt-in hooks its actions declare. */
+export interface BuiltRecord {
+  readonly crud: CrudResource;
+  readonly actions?: OperationResource;
+  readonly hooks: ReadonlyArray<Type>;
+}
+
+// `UseHooks` is a plain `SetMetadata`: a second one on the same method
+// replaces the first. Append instead, so neither the owner policy nor a
+// hand-written `UseHooks` in the action's `decorators` is dropped. Its
+// typing hides the `KEY` that `SetMetadata` attaches, so read it at runtime.
+function hooksMetadataKey(): string {
+  const probe = UseHooks();
+  if ('KEY' in probe && typeof probe.KEY === 'string') return probe.KEY;
+  throw new Error('UseHooks no longer exposes its metadata key.');
+}
+
+function appendHooks(hooks: readonly Type[]): MethodDecorator {
+  const key = hooksMetadataKey();
+  return (_target, _key, descriptor) => {
+    const route: unknown = descriptor.value;
+    if (typeof route !== 'function') return;
+    const existing: unknown = Reflect.getMetadata(key, route);
+    Reflect.defineMetadata(
+      key,
+      [...(Array.isArray(existing) ? existing : []), ...hooks],
+      route,
+    );
+  };
+}
+
+// An item action addresses one row through `:id` in its first segment,
+// like the generated read, update and delete routes.
+function isItemAction(key: string, action: RecordAction): boolean {
+  const path = (action.path ?? key).replace(/^\/+/, '');
+  return path.split('/')[0] === ':id';
+}
 
 // Zod's structural marker for an object key that may be absent. Reading it
 // runs no default, transform or refinement. Without it, Zod rejects a
@@ -150,22 +193,81 @@ export function createRecordResourceBuilder(
     return target;
   }
 
-  function buildRecord(resource: RecordResource): CrudResource {
+  // Built here, after the entity resolves, so a compiled schema and a
+  // mapped class bind the same owner policy through one registration.
+  function buildActions(
+    { key, owner, crud, actions }: RecordResource,
+    ownerHooks: readonly Type[],
+  ): Pick<BuiltRecord, 'actions' | 'hooks'> {
+    if (!actions) return { hooks: [] };
+    const { path } = crud;
+    if (typeof path !== 'string') {
+      throw new Error(`${key} actions need a single resource path.`);
+    }
+    // Missing row, or another user's row: 404 before the handler runs.
+    // An owned record without a signed-in user: 401.
+    const scope = PathScopeGuard.for(
+      'id',
+      key,
+      owner === false ? undefined : owner,
+    );
+    // Documented like the generated item routes.
+    const itemPolicy = [
+      UseGuards(scope),
+      ApiParam({ name: 'id', required: true, type: String }),
+    ];
+    const declared = new Set<Type>();
+    const operations: Record<string, RecordAction> = {};
+    for (const [name, action] of Object.entries(actions.operations)) {
+      const own = action.hooks ?? [];
+      for (const hook of own) declared.add(hook);
+      // The scope guard runs before any guard the action adds. Hooks are
+      // appended last, after any `UseHooks` the action applies itself.
+      const hooks = [...ownerHooks, ...own];
+      operations[name] = {
+        ...action,
+        decorators: [
+          ...(isItemAction(name, action) ? itemPolicy : []),
+          ...(action.decorators ?? []),
+          ...(hooks.length ? [appendHooks(hooks)] : []),
+        ],
+      };
+    }
+    const resource = operationResource({
+      path,
+      acl: crud.acl,
+      tags: crud.tags,
+      decorators: crud.decorators,
+      providers: [
+        ...(actions.providers ?? []),
+        ...new Set([...ownerHooks, ...declared]),
+      ],
+      imports: actions.imports,
+      operations: () => operations,
+    });
+    return { actions: resource, hooks: [...declared] };
+  }
+
+  function buildRecord(resource: RecordResource): BuiltRecord {
     const { key, owner, crud } = resource;
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
-    return buildCrud({
-      ...crud,
-      key,
-      entity,
-      hooks:
-        owner === false
-          ? undefined
-          : [
-              OwnerStampHook.for(entity, owner),
-              OwnerScopeHook.for(entity, owner),
-            ],
-    });
+    const ownerHooks =
+      owner === false
+        ? []
+        : [
+            OwnerStampHook.for(entity, owner),
+            OwnerScopeHook.for(entity, owner),
+          ];
+    return {
+      crud: buildCrud({
+        ...crud,
+        key,
+        entity,
+        hooks: ownerHooks.length ? ownerHooks : undefined,
+      }),
+      ...buildActions(resource, ownerHooks),
+    };
   }
   return { registerSchema, buildRecord };
 }

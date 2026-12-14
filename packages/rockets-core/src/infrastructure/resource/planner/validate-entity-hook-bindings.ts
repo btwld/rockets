@@ -1,4 +1,5 @@
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
+import type { ActionHookBinding } from './app-registration-plan.types';
 import { getEntityHookBinding } from '../../hooks/entity-hook';
 import type { EntityRegistry } from './entity-registry';
 
@@ -34,7 +35,8 @@ import type { EntityRegistry } from './entity-registry';
  *
  * Hooks declared on generated CRUD bundles — resource-level `hooks`,
  * per-operation `operations[op].hooks`, and the composed hooks of
- * recursively-flattened sub-resources (see `CrudResource.meta.hooks`).
+ * recursively-flattened sub-resources (see `CrudResource.meta.hooks`),
+ * plus the opt-in `hooks` of a record's `actions`.
  * **Not** checked: hooks registered as bare providers on a
  * `defineModuleResource({ module: { providers } })` slice, or applied by a
  * hand-written `@UseHooks` on a consumer-owned controller — the planner
@@ -45,7 +47,7 @@ import type { EntityRegistry } from './entity-registry';
  * it is skipped rather than reported.
  */
 export function validateEntityHookBindings(
-  generatedResources: ReadonlyArray<CrudResource>,
+  generatedResources: ReadonlyArray<CrudResource | ActionHookBinding>,
   entityRegistry: EntityRegistry,
 ): void {
   for (const resource of generatedResources) {

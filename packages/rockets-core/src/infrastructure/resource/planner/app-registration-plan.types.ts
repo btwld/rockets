@@ -36,9 +36,18 @@ export function isCrudResource(value: unknown): value is CrudResource {
   );
 }
 
+/** Hooks a record declares on its actions, checked like CRUD hooks. */
+export interface ActionHookBinding {
+  readonly meta: {
+    readonly key: string;
+    readonly hooks: ReadonlyArray<Type>;
+  };
+}
+
 export interface SortedResourceInputs {
   readonly generatedResources: ReadonlyArray<CrudResource>;
   readonly moduleBundles: ReadonlyArray<ModuleResource>;
   readonly operationBundles: ReadonlyArray<OperationResource>;
   readonly manualResources: ReadonlyArray<RocketsResourceConfig>;
+  readonly actionHooks: ReadonlyArray<ActionHookBinding>;
 }

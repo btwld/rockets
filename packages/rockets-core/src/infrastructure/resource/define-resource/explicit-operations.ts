@@ -17,10 +17,12 @@ import type {
 import { readFieldMetaDeep } from '../../../zod/field-meta';
 import { assertEntityIdentity } from '../../../zod/base-entity';
 import {
+  createBoundBuilders,
   operationResource,
-  pendingJsonOperation,
+  type BoundBuilders,
   type OperationRecord,
 } from '../../../zod/zod-operation-resource';
+import type { RocketsEntityHookForResource } from '../../hooks/entity-hook';
 import { defaultPathFromKey } from './defaults';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
@@ -37,26 +39,61 @@ export type Projection =
       readonly out: z.ZodObject;
     });
 
-export interface ActionOptions
-  extends Pick<
-    OperationResourceDefinition,
-    'imports' | 'providers' | 'tags' | 'decorators'
-  > {
-  readonly operations: object;
+/** Options every form shares with its actions controller. */
+export type SharedOptions = Pick<
+  OperationResourceDefinition,
+  'imports' | 'providers' | 'tags' | 'decorators' | 'acl'
+>;
+
+/** Opt-in entity hooks for one record action. */
+export interface RecordActionHooks<
+  Row extends PlainLiteralObject = PlainLiteralObject,
+> {
+  /**
+   * Entity hooks for this action's repository calls made with
+   * `ctx.context`. The owner hooks apply without being listed; nothing
+   * else from the generated CRUD routes does.
+   */
+  readonly hooks?: readonly RocketsEntityHookForResource<Row>[];
 }
 
-export interface EndpointOptions extends ActionOptions {
+/** The `op` builders of a record's `actions` callback. */
+export type RecordActionBuilders<
+  Base extends string,
+  Row extends PlainLiteralObject,
+> = BoundBuilders<Base, undefined, RecordActionHooks<Row>>;
+
+/** One authored record action: the pending operation plus its hooks. */
+export type RecordAction = OperationRecord[string] & RecordActionHooks;
+
+export interface EndpointOptions extends SharedOptions {
   readonly path: string;
   readonly params?: z.ZodObject;
+  readonly actions: (
+    op: BoundBuilders<string, z.ZodObject | undefined>,
+  ) => OperationRecord;
 }
 
-export interface RecordOptions extends ActionOptions {
+export interface RecordOptions extends SharedOptions {
   readonly name: string;
   readonly path?: string;
   readonly owner: string | false;
   readonly entity: Model;
   readonly output: Projection;
   readonly repository?: RocketsRepositoryModuleInterface;
+  readonly operations: object;
+  readonly actions?: (
+    op: RecordActionBuilders<string, PlainLiteralObject>,
+  ) => OperationRecord;
+}
+
+/**
+ * Authored record actions. The controller is built at app assembly, after
+ * the entity resolves, so owner policy and hooks bind to the real class.
+ */
+export interface RecordActions
+  extends Pick<OperationResourceDefinition, 'imports' | 'providers'> {
+  readonly operations: Readonly<Record<string, RecordAction>>;
 }
 
 /** Resolved once per registration plan, after the app selects a repository. */
@@ -68,33 +105,19 @@ export interface RecordResource<
   readonly key: string;
   readonly entity: M;
   readonly output: V;
-  readonly actions?: OperationResource;
+  readonly actions?: RecordActions;
   readonly name: string;
   readonly owner: string | false;
   readonly crud: Pick<
     RocketsResourceDefinition<PlainLiteralObject>,
-    'repository' | 'path' | 'tags' | 'decorators' | 'dto' | 'operations'
+    'repository' | 'path' | 'tags' | 'decorators' | 'acl' | 'dto' | 'operations'
   >;
 }
 
-const actionSchema = z.strictObject({
-  method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-  path: z.string().optional(),
-  public: z.boolean().optional(),
-  status: z.int().min(200).max(299).optional(),
-  summary: z.string().optional(),
-  decorators: z
-    .array(z.custom<MethodDecorator>((v) => typeof v === 'function'))
-    .optional(),
-  input: z.instanceof(z.ZodObject).optional(),
-  output: z.instanceof(z.ZodObject),
-  handler: z.unknown(), // operationResource validates function/class/useClass.
-});
-
 const writeSchema = z.strictObject({ input: z.instanceof(z.ZodObject) });
 
-function normalizeOperations(options: RecordOptions | EndpointOptions) {
-  const { operations } = options;
+function normalizeOperations(options: RecordOptions) {
+  const { name, owner, operations } = options;
   if (
     !operations ||
     typeof operations !== 'object' ||
@@ -107,74 +130,99 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
   const generated: {
     -readonly [K in keyof ResourceOperationsObject]?: ResourceOperationsObject[K];
   } = {};
-  const actions: Record<string, OperationRecord[string]> = Object.create(null);
   for (const [op, value] of Object.entries(operations)) {
-    if ('entity' in options) {
-      const { name, owner } = options;
-      if (op === 'list' || op === 'read' || op === 'delete') {
-        if (value !== true) throw new Error(`${name}.${op} requires true.`);
-        generated[op] = {};
-        continue;
-      }
-      if (op === 'create' || op === 'update') {
-        const parsed = writeSchema.safeParse(value);
-        const input = parsed.data?.input;
-        if (
-          !input ||
-          !(input.def.catchall instanceof z.ZodNever) ||
-          Object.prototype.hasOwnProperty.call(input.shape, 'id') ||
-          (owner !== false &&
-            Object.prototype.hasOwnProperty.call(input.shape, owner))
-        ) {
-          throw new Error(
-            `${name}.${op} requires a strict input excluding id${
-              owner === false ? '' : ` and ${owner}`
-            }.`,
-          );
-        }
-        const label = op === 'create' ? 'Create' : 'Update';
-        generated[op] = {
-          input: withOpenApi(input, `${name}${label}InputDto`),
-        };
-        continue;
-      }
-      if (op === 'replace' || op === 'restore' || op === 'softDelete') {
-        throw new Error(`${name}.${op} is reserved for generated operations.`);
-      }
+    if (op === 'list' || op === 'read' || op === 'delete') {
+      if (value !== true) throw new Error(`${name}.${op} requires true.`);
+      generated[op] = {};
+      continue;
     }
-
-    const parsed = actionSchema.safeParse(value);
-    if (!parsed.success) {
-      throw new Error(
-        `Invalid custom operation: ${op}. ${parsed.error.message}`,
-      );
+    if (op === 'create' || op === 'update') {
+      const parsed = writeSchema.safeParse(value);
+      const input = parsed.data?.input;
+      if (
+        !input ||
+        !(input.def.catchall instanceof z.ZodNever) ||
+        Object.prototype.hasOwnProperty.call(input.shape, 'id') ||
+        (owner !== false &&
+          Object.prototype.hasOwnProperty.call(input.shape, owner))
+      ) {
+        throw new Error(
+          `${name}.${op} requires a strict input excluding id${
+            owner === false ? '' : ` and ${owner}`
+          }.`,
+        );
+      }
+      const label = op === 'create' ? 'Create' : 'Update';
+      generated[op] = {
+        input: withOpenApi(input, `${name}${label}InputDto`),
+      };
+      continue;
     }
-    const { method } = parsed.data;
-    const builder =
-      method === 'GET' ? 'read' : method === 'DELETE' ? 'delete' : 'write';
-    actions[op] = pendingJsonOperation(builder, parsed.data);
+    throw new Error(
+      `${name}.operations.${op} is not a generated operation. Use list, ` +
+        `read, create, update or delete, and declare custom routes in ` +
+        `actions: (op) => ({ ${op}: op.write({ ... }) }).`,
+    );
   }
-  return { generated, actions };
+  return generated;
 }
 
-function buildActions(
-  options: ActionOptions,
-  path: string,
-  actions: OperationRecord,
-  params?: z.ZodObject,
-): OperationResource {
-  if (typeof path !== 'string' || !path.trim()) {
-    throw new Error('A group of operations needs a path.');
+// Builders that remember what they built, so a hand-written object (the
+// removed `{ method, handler }` form) fails here instead of compiling into
+// a route with a guessed method.
+function recordActionBuilders() {
+  const op = createBoundBuilders<string, undefined>();
+  const built = new WeakSet<object>();
+  const keep = <T extends object>(pending: T): T => {
+    built.add(pending);
+    return pending;
+  };
+  const builders: RecordActionBuilders<string, PlainLiteralObject> = {
+    read: (config) => keep({ ...op.read(config), hooks: config.hooks }),
+    write: (config) => keep({ ...op.write(config), hooks: config.hooks }),
+    delete: (config) => keep({ ...op.delete(config), hooks: config.hooks }),
+    sse: (config) => keep({ ...op.sse(config), hooks: config.hooks }),
+  };
+  return { builders, built };
+}
+
+function authorActions(options: RecordOptions): RecordActions | undefined {
+  const { name, owner, actions } = options;
+  if (actions === undefined) {
+    if (options.providers || options.imports) {
+      throw new Error('Custom operation wiring requires a custom operation.');
+    }
+    return undefined;
   }
-  return operationResource({
-    path,
-    params,
-    providers: options.providers,
-    imports: options.imports,
-    tags: options.tags,
-    decorators: options.decorators,
-    operations: () => actions,
-  });
+  if (typeof actions !== 'function') {
+    throw new Error(`${name}.actions must be a function: (op) => ({ ... }).`);
+  }
+  const { builders, built } = recordActionBuilders();
+  const operations: Readonly<Record<string, RecordAction>> = actions(builders);
+  if (
+    !operations ||
+    typeof operations !== 'object' ||
+    !Object.keys(operations).length
+  ) {
+    throw new Error(`${name}.actions must return at least one action.`);
+  }
+  for (const [key, action] of Object.entries(operations)) {
+    if (typeof action !== 'object' || action === null || !built.has(action)) {
+      throw new Error(
+        `${name}.actions.${key} must be built with op.read, op.write, ` +
+          `op.delete or op.sse.`,
+      );
+    }
+    // The owner hooks and the item lookup filter by the signed-in user.
+    // Without one, they cannot scope anything.
+    if (owner !== false && action.public === true) {
+      throw new Error(
+        `${name}.actions.${key} cannot be public: rows are owned by ` +
+          `"${owner}" and only a signed-in user can be scoped to them.`,
+      );
+    }
+  }
+  return { operations, providers: options.providers, imports: options.imports };
 }
 
 function persistedString(field: z.ZodType | undefined): boolean {
@@ -207,11 +255,12 @@ function publicFields(output: Projection): Projection {
 
 const sharedKeys = [
   'path',
-  'operations',
+  'actions',
   'providers',
   'imports',
   'tags',
   'decorators',
+  'acl',
 ];
 
 // Never discard policy or persistence configuration from a different form.
@@ -220,15 +269,44 @@ export function defineExplicitResource(
 ): RecordResource | OperationResource {
   const keys =
     'entity' in options
-      ? [...sharedKeys, 'owner', 'name', 'entity', 'output', 'repository']
+      ? [
+          ...sharedKeys,
+          'operations',
+          'owner',
+          'name',
+          'entity',
+          'output',
+          'repository',
+        ]
       : [...sharedKeys, 'params'];
   const unknown = Object.keys(options).find((key) => !keys.includes(key));
+  if (unknown === 'operations') {
+    throw new Error(
+      'defineResource: operations lists generated record CRUD. Declare ' +
+        'endpoint routes in actions: (op) => ({ ... }).',
+    );
+  }
   if (unknown)
     throw new Error(`defineResource: unsupported option "${unknown}".`);
 
-  const { generated, actions } = normalizeOperations(options);
   if (!('entity' in options)) {
-    return buildActions(options, options.path, actions, options.params);
+    const { path, params, actions } = options;
+    if (typeof path !== 'string' || !path.trim()) {
+      throw new Error('A group of actions needs a path.');
+    }
+    if (typeof actions !== 'function') {
+      throw new Error('defineResource requires actions: (op) => ({ ... }).');
+    }
+    return operationResource({
+      path,
+      params,
+      acl: options.acl,
+      providers: options.providers,
+      imports: options.imports,
+      tags: options.tags,
+      decorators: options.decorators,
+      operations: actions,
+    });
   }
   const { entity, name, owner, output, repository } = options;
   if (typeof name !== 'string' || !name.trim()) {
@@ -261,28 +339,22 @@ export function defineExplicitResource(
       ? name.charAt(0).toLowerCase() + name.slice(1)
       : deriveEntityKey(entity);
   const path = options.path ?? defaultPathFromKey(key);
-  if (!Object.keys(generated).length) {
-    throw new Error(`${name} requires at least one generated operation.`);
-  }
-  const custom = Object.keys(actions).length
-    ? buildActions(options, path, actions)
-    : undefined;
-  if (!custom && (options.providers || options.imports)) {
-    throw new Error('Custom operation wiring requires a custom operation.');
-  }
+  const generated = normalizeOperations(options);
+  const actions = authorActions(options);
   const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
   return {
     kind: ResourceKind.Record,
     key,
     entity,
     output,
-    actions: custom,
+    actions,
     name,
     owner,
     crud: {
       path,
       tags: options.tags,
       decorators: options.decorators,
+      acl: options.acl,
       repository,
       dto: { response },
       operations: generated,

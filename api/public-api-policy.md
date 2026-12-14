@@ -90,6 +90,23 @@ consumer-migration obligations below apply from 1.0 onward.
   every concrete preprocess, because its reverse transform takes the
   object input contravariantly. A runtime check still requires a real
   `z.preprocess`. The change only widens an unreleased type.
+- The unreleased record form of `defineResource` moves custom routes from
+  `operations` to `actions: (op) => ({ ... })`. The mixed
+  `{ method, output, handler }` object form is removed, not aliased, so
+  there is one way to declare a custom route. `RecordResource.actions` now
+  holds the authored actions (`RecordActions`), built at app assembly, and
+  `RecordResource.crud` carries the shared `acl`. `RecordAction`,
+  `RecordActionBuilders`, `RecordActionHooks` and `RecordActions` are
+  exported because the public signatures name them. The endpoint-only form
+  returns `ZodOperationResource`, the `operationResource` result.
+- `OperationContext` gains a required `context` (the request's
+  `AppContextHost`). Core constructs every `OperationContext`; a consumer
+  that builds one by hand for a test must add it. `OperationHandler.handle`
+  becomes a function property so a class handler is checked under
+  `strictFunctionTypes`; a class whose `handle` requires more input or
+  params than its operation declares stops compiling, which is the point.
+  `BoundBuilders` gains a defaulted third type parameter; existing uses
+  are unchanged.
 
 ## Updating the report
 
