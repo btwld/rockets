@@ -277,6 +277,15 @@ that omits `ctx` runs outside it — and with entity hooks disabled. The full
 seam, including how to reach the driver's `EntityManager`, is
 [CONFIGURATION §8a](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md#8a-ctx-and-transactions--the-seam-you-must-not-miss-issue-60).
 
+**SQLite limit.** A SQLite connection has a single query runner, so every
+request shares it, along with any transaction open on it. A rollback in
+one request can discard a write another request made while that
+transaction was open. The same applies to a commit, which can make the
+other request's write permanent. Transactions here are not atomic across
+concurrent requests. A host that shares one SQLite runner must serialize
+overlapping requests until each handler settles. Use a database with a
+connection pool where requests overlap.
+
 ### Diagnose "could not find DataSource element"
 
 `@nestjs/typeorm` uses the `DataSource` **class object** as its DI token, so
