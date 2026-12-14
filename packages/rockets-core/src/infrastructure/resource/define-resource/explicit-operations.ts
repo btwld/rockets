@@ -254,15 +254,24 @@ function isRow(value: unknown): value is Record<string, unknown> {
 // Every output reads stored rows through here. A strict output also rejects
 // each stored column it omits, such as the owner, so it validates only the
 // fields it declares. A preprocess output receives the raw row by design;
-// its declared object sees the author's projection.
+// its declared object sees the author's projection. The projection is
+// cloned from its own definition, so checks chained on it (`.refine()`)
+// and its metadata stay in force.
 function publicFields(output: Projection): z.ZodType {
-  if (!(output instanceof z.ZodObject)) {
+  if (output instanceof z.ZodPipe) {
     const absent = absentWhenNull(output.out);
-    return z.pipe(
-      output.in,
-      z.preprocess((row) => (isRow(row) ? absent(row) : row), output.out),
+    return output.clone(
+      {
+        ...output.def,
+        out: z.preprocess(
+          (row) => (isRow(row) ? absent(row) : row),
+          output.out,
+        ),
+      },
+      { parent: true },
     );
   }
+  if (!(output instanceof z.ZodObject)) return output;
   const absent = absentWhenNull(output);
   if (!(output.def.catchall instanceof z.ZodNever)) {
     return z.preprocess((row) => (isRow(row) ? absent(row) : row), output);

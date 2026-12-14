@@ -192,6 +192,60 @@ const jobs = defineResource({
   },
 });
 
+@Entity('record_ranges')
+class RangeEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'integer' }) low!: number;
+  @Column({ type: 'integer' }) high!: number;
+  @Column({ type: 'varchar', nullable: true }) note!: string | null;
+}
+
+// A refinement chained on the author projection itself, not on its object.
+const ranges = defineResource({
+  name: 'Range',
+  entity: RangeEntity,
+  owner: false,
+  output: z
+    .preprocess(
+      (row) =>
+        typeof row === 'object' && row !== null
+          ? {
+              ...row,
+              span:
+                Number(Reflect.get(row, 'high')) -
+                Number(Reflect.get(row, 'low')),
+            }
+          : row,
+      z.strictObject({
+        id: z.uuid(),
+        low: z.number(),
+        high: z.number(),
+        span: z.number(),
+        note: z.string().optional(),
+      }),
+    )
+    .refine((range) => range.low < range.high, {
+      message: 'low must be below high',
+      path: ['low'],
+    }),
+  operations: {
+    read: true,
+    create: {
+      input: z.strictObject({
+        low: z.int(),
+        high: z.int(),
+        note: z.string().optional(),
+      }),
+    },
+    update: {
+      input: z.strictObject({
+        low: z.int().optional(),
+        high: z.int().optional(),
+      }),
+    },
+  },
+});
+
 describe('explicit defineResource stored-row contract (e2e)', () => {
   let app: INestApplication;
   let db: DataSource;
@@ -202,7 +256,13 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         TypeOrmModule.forRoot({
           type: 'sqlite',
           database: ':memory:',
-          entities: [MemoEntity, DraftEntity, CardEntity, JobEntity],
+          entities: [
+            MemoEntity,
+            DraftEntity,
+            CardEntity,
+            JobEntity,
+            RangeEntity,
+          ],
           synchronize: true,
           dropSchema: true,
         }),
@@ -211,7 +271,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
           auth: defineAuthAdapter(Identity),
           providers: [Identity],
           repository: TypeOrmRepositoryModule,
-          resources: [memos, drafts, cards, jobs],
+          resources: [memos, drafts, cards, jobs, ranges],
           global: true,
         }),
       ],
@@ -222,7 +282,13 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
     db = app.get(DataSource);
   });
   beforeEach(async () => {
-    for (const entity of [MemoEntity, DraftEntity, CardEntity, JobEntity]) {
+    for (const entity of [
+      MemoEntity,
+      DraftEntity,
+      CardEntity,
+      JobEntity,
+      RangeEntity,
+    ]) {
       await db.getRepository(entity).clear();
     }
   });
@@ -350,6 +416,34 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       );
     });
   });
+  describe('a refinement chained on an author projection', () => {
+    const storedRanges = () =>
+      db.query('SELECT id, low, high, note FROM record_ranges');
+
+    it('rejects a created row that breaks it and stores nothing', async () => {
+      const res = await post('/ranges', { low: 4, high: 1 }).expect(400);
+      expect(res.body.message).toBe('low: low must be below high');
+      expect(await storedRanges()).toEqual([]);
+    });
+
+    it('rejects an edit that breaks it and keeps the stored row', async () => {
+      const created = await post('/ranges', { low: 1, high: 4 }).expect(201);
+      const { id } = created.body;
+      expect(created.body).toEqual({ id, low: 1, high: 4, span: 3 });
+      await get(`/ranges/${id}`).expect(200, created.body);
+      const stored = await storedRanges();
+      expect(stored).toEqual([{ id, low: 1, high: 4, note: null }]);
+      await patch(`/ranges/${id}`, { low: 9 }).expect(400);
+      expect(await storedRanges()).toEqual(stored);
+      await patch(`/ranges/${id}`, { high: 9 }).expect(200, {
+        id,
+        low: 1,
+        high: 9,
+        span: 8,
+      });
+    });
+  });
+
   describe('a repository without transactions', () => {
     // A store whose writes could never be rolled back.
     const NoTransactions = {
