@@ -568,6 +568,12 @@
         "signature": "export declare function buildMeController(config: Pick<RocketsUserMetadataConfig, 'updateSchema' | 'responseSchema'>): Type<unknown>;"
       },
       {
+        "name": "createApp",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function createApp(definition: RocketsOptions, nestOptions?: Omit<NestApplicationOptions, 'abortOnError'>): Promise<INestApplication>;"
+      },
+      {
         "name": "createBoundRelation",
         "kind": "function",
         "runtime": true,
