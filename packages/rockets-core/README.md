@@ -365,6 +365,12 @@ one generated operation in a record resource.
   `TaskResponseDtoPaginatedDto` and `TaskCreateInputDto`. The
   `RecordResource` result retains `tasks.key`, `tasks.entity` and
   `tasks.output`.
+- **Stored values**. A SQL store saves an omitted optional field as NULL.
+  The output treats that NULL as absent when it declares the field optional
+  and not nullable, such as `note: z.string().optional()`. This applies to
+  create, read, list and edit responses. A `.nullable()` or `.nullish()`
+  field keeps its `null`. A `z.preprocess` output receives the stored row
+  unchanged, and its declared object applies the same rule.
 - **Actions**. Declare a method, output object and handler for each action.
   Input comes from the query for GET and DELETE and the body for POST,
   PUT and PATCH. The operation key is the default path. Supply `path` to

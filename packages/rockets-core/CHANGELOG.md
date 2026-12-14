@@ -10,6 +10,9 @@
   A strict output receives only its declared fields. For a Zod row, input
   fields and required output fields the row does not store fail at
   registration time, without running schema defaults or transforms.
+  A record output treats a stored NULL as absent for a field it declares
+  optional and not nullable, so an omitted `z.string().optional()` no
+  longer fails reads, lists and edits with a 500 on SQL stores.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve
