@@ -1799,7 +1799,7 @@ describe('defineResource', () => {
       const bundle = defineResource({
         key: 'widget',
         entity: WidgetEntity,
-        path: ['widgets', 'v2/widgets'],
+        path: ['widgets', 'v2/widgets/', '/v3//widgets///'],
         tags: ['Widgets'],
         subResources: {
           parts: defineSubResource({
@@ -1814,13 +1814,14 @@ describe('defineResource', () => {
       const paths = sub.controller.path as readonly string[];
       expect(paths).toContain('widgets/:widgetId/parts');
       expect(paths).toContain('v2/widgets/:widgetId/parts');
+      expect(paths).toContain('/v3//widgets/:widgetId/parts');
     });
 
-    it('strips trailing slash on parent path before composition', async () => {
+    it('strips repeated trailing slashes on the parent path before composition', async () => {
       const bundle = defineResource({
         key: 'widget',
         entity: WidgetEntity,
-        path: 'widgets/',
+        path: 'widgets///',
         tags: ['Widgets'],
         subResources: {
           parts: defineSubResource({

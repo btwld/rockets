@@ -72,8 +72,13 @@ export function materialiseSubResource(args: {
       .replace(/[_\s]+/g, '-')
       .toLowerCase();
 
-  const composePath = (p: string): string =>
-    `${p.replace(/\/+$/, '')}/:${parentParam}/${urlSegment}`;
+  const composePath = (path: string): string => {
+    let end = path.length;
+    while (end > 0 && path[end - 1] === '/') {
+      end--;
+    }
+    return `${path.slice(0, end)}/:${parentParam}/${urlSegment}`;
+  };
   const composedPath: string | string[] = Array.isArray(parentPath)
     ? (parentPath as readonly string[]).map(composePath)
     : composePath(parentPath as string);
