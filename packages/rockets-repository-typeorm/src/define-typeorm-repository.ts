@@ -18,6 +18,9 @@ export function defineTypeOrmRepository<
   return {
     name: 'typeorm-bootstrap',
 
+    // TypeORM reports every mapped column and relation in `metadata`.
+    completeMetadata: true,
+
     // Mapped classes do not need the optional Zod peer. Load the compiler
     // only when a schema row is actually assembled by the planner.
     get entityCompiler() {

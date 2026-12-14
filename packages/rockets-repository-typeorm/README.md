@@ -313,6 +313,14 @@ entry, or a pnpm `resolutions` entry.
 
 Returns a `RepositoryBootstrap` — pass it as `repository` to
 `RocketsCoreModule.forRoot`, `RocketsModule.forRoot`, or `createServer`.
+It sets `completeMetadata: true`: TypeORM reports every mapped column and
+relation. At boot, a `defineResource` record over a mapped class fails if a
+generated input field is unmapped or a required output field is neither
+mapped nor a class getter. TypeORM would otherwise drop that input without
+an error. Embedded objects are not listed. Accept their leaf columns, or
+derive the object in a `z.preprocess` output. The class
+`TypeOrmRepositoryModule` declares no such capability, so its records skip
+this check.
 
 ### Helpers
 

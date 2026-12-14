@@ -427,7 +427,7 @@
         "name": "RocketsRepositoryModuleInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly completeMetadata?: boolean;\n}"
       },
       {
         "name": "RocketsResourceDefinition",
@@ -3061,7 +3061,7 @@
         "name": "RocketsRepositoryModuleInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly completeMetadata?: boolean;\n}"
       },
       {
         "name": "RocketsResourceConfig",
@@ -6804,7 +6804,7 @@
       {
         "name": "RocketsRepositoryModuleInterface",
         "kind": "interface",
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}",
+        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly completeMetadata?: boolean;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityDefinition",
           "ZodResourceDefinition",

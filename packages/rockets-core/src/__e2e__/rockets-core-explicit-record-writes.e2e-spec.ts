@@ -14,7 +14,10 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import {
+  defineTypeOrmRepository,
+  TypeOrmRepositoryModule,
+} from '@concepta/rockets-repository-typeorm';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import { Column, DataSource, Entity, PrimaryGeneratedColumn } from 'typeorm';
@@ -377,6 +380,136 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         operations: { list: true, read: true },
       });
       expect(() => assemble(readOnly)).not.toThrow();
+    });
+  });
+  describe('a mapped class on a store with complete metadata', () => {
+    @Entity('record_mapped_notes')
+    class MappedNote {
+      @PrimaryGeneratedColumn('uuid') id!: string;
+      @Column({ type: 'varchar' }) title!: string;
+      // TypeScript-only: TypeORM neither saves nor loads it.
+      note?: string;
+      get label(): string {
+        return `#${this.title}`;
+      }
+    }
+
+    const draft = z.strictObject({ title: z.string() });
+    const output = z.strictObject({ id: z.uuid(), title: z.string() });
+    const record = (options: {
+      readonly output?: z.ZodObject;
+      readonly input?: z.ZodObject;
+    }) =>
+      defineResource({
+        name: 'MappedNote',
+        entity: MappedNote,
+        owner: false,
+        output: options.output ?? output,
+        operations: {
+          read: true,
+          create: { input: options.input ?? draft },
+          update: { input: (options.input ?? draft).partial() },
+        },
+      });
+    const boot = async (
+      resource: ReturnType<typeof record>,
+      repository:
+        | ReturnType<typeof defineTypeOrmRepository>
+        | typeof TypeOrmRepositoryModule,
+    ) => {
+      const imports =
+        repository === TypeOrmRepositoryModule
+          ? [
+              TypeOrmModule.forRoot({
+                type: 'sqlite',
+                database: ':memory:',
+                entities: [MappedNote],
+                synchronize: true,
+              }),
+            ]
+          : [];
+      const moduleRef = await Test.createTestingModule({
+        imports: [
+          ...imports,
+          MetaModule,
+          RocketsCoreModule.forRoot({
+            auth: defineAuthAdapter(Identity),
+            providers: [Identity],
+            repository,
+            resources: [resource],
+          }),
+        ],
+        providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
+      }).compile();
+      const mapped = moduleRef.createNestApplication();
+      try {
+        await mapped.init();
+      } catch (error) {
+        await mapped.close();
+        throw error;
+      }
+      return mapped;
+    };
+    const typeorm = () =>
+      defineTypeOrmRepository({
+        type: 'sqlite',
+        database: ':memory:',
+        synchronize: true,
+      });
+
+    it('fails at boot for an input the class does not map', async () => {
+      await expect(
+        boot(record({ input: draft.extend({ note: z.string() }) }), typeorm()),
+      ).rejects.toThrow(
+        'MappedNote.create input "note" is not stored by the entity.',
+      );
+    });
+
+    it('fails at boot for a required output the class cannot supply', async () => {
+      await expect(
+        boot(
+          record({ output: output.extend({ titel: z.string() }) }),
+          typeorm(),
+        ),
+      ).rejects.toThrow(
+        'MappedNote output requires "titel", which the entity does not store.',
+      );
+    });
+
+    it('serves mapped fields, getters and optional extras', async () => {
+      const mapped = await boot(
+        record({
+          output: output.extend({
+            label: z.string(),
+            note: z.string().optional(),
+          }),
+        }),
+        typeorm(),
+      );
+      try {
+        const server = mapped.getHttpServer();
+        const created = await request(server)
+          .post('/mapped-notes')
+          .auth('user-a', { type: 'bearer' })
+          .send({ title: 'Plan' })
+          .expect(201);
+        const { id } = created.body;
+        expect(created.body).toEqual({ id, title: 'Plan', label: '#Plan' });
+        await request(server)
+          .get(`/mapped-notes/${id}`)
+          .auth('user-a', { type: 'bearer' })
+          .expect(200, created.body);
+      } finally {
+        await mapped.close();
+      }
+    });
+
+    it('keeps booting a store that does not declare complete metadata', async () => {
+      const mapped = await boot(
+        record({ input: draft.extend({ note: z.string() }) }),
+        TypeOrmRepositoryModule,
+      );
+      await mapped.close();
     });
   });
 });

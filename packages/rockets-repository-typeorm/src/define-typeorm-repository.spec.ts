@@ -36,6 +36,7 @@ describe('defineTypeOrmRepository', () => {
       .spyOn(TypeOrmRepositoryModule, 'forFeature')
       .mockReturnValue(featureModule);
 
+    expect(repository.completeMetadata).toBe(true);
     expect(repository.forFeature(entities)).toBe(featureModule);
     expect(forFeature).toHaveBeenCalledWith(entities);
   });

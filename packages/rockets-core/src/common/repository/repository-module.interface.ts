@@ -17,4 +17,12 @@ import { SchemaEntityCompiler } from './schema-entity-compiler.interface';
 export interface RocketsRepositoryModuleInterface
   extends RepositoryModuleInterface {
   readonly entityCompiler?: SchemaEntityCompiler;
+  /**
+   * Set when each repository this module provides lists every property it
+   * saves and loads in `metadata.columns` and `metadata.relations`. Rockets
+   * then checks a mapped-class record's generated inputs and required
+   * outputs against that metadata at boot. Leave it unset for a store
+   * without a fixed column mapping, such as a document store.
+   */
+  readonly completeMetadata?: boolean;
 }

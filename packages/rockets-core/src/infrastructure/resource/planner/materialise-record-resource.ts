@@ -1,9 +1,16 @@
-import type { PlainLiteralObject, Type } from '@nestjs/common';
+import {
+  Injectable,
+  type OnModuleInit,
+  type PlainLiteralObject,
+  type Type,
+} from '@nestjs/common';
 import { z } from 'zod';
 import {
   deriveEntityKey,
+  InjectDynamicRepository,
   type RocketsRepositoryModuleInterface,
 } from '../../../common';
+import type { RepositoryInterface } from '@concepta/nestjs-repository';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
 import type { ZodResourceManifest } from '../../../zod/zod-resource-contracts';
 import {
@@ -25,29 +32,22 @@ function acceptsAbsent(field: z.ZodType): boolean {
   return field._zod.optin === 'optional';
 }
 
-// Wait for app assembly so lazy output fields can reference later declarations.
-// A class can be mapped outside its decorators, so only check Zod rows here.
-function assertWireMatchesEntity({
-  name,
-  entity,
-  output,
-  crud: { operations },
-}: RecordResource): void {
-  if (!(entity instanceof z.ZodObject)) return;
-  const stored = new Set<string>();
-  for (const [key, field] of Object.entries(entity.shape)) {
-    const { compute, relation } = readFieldMetaDeep(field);
-    if (compute !== undefined) continue;
-    stored.add(key);
-    if (relation !== undefined && relation.kind !== 'hasMany') {
-      stored.add(relationPropertyFor(key, relation, `${name}.${key}`));
-    }
-  }
+interface StoredFields {
+  /** A generated input key the repository saves. */
+  readonly writes: (key: string) => boolean;
+  /** A required output key every loaded row carries. */
+  readonly reads: (key: string) => boolean;
+}
+
+function assertStored(
+  { name, output, crud: { operations } }: RecordResource,
+  { writes, reads }: StoredFields,
+): void {
   if (operations && ('create' in operations || 'update' in operations)) {
     for (const op of ['create', 'update'] as const) {
       const input = operations[op]?.input;
       if (!(input instanceof z.ZodObject)) continue;
-      const key = Object.keys(input.shape).find((key) => !stored.has(key));
+      const key = Object.keys(input.shape).find((key) => !writes(key));
       if (key !== undefined) {
         throw new Error(
           `${name}.${op} input "${key}" is not stored by the entity. Add it to the entity or remove it from the input.`,
@@ -58,12 +58,75 @@ function assertWireMatchesEntity({
   // A preprocess output is the author's projection and may derive fields.
   if (!(output instanceof z.ZodObject)) return;
   for (const [key, field] of Object.entries(output.shape)) {
-    if (!stored.has(key) && !acceptsAbsent(field)) {
+    if (!reads(key) && !acceptsAbsent(field)) {
       throw new Error(
         `${name} output requires "${key}", which the entity does not store. Add it to the entity, make it optional or derive it in a z.preprocess output.`,
       );
     }
   }
+}
+
+// Wait for app assembly so lazy output fields can reference later declarations.
+// A mapped class is checked at boot against its repository's metadata.
+function assertWireMatchesEntity(resource: RecordResource): void {
+  const { name, entity } = resource;
+  if (!(entity instanceof z.ZodObject)) return;
+  const stored = new Set<string>();
+  for (const [key, field] of Object.entries(entity.shape)) {
+    const { compute, relation } = readFieldMetaDeep(field);
+    if (compute !== undefined) continue;
+    stored.add(key);
+    if (relation !== undefined && relation.kind !== 'hasMany') {
+      stored.add(relationPropertyFor(key, relation, `${name}.${key}`));
+    }
+  }
+  const has = (key: string) => stored.has(key);
+  assertStored(resource, { writes: has, reads: has });
+}
+
+function hasGetter(target: object | null, key: string): boolean {
+  for (
+    let proto = target;
+    proto !== null;
+    proto = Object.getPrototypeOf(proto)
+  ) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, key);
+    if (descriptor) return descriptor.get !== undefined;
+  }
+  return false;
+}
+
+/**
+ * Decorators cannot prove a class field is unmapped: an `EntitySchema` or
+ * another source may map it. A repository with complete metadata reports
+ * the real mapping once it exists, so this provider checks the record at
+ * boot. Inputs must be mapped columns or relations. A required output may
+ * also be a getter on the class, which every loaded row answers.
+ */
+function mappedFieldsCheck(resource: RecordResource, entity: Entity): Type {
+  const label = `${resource.name}MappedFieldsCheck`;
+  const Check = {
+    [label]: class implements OnModuleInit {
+      constructor(
+        private readonly repo: RepositoryInterface<PlainLiteralObject>,
+      ) {}
+
+      onModuleInit(): void {
+        const { columns, relations = [] } = this.repo.metadata;
+        const mapped = new Set<string>([
+          ...columns.map(({ name }) => name),
+          ...relations.map(({ name }) => name),
+        ]);
+        assertStored(resource, {
+          writes: (key) => mapped.has(key),
+          reads: (key) => mapped.has(key) || hasGetter(entity.prototype, key),
+        });
+      }
+    },
+  }[label];
+  InjectDynamicRepository(resource.key)(Check, undefined, 0);
+  Injectable()(Check);
+  return Check;
 }
 
 // TypeORM evaluates relation thunks after planning. Keep each store's
@@ -154,10 +217,14 @@ export function createRecordResourceBuilder(
     const { key, owner, crud } = resource;
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
+    const checked =
+      !(resource.entity instanceof z.ZodObject) &&
+      (crud.repository ?? root)?.completeMetadata === true;
     return buildCrud({
       ...crud,
       key,
       entity,
+      ...(checked ? { providers: [mappedFieldsCheck(resource, entity)] } : {}),
       hooks:
         owner === false
           ? undefined

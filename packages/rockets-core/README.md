@@ -358,8 +358,12 @@ one generated operation in a record resource.
   `id` and the owner column. The explicit `output` lists public fields, so
   the stored `ownerId` above stays off the wire, even from a strict output.
   For a Zod row, app assembly rejects an input field or required
-  output field that the row does not store. A mapped class is not checked
-  because decorators cannot prove that a field is unmapped. To derive a
+  output field that the row does not store. Decorators cannot prove that a
+  class field is unmapped. A mapped class is therefore checked at boot,
+  against the mapping its repository reports, when that repository sets
+  `completeMetadata`, as `defineTypeOrmRepository` does. Inputs must be
+  mapped columns or relations. A required output may also be a class
+  getter. Stores without a fixed column mapping skip the check. To derive a
   field, make the output a `z.preprocess` that receives the stored row.
   Rockets names the OpenAPI components, including `TaskResponseDto`,
   `TaskResponseDtoPaginatedDto` and `TaskCreateInputDto`. The
