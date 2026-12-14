@@ -2,6 +2,7 @@ import type { DynamicModule, PlainLiteralObject, Type } from '@nestjs/common';
 import type { CanAccess } from '@concepta/nestjs-access-control';
 import type { RepositoryPersistenceConfig } from '../../../domain/interfaces/repository-persistence.interface';
 import type { RocketsResourceConfig } from '../../../domain/interfaces/rockets-resource.interface';
+import type { RecordResource } from '../define-resource';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
 import type { ModuleResource } from '../../../domain/interfaces/module-resource.interface';
 import type { OperationResource } from '../../../domain/interfaces/operation-resource.interface';
@@ -20,6 +21,7 @@ export interface AppRegistrationPlan {
 }
 
 export type ResourceInput<E extends PlainLiteralObject = PlainLiteralObject> =
+  | RecordResource
   | CrudResource<E>
   | ModuleResource
   | OperationResource

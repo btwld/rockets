@@ -54,7 +54,7 @@ export function buildAppRegistrationPlan(args: {
     moduleBundles,
     operationBundles,
     manualResources,
-  } = sortResourceInputs(args.resources);
+  } = sortResourceInputs(args.resources, args.repository);
 
   const entityRegistry = buildEntityRegistry(
     generatedResources,

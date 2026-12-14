@@ -14,6 +14,15 @@ export interface SchemaEntityCompilerOptions {
    * whatever "where rows live" means for the adapter.
    */
   readonly table: string;
+  /**
+   * Plan-local relation lookup. A compiler that supports lazy relations must
+   * capture this resolver instead of registering or looking up schema targets
+   * globally. Standalone compilers retain their own default when omitted.
+   */
+  readonly resolveRelation?: (
+    target: () => unknown,
+    path: string,
+  ) => Type<PlainLiteralObject>;
 }
 
 /**

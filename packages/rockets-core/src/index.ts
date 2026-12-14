@@ -282,6 +282,8 @@ export type {
 
 // Resource config & definition API
 export type { RocketsResourceConfig } from './domain/interfaces/rockets-resource.interface';
+export { defineEntity } from './zod/base-entity';
+export type { RecordResource } from './infrastructure/resource/define-resource';
 export { defineResource } from './infrastructure/resource/define-resource';
 export {
   defineSubResource,

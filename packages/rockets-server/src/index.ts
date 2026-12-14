@@ -103,6 +103,7 @@ export type {
 
 // ── Declarative resource definition (re-exported from core) ──
 export {
+  defineEntity,
   defineResource,
   defineModuleResource,
   isModuleResource,
@@ -131,6 +132,7 @@ export type {
   RocketsSubResourceDefinition,
   RocketsSubResourceInput,
   CrudResource,
+  RecordResource,
   ModuleResource,
   ModuleResourceEntityEntry,
   DefineModuleResourceInput,

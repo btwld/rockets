@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `defineTypeOrmRepository` supplies its optional schema compiler on
+  demand. Relation targets for the new `defineResource` form resolve inside
+  the app’s registration plan. Standalone compiler calls retain their
+  existing registry.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Release preparation

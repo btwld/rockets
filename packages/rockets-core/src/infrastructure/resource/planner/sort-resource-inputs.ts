@@ -1,7 +1,10 @@
+import type { RocketsRepositoryModuleInterface } from '../../../common';
+import { ResourceKind } from '../../../domain/interfaces/resource-kind.enum';
 import type { RocketsResourceConfig } from '../../../domain/interfaces/rockets-resource.interface';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
 import type { ModuleResource } from '../../../domain/interfaces/module-resource.interface';
 import type { OperationResource } from '../../../domain/interfaces/operation-resource.interface';
+import { createRecordResourceBuilder } from './materialise-record-resource';
 import { isModuleResource } from '../define-module-resource';
 import { isOperationResource } from '../define-operation-resource';
 import {
@@ -12,13 +15,17 @@ import {
 
 export function sortResourceInputs(
   resources: ReadonlyArray<ResourceInput>,
+  repository?: RocketsRepositoryModuleInterface,
 ): SortedResourceInputs {
+  const { buildRecord, registerSchema } =
+    createRecordResourceBuilder(repository);
   const generatedResources: CrudResource[] = [];
   const moduleBundles: ModuleResource[] = [];
   const operationBundles: OperationResource[] = [];
   const manualResources: RocketsResourceConfig[] = [];
 
   const collectGenerated = (bundle: CrudResource): void => {
+    registerSchema(bundle);
     generatedResources.push(bundle);
     for (const sub of bundle.subResources ?? []) {
       collectGenerated(sub);
@@ -26,7 +33,10 @@ export function sortResourceInputs(
   };
 
   for (const definition of resources) {
-    if (isCrudResource(definition)) {
+    if ('kind' in definition && definition.kind === ResourceKind.Record) {
+      collectGenerated(buildRecord(definition));
+      if (definition.actions) operationBundles.push(definition.actions);
+    } else if (isCrudResource(definition)) {
       collectGenerated(definition);
     } else if (isModuleResource(definition)) {
       moduleBundles.push(definition);

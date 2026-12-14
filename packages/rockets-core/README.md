@@ -302,6 +302,118 @@ JWT_SECRET=dev-secret yarn start
 
 ## 3. How-to Guides
 
+### Put generated routes and actions on one resource
+
+Import `defineResource` and `defineEntity` from `@concepta/rockets-core` or
+the `@concepta/rockets` facade. Add the exported `tasks` to the module’s
+`resources` array with the same auth and repository setup as above.
+
+```typescript
+// src/tasks.resource.ts
+import { defineEntity, defineResource } from '@concepta/rockets-core';
+import { z } from 'zod';
+
+const title = z.string().trim().min(1).max(140);
+const status = z.enum(['todo', 'doing', 'done']);
+const Task = defineEntity({ title, status });
+const draft = z.strictObject({ title, status: z.literal('todo').default('todo') });
+
+export const tasks = defineResource({
+  name: 'Task',
+  entity: Task.extend({ ownerId: z.string() }),
+  owner: 'ownerId',
+  output: Task,
+  operations: {
+    list: true,
+    read: true,
+    create: { input: draft },
+    preview: {
+      method: 'POST',
+      input: draft,
+      output: Task.pick({ title: true, status: true }),
+      handler: ({ input }) => input,
+    },
+  },
+});
+```
+
+This creates `GET /tasks`, `GET /tasks/:id`, `POST /tasks` and
+`POST /tasks/preview`. The preview receives the parsed draft and returns
+it without a write. Only declared operations exist. Enable edits with
+`update: { input: patch }` and removal with `delete: true`. Keep at least
+one generated operation in a record resource.
+
+- **Storage**. `defineEntity` adds a generated UUID `id` and returns a Zod
+  object. A plain `z.object` with `id: f.pk()` works too. The planner asks
+  the selected repository for its `entityCompiler` at assembly time.
+  `defineTypeOrmRepository` supplies one automatically. A per-resource
+  `repository` takes precedence. An existing mapped class can replace the
+  Zod row directly and needs no compiler.
+- **Ownership**. Set `owner` to a persisted string field. Generated routes
+  stamp and filter by the authenticated user. Set `owner: false` explicitly
+  for shared rows. They still require authentication by default.
+  **Custom actions must check access to rows themselves.** Use the handler’s
+  `user` when authorizing lookups and writes.
+- **Wire contract**. Generated writes require a strict object that omits
+  `id` and the owner column. The explicit `output` lists public fields, so
+  the stored `ownerId` above stays off the wire, even from a strict output.
+  For a Zod row, app assembly rejects an input field or required
+  output field that the row does not store. A mapped class is not checked
+  because decorators cannot prove that a field is unmapped. To derive a
+  field, make the output a `z.preprocess` that receives the stored row.
+  Rockets names the OpenAPI components, including `TaskResponseDto`,
+  `TaskResponseDtoPaginatedDto` and `TaskCreateInputDto`. The
+  `RecordResource` result retains `tasks.key`, `tasks.entity` and
+  `tasks.output`.
+- **Actions**. Declare a method, output object and handler for each action.
+  Input comes from the query for GET and DELETE and the body for POST,
+  PUT and PATCH. The operation key is the default path. Supply `path` to
+  override it. The handler can be a function, an injectable class with
+  `handle`, or `{ useClass: Handler }`. Use `providers` and `imports` for
+  action dependencies. Resource `tags` and `decorators` apply to both
+  controllers. The planner rejects overlapping routes, including a GET
+  action that could match `GET /tasks/:id`.
+
+For actions alone, supply a path and omit the record options. A path
+schema validates and types the base parameters. This group registers no
+entity and needs no repository.
+
+```typescript
+// src/boards.resource.ts
+import { defineResource } from '@concepta/rockets-core';
+import { z } from 'zod';
+
+const board = z.enum(['work', 'home']);
+export const boards = defineResource({
+  path: 'boards/:board',
+  params: z.object({ board }),
+  operations: {
+    columns: {
+      method: 'GET',
+      output: z.object({ board, columns: z.array(z.string()) }),
+      handler: ({ params }) => ({ board: params.board, columns: ['todo', 'done'] }),
+    },
+  },
+});
+```
+
+#### Migrating an existing resource
+
+Existing class-plus-`dto` definitions keep their defaults and return
+`CrudResource`. To opt in, set `name`, `owner` and `output`, remove `dto`
+and list every route to retain. Keep the class form for custom hooks,
+sub-resources and advanced CRUD options. Keep `operationResource` for
+streaming, transaction options and deadlines.
+
+For a Zod row, the repository key lowercases the first letter of `name`
+and the table appends `s`. For example, `ProjectTask` uses key
+`projectTask`, table `projectTasks` and HTTP path `/project-tasks`.
+The existing `zodResource` default table is `projecttasks`. To preserve a
+deployed table, use a class already mapped to it or keep `zodResource`.
+Changing the HTTP path leaves the table unchanged. Schema relations
+resolve within the same plan and repository. Use an explicit class
+target for an existing mapped entity.
+
 ### Add a non-CRUD feature (controller + service + entity)
 
 Use `defineModuleResource` when a feature needs its own Nest wiring or a
@@ -917,12 +1029,13 @@ The zod-first resource layer ships as the subpath export
 `operationResource`, `bindZodResources`, the `f.*` field helpers,
 `defineZodUserMetadata`, `rocketsFieldMeta`, `rocketsEntityMeta`). `zod` is a
 dependency of core: every resource contract — `defineResource` DTOs
-included — is a named zod schema, and the subpath is where the schema is
-also the source of the entity.
+included — is a named zod schema. Use this subpath for automatic
+projections derived from field metadata.
 
 Entity generation is delegated to a `SchemaEntityCompiler`. The TypeORM
-implementation lives at `@concepta/rockets-repository-typeorm/zod`; bind it
-once at startup:
+implementation lives at `@concepta/rockets-repository-typeorm/zod`. The
+explicit `defineResource` form above uses the repository’s compiler.
+For `zodResource` and `zodSubResource`, bind it once at startup.
 
 ```typescript
 import { bindZodResources } from '@concepta/rockets-core/zod';
@@ -1457,7 +1570,8 @@ stop, throw.
 
 | Symbol                                                  | Purpose                                                                |
 | ------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `defineResource(input)`                                 | CRUD bundle: entity + DTOs + operations + hooks → auto-controller.     |
+| `defineEntity(fields)`                                  | Extensible Zod row with a generated UUID primary key.                  |
+| `defineResource(input)`                                 | Explicit CRUD and actions, standalone actions or class-based CRUD.     |
 | `defineModuleResource(input)`                           | Non-CRUD bundle: entities + Nest module slice.                         |
 | `defineSubResource(input)`                              | Nested resource (e.g. `/pets/:petId/tags`) with path-scope guard.      |
 | `defineOperationResource(input)`                        | Typed non-CRUD endpoints with a generated controller (issue #43).      |
