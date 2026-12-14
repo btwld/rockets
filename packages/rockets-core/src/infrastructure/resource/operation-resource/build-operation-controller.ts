@@ -53,6 +53,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { StandardSchemaV1 } from '@standard-schema/spec';
 import type { z } from 'zod';
 
 import { AuthUser } from '../../../common/auth/auth-user.decorator';
@@ -65,7 +66,7 @@ import type {
   OperationRequest,
   OperationResourceDefinition,
 } from '../../../domain/interfaces/operation-resource.interface';
-import { compileOperationParamsSchema } from './path-params';
+import { compileOperationParams, type OperationParams } from './path-params';
 import { rocketsSchemaValidation } from '../../../common/utils/standard-schema.util';
 import {
   assertNamedSchema,
@@ -80,6 +81,8 @@ import { getHandlerClass, isHandlerFunction } from './is-handler-class';
 
 const logger = new Logger('OperationResource');
 const SWAGGER_API_SECURITY_METADATA = 'swagger/apiSecurity';
+/** `DECORATORS.API_PARAMETERS` — where `@ApiParam()` records an entry. */
+const SWAGGER_API_PARAMETERS_METADATA = 'swagger/apiParameters';
 
 /** Structural view of the native request — avoids coupling core to Express. */
 interface NativeRequest {
@@ -585,13 +588,13 @@ export function buildOperationController(
       : ['operations'];
   const operations = Object.values(definition.operations);
   const uniqueName = controllerClassName(definition.path);
-  // Per route: the base `params` schema extended with every placeholder
-  // it does not name (see `compileOperationParamsSchema`). Compiled
-  // before the class exists, so a bad declaration fails the definition.
-  const paramsSchemas = new Map(
+  // Per route, compiled before the class exists so a bad declaration
+  // (a repeated placeholder) fails the definition. `undefined` keeps the
+  // legacy slot: the resource schema as declared, or none.
+  const routeParams = new Map(
     operations.map((operation) => [
       operation.key,
-      compileOperationParamsSchema(
+      compileOperationParams(
         definition.path,
         definition.paramsSchema,
         operation.path,
@@ -628,7 +631,8 @@ export function buildOperationController(
       OperationResourceController,
       operation,
       uniqueName,
-      paramsSchemas.get(operation.key),
+      definition.paramsSchema,
+      routeParams.get(operation.key),
       bearerAuth,
       handlerAliases,
       aclDecorators[operation.key],
@@ -842,7 +846,8 @@ function attachOperationMethod(
   controllerClass: Type<unknown>,
   operation: CompiledOperationDescriptor,
   controllerName: string,
-  paramsSchema: z.ZodObject | undefined,
+  resourceParamsSchema: z.ZodObject | undefined,
+  routeParams: OperationParams | undefined,
   controllerBearerAuth: boolean,
   handlerAliases: ReadonlyMap<unknown, symbol>,
   aclDecorators: readonly MethodDecorator[] | undefined,
@@ -859,14 +864,17 @@ function attachOperationMethod(
   // arrive. `false` until then so a transactional route can never be
   // treated as an abortable one by accident.
   let settleOnAbort = false;
+  // The schema on the validated-params slot, chosen after the decorators
+  // are applied (an explicit `@ApiParam()` changes what is documented).
+  let paramsSchema: StandardSchemaV1 | undefined = undefined;
   const readsQuery =
     operation.method === 'GET' || operation.method === 'DELETE';
 
   // `body` / `query` / `validatedParams` arrive already validated by the
-  // class-level pipe when the slot carries a schema. `paramsSchema` names
-  // every placeholder of this route, so `validatedParams` is complete;
-  // the raw Nest map underneath only keeps `ctx.params` a superset of
-  // `request.params`.
+  // class-level pipe when the slot carries a schema. For a supported path
+  // template that schema covers every placeholder, so `validatedParams`
+  // is complete; on the legacy slot (unsupported template syntax) the raw
+  // Nest map underneath still carries what the resource schema omits.
   async function routeHandler(
     this: { moduleRef: ModuleRef },
     body: unknown,
@@ -1096,6 +1104,16 @@ function attachOperationMethod(
     methodName,
     1,
   );
+  paramsSchema =
+    routeParams === undefined
+      ? resourceParamsSchema
+      : routeParams.schema(
+          claimExplicitPathParams(
+            routeParams,
+            controllerClass,
+            descriptor.value,
+          ),
+        );
   Param()(proto, methodName, 2);
   (paramsSchema === undefined ? Param() : Param({ schema: paramsSchema }))(
     proto,
@@ -1121,6 +1139,73 @@ function attachOperationMethod(
     ROUTE_HANDLER_PARAMTYPES,
     proto,
     methodName,
+  );
+}
+
+/**
+ * Path placeholders an explicit `@ApiParam()` already documents — on the
+ * operation (`decorators`) or the controller (resource `decorators`).
+ * Swagger lists explicit parameters beside the ones it expands from the
+ * params schema without merging them, so a placeholder documented both
+ * ways appeared twice. The explicit entry wins: it keeps its description
+ * and its own `schema` / `type` when it declares one, gains the generated
+ * value schema when it does not, and is required like every path param.
+ * Method-level entries are completed in place; a controller-level entry
+ * is shared by every operation and is left as written.
+ */
+function claimExplicitPathParams(
+  routeParams: OperationParams,
+  controllerClass: Type<unknown>,
+  method: unknown,
+): ReadonlySet<string> {
+  const claimed = new Set<string>();
+  const readPathNames = (target: object): void => {
+    const entries: unknown = Reflect.getMetadata(
+      SWAGGER_API_PARAMETERS_METADATA,
+      target,
+    );
+    if (!Array.isArray(entries)) return;
+    for (const entry of entries) {
+      if (isExplicitPathParam(entry, routeParams)) claimed.add(entry.name);
+    }
+  };
+  readPathNames(controllerClass);
+  if (typeof method !== 'function') return claimed;
+  readPathNames(method);
+
+  const entries: unknown = Reflect.getMetadata(
+    SWAGGER_API_PARAMETERS_METADATA,
+    method,
+  );
+  if (Array.isArray(entries)) {
+    Reflect.defineMetadata(
+      SWAGGER_API_PARAMETERS_METADATA,
+      entries.map((entry: unknown) => {
+        if (!isExplicitPathParam(entry, routeParams)) return entry;
+        const declaresValue = 'schema' in entry || 'type' in entry;
+        const schema = declaresValue
+          ? undefined
+          : routeParams.describe(entry.name);
+        return schema === undefined
+          ? { ...entry, required: true }
+          : { ...entry, required: true, schema };
+      }),
+      method,
+    );
+  }
+  return claimed;
+}
+
+function isExplicitPathParam(
+  entry: unknown,
+  routeParams: OperationParams,
+): entry is { readonly name: string; readonly in: 'path' } {
+  return (
+    typeof entry === 'object' &&
+    entry !== null &&
+    Reflect.get(entry, 'in') === 'path' &&
+    typeof Reflect.get(entry, 'name') === 'string' &&
+    routeParams.placeholders.includes(String(Reflect.get(entry, 'name')))
   );
 }
 

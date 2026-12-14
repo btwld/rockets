@@ -257,3 +257,74 @@ operationResource({
     }),
   }),
 });
+
+// Suffix placeholders: both names are keys, and declared keys keep their
+// schema output (no phantom `fileId.:ext`).
+type _SuffixParams = ExpectTrue<
+  AssertEqual<PathParams<'files/:fileId.:ext'>, { fileId: string; ext: string }>
+>;
+operationResource({
+  path: 'files/:fileId.:ext',
+  params: z.strictObject({ fileId: z.coerce.number(), ext: z.string() }),
+  operations: (op) => ({
+    show: op.read({
+      path: '',
+      output: false,
+      handler: (ctx) => {
+        const fileId: number = ctx.params.fileId;
+        const ext: string = ctx.params.ext;
+        // @ts-expect-error — no phantom key from the suffix
+        void ctx.params['fileId.:ext'];
+        void fileId;
+        void ext;
+        return undefined;
+      },
+    }),
+  }),
+});
+
+// Unsupported template syntax types no generated params (runtime keeps
+// the raw values on `ctx.request.params`).
+type _OptionalGroup = ExpectTrue<
+  AssertEqual<PathParams<'notes{/:noteId}'>, {}>
+>;
+type _Wildcard = ExpectTrue<AssertEqual<PathParams<'files/*path'>, {}>>;
+type _NonAscii = ExpectTrue<AssertEqual<PathParams<'menu/:café'>, {}>>;
+
+// An explicit catchall types undeclared placeholders with its output.
+operationResource({
+  path: 'posts/:postId',
+  params: z.object({ postId: z.uuid() }).catchall(z.coerce.number()),
+  operations: (op) => ({
+    page: op.read({
+      path: 'pages/:page',
+      output: false,
+      handler: (ctx) => {
+        const page: number = ctx.params.page;
+        const postId: string = ctx.params.postId;
+        void page;
+        void postId;
+        return undefined;
+      },
+    }),
+  }),
+});
+
+// Optional / defaulted base fields stay accepted (documented as required).
+operationResource({
+  path: 'posts/:postId',
+  params: z.object({ postId: z.string().default('x') }),
+  operations: (op) => ({
+    note: op.read({
+      path: 'notes/:noteId',
+      output: false,
+      handler: (ctx) => {
+        const postId: string = ctx.params.postId;
+        const noteId: string = ctx.params.noteId;
+        void postId;
+        void noteId;
+        return undefined;
+      },
+    }),
+  }),
+});

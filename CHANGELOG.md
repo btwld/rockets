@@ -29,14 +29,18 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   placeholders no schema named — the child segment, or every placeholder
   of a route with no `params` (`kanban-cards/:id/edit`) — were missing
   from OpenAPI. Each `operationResource` / endpoint `defineResource` route
-  now validates the base schema extended with its undeclared placeholders
-  as required strings, parsing each field once, and documents one
-  required path parameter per placeholder. `ctx.params` keeps child
-  placeholders as `string` under a loose or catchall base, where they used
-  to type as `unknown`. **Migration:** a `params` field that is optional or
-  defaulted, or a placeholder name used on both the resource path and an
-  operation path, now fails at define time; make the field required or
-  rename the placeholder.
+  now runs the base schema on its own keys only and validates every other
+  placeholder with the base's explicit catchall or as a required string,
+  each part once and async-first. It documents one required path
+  parameter per placeholder, merged with an explicit `@ApiParam()` when one
+  names it. `ctx.params` types child placeholders as `string` (or the
+  catchall output) under a loose or catchall base, where they used to type
+  as `unknown`, and `files/:fileId.:ext` now types both keys instead of a
+  `fileId.:ext` key. Path syntax outside `:name` placeholders (optional
+  groups, wildcards, quoted or non-ASCII names) keeps its previous
+  runtime and is not typed or documented; see `CONFIGURATION.md` §6a.
+  **Migration:** a placeholder name repeated in one route (`posts/:id` +
+  `notes/:id`, or `:id-:id`) now fails at define time — rename one.
 
 ## [0.1.0-alpha.3] - 2026-09-23
 

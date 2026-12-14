@@ -37,46 +37,195 @@ type InferOut<TOutput> = [TOutput] extends [false]
 type OperationOutputSchema = z.ZodObject | z.ZodArray;
 type OperationOutputConfig = OperationOutputSchema | false;
 
+type NameStartChar =
+  | 'a'
+  | 'b'
+  | 'c'
+  | 'd'
+  | 'e'
+  | 'f'
+  | 'g'
+  | 'h'
+  | 'i'
+  | 'j'
+  | 'k'
+  | 'l'
+  | 'm'
+  | 'n'
+  | 'o'
+  | 'p'
+  | 'q'
+  | 'r'
+  | 's'
+  | 't'
+  | 'u'
+  | 'v'
+  | 'w'
+  | 'x'
+  | 'y'
+  | 'z'
+  | 'A'
+  | 'B'
+  | 'C'
+  | 'D'
+  | 'E'
+  | 'F'
+  | 'G'
+  | 'H'
+  | 'I'
+  | 'J'
+  | 'K'
+  | 'L'
+  | 'M'
+  | 'N'
+  | 'O'
+  | 'P'
+  | 'Q'
+  | 'R'
+  | 'S'
+  | 'T'
+  | 'U'
+  | 'V'
+  | 'W'
+  | 'X'
+  | 'Y'
+  | 'Z'
+  | '_'
+  | '$';
+type NameChar =
+  | NameStartChar
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9';
+type PlaceholderDelimiter =
+  | '/'
+  | '.'
+  | '-'
+  | '~'
+  | ','
+  | ';'
+  | '='
+  | '@'
+  | '&'
+  | '%';
+type UnsupportedTemplateChar =
+  | '{'
+  | '}'
+  | '*'
+  | '\\'
+  | '"'
+  | '('
+  | ')'
+  | '['
+  | ']'
+  | '+'
+  | '?'
+  | '!';
+
+/** `[name, rest]` of a placeholder body, or `false` outside the grammar. */
+type ReadPlaceholder<
+  S extends string,
+  Name extends string = '',
+> = S extends `${infer C}${infer Rest}`
+  ? C extends NameChar
+    ? ReadPlaceholder<Rest, `${Name}${C}`>
+    : C extends PlaceholderDelimiter
+    ? [Name, S]
+    : false
+  : [Name, ''];
+
+/**
+ * Placeholder names of a template, or `false` when it uses syntax outside
+ * the supported grammar — the same rules as the runtime
+ * `parsePathTemplate`.
+ */
+type PlaceholderNames<
+  S extends string,
+  Found extends string = never,
+> = S extends `${string}${UnsupportedTemplateChar}${string}`
+  ? false
+  : S extends `${string}:${infer After}`
+  ? After extends `${NameStartChar}${string}`
+    ? ReadPlaceholder<After> extends [
+        infer Name extends string,
+        infer Rest extends string,
+      ]
+      ? PlaceholderNames<Rest, Found | Name>
+      : false
+    : false
+  : Found;
+
 /**
  * Extract `:param` names from a path template into a string-record type.
  * Decision (#50): keys map to path segments verbatim (no kebab-case).
+ * `:fileId.:ext` yields `fileId` and `ext`. A template outside the
+ * supported grammar (optional groups, wildcards, quoted or non-ASCII
+ * names) yields `{}`: no generated params are typed or validated for it,
+ * and its raw values stay on `ctx.request.params`.
  */
 export type PathParams<S extends string> = string extends S
   ? Record<string, string>
-  : S extends `${string}:${infer Param}/${infer Rest}`
-  ? { [K in Param | keyof PathParams<`/${Rest}`>]: string }
-  : S extends `${string}:${infer Param}`
-  ? { [K in Param]: string }
-  : {};
+  : PlaceholderNames<S> extends infer Names
+  ? [Names] extends [false]
+    ? {}
+    : { [K in Names & string]: string }
+  : never;
 
 type MergeParams<A, B> = Omit<A, keyof B> & B;
 
 /**
- * The base schema's output, limited to the base path's placeholders. A
- * loose or catchall base carries an index signature in its output; kept,
- * it would swallow (`Omit<…, string>`) every operation-path placeholder.
+ * The base schema's output, minus any index signature. A loose or
+ * catchall base carries one; kept, `Omit<…, string>` would swallow every
+ * operation-path placeholder. Declared keys always survive — runtime
+ * already requires each to be a base placeholder.
  */
-type ParamsFromSchema<
-  TParamsSchema extends z.ZodObject | undefined,
-  TPlaceholder extends PropertyKey,
-> = [TParamsSchema] extends [z.ZodObject]
+type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [
+  TParamsSchema,
+] extends [z.ZodObject]
   ? {
-      [K in keyof z.output<TParamsSchema> as K extends TPlaceholder
-        ? K
-        : never]: z.output<TParamsSchema>[K];
+      [K in keyof z.output<TParamsSchema> as string extends K
+        ? never
+        : number extends K
+        ? never
+        : symbol extends K
+        ? never
+        : K]: z.output<TParamsSchema>[K];
     }
   : {};
+
+/**
+ * Value type of a placeholder the base schema does not declare: the
+ * output of the base's explicit `.catchall(schema)`, or `string` (no
+ * catchall, strict, or loose — `unknown` — base).
+ */
+type UndeclaredParam<TParamsSchema extends z.ZodObject | undefined> = [
+  TParamsSchema,
+] extends [z.ZodObject]
+  ? string extends keyof z.output<TParamsSchema>
+    ? unknown extends z.output<TParamsSchema>[string]
+      ? string
+      : z.output<TParamsSchema>[string]
+    : string
+  : string;
 
 export type EffectiveParams<
   TBase extends string,
   TOpPath extends string,
   TParamsSchema extends z.ZodObject | undefined,
 > = MergeParams<
-  PathParams<TBase>,
-  MergeParams<
-    PathParams<TOpPath>,
-    ParamsFromSchema<TParamsSchema, keyof PathParams<TBase>>
-  >
+  {
+    [K in
+      | keyof PathParams<TBase>
+      | keyof PathParams<TOpPath>]: UndeclaredParam<TParamsSchema>;
+  },
+  ParamsFromSchema<TParamsSchema>
 >;
 
 type ReadMethod = 'GET';

@@ -1388,15 +1388,26 @@ export const petTransfer = operationResource({
 follows HTTP method (`GET`/`DELETE` → query; body otherwise). **`output` is
 required** — pass a schema (validated + documented) or `output: false`
 (explicit opt-out). Optional resource-level `params: z.object({...})`
-validates named path params at request time (400). Keys must be required
-`:params` on the resource `path` (`.optional()` / `.default()` fail at
-define time). Every placeholder the schema does not name — an operation
-path's own (`notes/:noteId`), or a base one it leaves out — is a required
-string: each route validates `{ ...params, noteId: z.string() }` (via
-`safeExtend`), so a strict base accepts the child segment, each base field
-and the base's object-level checks run once, and `ctx.params` types it as
-`string`. The same name on the resource path and an operation path fails
-at define time.
+validates named path params at request time (400). Keys must be `:params`
+on the resource `path`. Every placeholder the schema does not name — an
+operation path's own (`notes/:noteId`), or a base one it leaves out — is
+validated by the base's explicit `.catchall(schema)` when it has one, and
+as a required string otherwise; `ctx.params` types it the same way. The
+base schema parses **only its own keys**, so a strict base, its
+refinements and its overwrites never see a child placeholder. Each part
+parses once and async-first, so an async transform runs once per request.
+A placeholder name repeated anywhere in the route (`posts/:id` +
+`notes/:id`, or `:id-:id`) fails at define time.
+
+**Supported path syntax.** Generated params cover literal text plus
+`:name` placeholders, where `name` is an ASCII identifier
+(`[A-Za-z_$][A-Za-z0-9_$]*`) ended by the path end or one of
+`/ . - ~ , ; = @ & %` — so `files/:fileId.:ext` is two placeholders.
+Other `path-to-regexp` syntax — optional groups (`notes{/:noteId}`),
+wildcards (`*path`), quoted names, escapes, non-ASCII names (`:café`) —
+keeps the previous behavior: the `params` schema as declared (or none) on
+the whole params map, no generated path parameters, and no typed
+`ctx.params` keys; read those values from `ctx.request.params`.
 Structured cross-resource route collisions with CRUD/Sub fail in
 `buildAppRegistrationPlan` (not silently at runtime). This planner check is
 limited to Rockets-owned resource declarations; use
@@ -1499,11 +1510,14 @@ boundary should do quietly. A MISSING body is still `{}`, so a `POST` with no
 payload against an all-optional `input` stays legal.
 
 **OpenAPI.** A body input is a named component
-(`<Resource>_<Method>_<Key>Input`,
-`$ref`'d from the request body); a query input is documented one
-parameter per property, and every route documents exactly one required
-path parameter per placeholder (the `params` field schema where one is
-declared, `type: string` otherwise); the response `$ref`s
+(`<Resource>_<Method>_<Key>Input`, `$ref`'d from the request body); a query
+input is documented one parameter per property, and every route with supported
+path syntax documents exactly one required path parameter per placeholder (the
+`params` field schema where one is declared — required even when the field is
+`.optional()` / `.default()` — the catchall or `type: string` otherwise). A
+placeholder an explicit `@ApiParam({ name })` in `decorators` already
+documents keeps that single entry: its description stays, and it gains the
+generated value schema when it declares none; the response `$ref`s
 `<Resource>_<Method>_<Key>Output`. Two schemas that would claim the same
 component id fail at boot. The id is derived from the resource path, the
 method, the operation key and the operation's own path, and that transform

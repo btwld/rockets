@@ -4,6 +4,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ApiParam } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { z } from 'zod';
@@ -94,6 +95,29 @@ const posts = operationResource({
       output: z.object({ id: z.string(), published: z.boolean() }),
       handler: PublishPostHandler,
     }),
+    archive: op.write({
+      path: ':id/archive',
+      output: z.object({ id: z.string() }),
+      decorators: [ApiParam({ name: 'id', description: 'Post ID' })],
+      handler: (ctx) => {
+        hit('posts.archive');
+        return { id: ctx.params.id };
+      },
+    }),
+    // Outside the supported template grammar: no generated params, the
+    // raw values reach the handler exactly as before.
+    drafts: op.read({
+      path: 'drafts{/:draftId}',
+      output: z.object({ draftId: z.string().nullable() }),
+      handler: (ctx) => ({
+        draftId: ctx.request.params['draftId'] ?? null,
+      }),
+    }),
+    menu: op.read({
+      path: 'menu/:café',
+      output: z.object({ item: z.string().nullable() }),
+      handler: (ctx) => ({ item: ctx.request.params['café'] ?? null }),
+    }),
   }),
 });
 
@@ -101,7 +125,7 @@ const postNotes = operationResource({
   path: 'posts/:postId',
   public: true,
   params: z.strictObject({
-    postId: z.uuid().transform((value) => {
+    postId: z.uuid().transform(async (value) => {
       hit('postId.parse');
       return value;
     }),
@@ -126,9 +150,11 @@ const postNotes = operationResource({
 const sessions = operationResource({
   path: 'sessions/:sessionId',
   public: true,
-  params: z.strictObject({ sessionId: z.uuid() }).refine(() => {
+  // The refinement only accepts its OWN keys: it must never see a child
+  // placeholder such as `:noteId`.
+  params: z.strictObject({ sessionId: z.uuid() }).refine(async (row) => {
     hit('session.refine');
-    return true;
+    return Object.keys(row).length === 1;
   }),
   operations: (op) => ({
     show: op.read({
@@ -188,11 +214,72 @@ const teamMembers = operationResource({
   }),
 });
 
+const tags = operationResource({
+  path: 'tags/:tagId',
+  public: true,
+  params: z.object({ tagId: z.uuid() }).catchall(
+    z
+      .string()
+      .min(3)
+      .transform((value) => {
+        hit('tag.catchall');
+        return value.toUpperCase();
+      }),
+  ),
+  operations: (op) => ({
+    child: op.read({
+      path: 'children/:child',
+      output: z.object({ tagId: z.string(), child: z.string() }),
+      handler: (ctx) => {
+        hit('tags.child');
+        return { tagId: ctx.params.tagId, child: ctx.params.child };
+      },
+    }),
+  }),
+});
+
+const files = operationResource({
+  path: 'files/:fileId.:ext',
+  public: true,
+  params: z.strictObject({
+    fileId: z.coerce.number().int(),
+    ext: z.enum(['txt', 'md']),
+  }),
+  operations: (op) => ({
+    show: op.read({
+      path: '',
+      output: z.object({ fileId: z.number(), ext: z.string() }),
+      handler: (ctx) => ({ fileId: ctx.params.fileId, ext: ctx.params.ext }),
+    }),
+  }),
+});
+
+const boards = operationResource({
+  path: 'boards/:boardId',
+  public: true,
+  params: z.object({ boardId: z.string().min(2).default('main') }),
+  operations: (op) => ({
+    column: op.read({
+      path: 'columns/:columnId',
+      output: z.object({ boardId: z.string(), columnId: z.string() }),
+      handler: (ctx) => ({
+        boardId: ctx.params.boardId,
+        columnId: ctx.params.columnId,
+      }),
+    }),
+  }),
+});
+
 interface PathParameter {
   readonly name?: string;
   readonly in?: string;
   readonly required?: boolean;
-  readonly schema?: { readonly type?: string; readonly format?: string };
+  readonly description?: string;
+  readonly schema?: {
+    readonly type?: string;
+    readonly format?: string;
+    readonly minLength?: number;
+  };
 }
 
 describe('operation path params (base + operation placeholders)', () => {
@@ -211,7 +298,16 @@ describe('operation path params (base + operation placeholders)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(SimpleAuthProvider),
           providers: [SimpleAuthProvider],
-          resources: [kanbanCards, posts, postNotes, sessions, teamMembers],
+          resources: [
+            kanbanCards,
+            posts,
+            postNotes,
+            sessions,
+            teamMembers,
+            tags,
+            files,
+            boards,
+          ],
           global: true,
         }),
       ],
@@ -319,6 +415,62 @@ describe('operation path params (base + operation placeholders)', () => {
       ]);
       expect(calls['teams.member']).toBe(1);
     });
+
+    it('applies an explicit base catchall once to the child placeholder', async () => {
+      await request(app.getHttpServer())
+        .get(`/tags/${ORG_ID}/children/abc`)
+        .expect(200)
+        .expect({ tagId: ORG_ID, child: 'ABC' });
+      expect(calls['tag.catchall']).toBe(1);
+      const res = await request(app.getHttpServer())
+        .get(`/tags/${ORG_ID}/children/ab`)
+        .expect(400);
+      expect(res.body.details).toEqual([
+        expect.objectContaining({ path: ['child'] }),
+      ]);
+      expect(calls['tags.child']).toBe(1);
+    });
+
+    it('reads two placeholders from one segment (`:fileId.:ext`)', async () => {
+      await request(app.getHttpServer())
+        .get('/files/7.md')
+        .expect(200)
+        .expect({ fileId: 7, ext: 'md' });
+      await request(app.getHttpServer()).get('/files/7.exe').expect(400);
+    });
+
+    it('keeps the raw runtime of unsupported template syntax', async () => {
+      await request(app.getHttpServer())
+        .get('/posts/drafts')
+        .expect(200)
+        .expect({ draftId: null });
+      await request(app.getHttpServer())
+        .get('/posts/drafts/d-1')
+        .expect(200)
+        .expect({ draftId: 'd-1' });
+      await request(app.getHttpServer())
+        .get('/posts/menu/latte')
+        .expect(200)
+        .expect({ item: 'latte' });
+    });
+
+    it('accepts a defaulted base field and still validates it', async () => {
+      await request(app.getHttpServer())
+        .get('/boards/b1/columns/c1')
+        .expect(200)
+        .expect({ boardId: 'b1', columnId: 'c1' });
+      await request(app.getHttpServer())
+        .get('/boards/b/columns/c1')
+        .expect(400);
+    });
+
+    it('validates a placeholder documented by an explicit @ApiParam', async () => {
+      await request(app.getHttpServer())
+        .post('/posts/p-1/archive')
+        .expect(200)
+        .expect({ id: 'p-1' });
+      expect(calls['posts.archive']).toBe(1);
+    });
   });
 
   describe('OpenAPI', () => {
@@ -349,6 +501,27 @@ describe('operation path params (base + operation placeholders)', () => {
         },
       ],
       [
+        '/tags/{tagId}/children/{child}',
+        'get',
+        {
+          tagId: { type: 'string', format: 'uuid' },
+          child: { type: 'string', minLength: 3 },
+        },
+      ],
+      [
+        '/files/{fileId}.{ext}',
+        'get',
+        { fileId: { type: 'integer' }, ext: { type: 'string' } },
+      ],
+      [
+        '/boards/{boardId}/columns/{columnId}',
+        'get',
+        {
+          boardId: { type: 'string', minLength: 2 },
+          columnId: { type: 'string' },
+        },
+      ],
+      [
         '/orgs/{orgId}/teams/{teamId}/members/{memberId}',
         'get',
         {
@@ -372,5 +545,27 @@ describe('operation path params (base + operation placeholders)', () => {
         }
       },
     );
+
+    it('keeps one entry with the explicit @ApiParam description', () => {
+      const params = pathParams('/posts/{id}/archive', 'post');
+      expect(params).toEqual([
+        expect.objectContaining({
+          name: 'id',
+          description: 'Post ID',
+          required: true,
+          schema: expect.objectContaining({ type: 'string' }),
+        }),
+      ]);
+    });
+
+    it('generates no path parameters for unsupported template syntax', () => {
+      const routes = Object.keys(paths).filter(
+        (route) => route.includes('drafts') || route.includes('menu'),
+      );
+      expect(routes.length).toBeGreaterThan(0);
+      for (const route of routes) {
+        expect(pathParams(route, 'get')).toEqual([]);
+      }
+    });
   });
 });
