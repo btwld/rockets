@@ -4,6 +4,7 @@ import {
   type RepositoryFindOptions,
   Where,
 } from '@concepta/nestjs-repository';
+import { deriveEntityKey } from '../../common';
 import { getActor } from '../../utils/get-actor.helper';
 import {
   EntityHook,
@@ -147,10 +148,10 @@ export class OwnerScopeHook<
 
 /**
  * Registry of generated `OwnerScopeHook` subclasses keyed by
- * `(entityClass, column)`. NestJS DI uses class identity as a token, so
- * every distinct entity+column pair needs a distinct class — but we
- * cache so repeated calls with the same pair reuse the same class (and
- * thus the same provider).
+ * `(entityClass, entityKey, column)`. NestJS DI uses class identity as a
+ * token, so every distinct triple needs a distinct class — but we cache
+ * so repeated calls with the same triple reuse the same class (and thus
+ * the same provider).
  */
 // WeakMap, not Map: the key is the entity CLASS. A strong-keyed cache
 // would pin every entity (and its module closure) for the process
@@ -160,20 +161,30 @@ const ownerScopeSubclassCache = new WeakMap<
   Map<string, Type<OwnerScopeHook<PlainLiteralObject>>>
 >();
 
-function getOwnerScopeSubclass(
+/**
+ * Not exported from the package entry: `defineResource` binds a record's
+ * owner hook to the record key, which may differ from the class name.
+ */
+export function getOwnerScopeSubclass(
   entity: Type<PlainLiteralObject>,
   column: string,
+  entityKey: string = deriveEntityKey(entity),
 ): Type<OwnerScopeHook<PlainLiteralObject>> {
   const perEntity =
     ownerScopeSubclassCache.get(entity) ??
     new Map<string, Type<OwnerScopeHook<PlainLiteralObject>>>();
-  const existing = perEntity.get(column);
+  const cacheKey = JSON.stringify([entityKey, column]);
+  const existing = perEntity.get(cacheKey);
   if (existing) return existing;
 
   // Named subclass so DI debug output and stack traces show a meaningful
   // class name (e.g. `OwnerScopeHook_Pet_authorId`) rather than a
-  // synthetic anonymous constructor.
-  const className = `OwnerScopeHook_${entity.name}_${column}`;
+  // synthetic anonymous constructor. A key other than the derived one is
+  // part of the name.
+  const className =
+    entityKey === deriveEntityKey(entity)
+      ? `OwnerScopeHook_${entity.name}_${column}`
+      : `OwnerScopeHook_${entity.name}_${entityKey}_${column}`;
   const ctor = {
     [className]: class extends OwnerScopeHook<PlainLiteralObject> {
       protected override readonly ownerColumn: string = column;
@@ -185,10 +196,10 @@ function getOwnerScopeSubclass(
   // the subclass would fire on every entity in the same request scope
   // — including writes made by sibling hooks — and silently scope to
   // the wrong rows.
-  EntityHook({ entity })(ctor);
+  EntityHook({ entity, entityKey })(ctor);
   Injectable()(ctor);
 
-  perEntity.set(column, ctor);
+  perEntity.set(cacheKey, ctor);
   ownerScopeSubclassCache.set(entity, perEntity);
   return ctor;
 }

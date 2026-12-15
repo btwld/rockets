@@ -852,3 +852,127 @@ describe('record actions under access control (e2e)', () => {
       .expect(200, { title: 'Final' });
   });
 });
+
+describe('one mapped class under two record names (e2e)', () => {
+  // Lists rows through `ctx.context`, so only the owner hook bound to this
+  // record's key can scope it.
+  const record = (name: string, key: string) => {
+    @Injectable()
+    class ListMine {
+      constructor(
+        @InjectDynamicRepository(key)
+        private readonly rows: RepositoryInterface<NoteEntity>,
+      ) {}
+
+      async handle({ context }: OperationContext) {
+        const rows = await this.rows.find({ ctx: context });
+        return { titles: rows.map((row) => row.title) };
+      }
+    }
+    return defineResource({
+      name,
+      entity: NoteEntity,
+      owner: 'ownerId',
+      output: Note.strict(),
+      operations: { create: { input: draft }, read: true },
+      actions: (op) => ({
+        mine: op.read({
+          path: 'mine/titles',
+          output: z.object({ titles: z.array(z.string()) }),
+          handler: ListMine,
+        }),
+        rename: op.write({
+          path: ':id/rename',
+          input: draft,
+          output: draft,
+          handler: ({ input }) => input,
+        }),
+      }),
+    });
+  };
+
+  const boot = async (resource: RecordResource) => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        TypeOrmModule.forRoot({
+          type: 'sqlite',
+          database: ':memory:',
+          entities: [NoteEntity],
+          synchronize: true,
+          dropSchema: true,
+        }),
+        MetaModule,
+        RocketsCoreModule.forRoot({
+          auth: defineAuthAdapter(Identity),
+          providers: [Identity],
+          repository: TypeOrmRepositoryModule,
+          resources: [resource],
+          global: true,
+        }),
+      ],
+      providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    await app.init();
+    return app;
+  };
+
+  // Both stay open, so the class is active under two keys at once.
+  const apps = new Map<string, INestApplication>();
+  beforeAll(async () => {
+    apps.set('note', await boot(record('Note', 'note')));
+    apps.set('memo', await boot(record('Memo', 'memo')));
+  });
+  afterAll(async () => {
+    await Promise.all([...apps.values()].map((app) => app.close()));
+  });
+
+  it.each([
+    ['note', '/notes'],
+    ['memo', '/memos'],
+  ])(
+    'scopes %s rows to their owner on generated and action routes',
+    async (key, path) => {
+      const app = apps.get(key);
+      if (!app) throw new Error(`${key} did not boot`);
+      const call = (user: string, method: 'get' | 'post', url: string) =>
+        request(app.getHttpServer())
+          [method](url)
+          .auth(user, { type: 'bearer' });
+      const created = await call('user-a', 'post', path)
+        .send({ title: 'Mine' })
+        .expect(201);
+      const id = z.uuid().parse(created.body.id);
+      await call('user-b', 'get', `${path}/${id}`).expect(404);
+      await call('user-b', 'post', `${path}/${id}/rename`)
+        .send({ title: 'Stolen' })
+        .expect(404);
+      await call('user-a', 'post', `${path}/${id}/rename`)
+        .send({ title: 'Renamed' })
+        .expect(200, { title: 'Renamed' });
+      await call('user-b', 'get', `${path}/mine/titles`).expect(200, {
+        titles: [],
+      });
+      await call('user-a', 'get', `${path}/mine/titles`).expect(200, {
+        titles: ['Mine'],
+      });
+      expect(
+        await app.get(DataSource).getRepository(NoteEntity).find(),
+      ).toEqual([{ id, ownerId: 'user-a', title: 'Mine' }]);
+    },
+  );
+
+  it('registers and documents the record name, not the class name', () => {
+    const app = apps.get('memo');
+    if (!app) throw new Error('memo did not boot');
+    expect(app.get(getDynamicRepositoryToken('memo'))).toBeDefined();
+    expect(() => app.get(getDynamicRepositoryToken('note'))).toThrow();
+    const doc = app.get(SwaggerUiService).createDocument(app);
+    expect(Object.keys(doc.paths).sort()).toEqual([
+      '/memos',
+      '/memos/mine/titles',
+      '/memos/{id}',
+      '/memos/{id}/rename',
+    ]);
+  });
+});

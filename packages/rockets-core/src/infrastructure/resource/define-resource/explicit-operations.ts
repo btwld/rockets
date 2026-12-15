@@ -1,10 +1,7 @@
 import type { PlainLiteralObject, Type } from '@nestjs/common';
 import { withOpenApi } from '@concepta/nestjs-core';
 import { z } from 'zod';
-import {
-  deriveEntityKey,
-  type RocketsRepositoryModuleInterface,
-} from '../../../common';
+import type { RocketsRepositoryModuleInterface } from '../../../common';
 import type {
   OperationResource,
   OperationResourceDefinition,
@@ -334,10 +331,9 @@ export function defineExplicitResource(
   ) {
     throw new Error(`${name} requires a string owner key or owner: false.`);
   }
-  const key =
-    entity instanceof z.ZodObject
-      ? name.charAt(0).toLowerCase() + name.slice(1)
-      : deriveEntityKey(entity);
+  // The record's identity comes from its name, whatever stores it. A mapped
+  // class keeps its table; its class name never renames routes or keys.
+  const key = name.charAt(0).toLowerCase() + name.slice(1);
   const path = options.path ?? defaultPathFromKey(key);
   const generated = normalizeOperations(options);
   const actions = authorActions(options);

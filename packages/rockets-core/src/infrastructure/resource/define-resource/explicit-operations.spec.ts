@@ -144,6 +144,24 @@ describe('defineResource actions', () => {
     ).toThrow('A record resource requires an explicit output.');
   });
 
+  it('keys a mapped class by the record name and keeps an explicit path', () => {
+    const named = {
+      name: 'Task',
+      entity: SharedEntity,
+      owner: false,
+      output: Task,
+      operations: { read: true },
+    } as const;
+    expect(defineResource(named)).toMatchObject({
+      key: 'task',
+      crud: { path: 'tasks' },
+    });
+    expect(defineResource({ ...named, path: 'legacy' })).toMatchObject({
+      key: 'task',
+      crud: { path: 'legacy' },
+    });
+  });
+
   it('builds the actions controller at assembly and registers one row', () => {
     const resource = defineResource({
       name: 'Shared',

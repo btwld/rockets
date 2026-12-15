@@ -500,9 +500,14 @@ now answers `404` for another user's row instead of running the handler;
 drop any ownership check the handler did by hand, or keep it as a second
 layer.
 
-For a Zod row, the repository key lowercases the first letter of `name`
-and the table appends `s`. For example, `ProjectTask` uses key
-`projectTask`, table `projectTasks` and HTTP path `/project-tasks`.
+The repository key lowercases the first letter of `name`, for a Zod row
+and a mapped class alike. For example, `ProjectTask` uses key
+`projectTask` and HTTP path `/project-tasks`. A mapped class keeps its
+own table; a Zod row's table appends `s` (`projectTasks`). When `name`
+differs from the class, bind class-written helpers to the record key
+(`@EntityHook({ entity, entityKey: 'projectTask' })`,
+`@InjectDynamicRepository('projectTask')`); the key derived from the
+class does not match the record.
 The existing `zodResource` default table is `projecttasks`. To preserve a
 deployed table, use a class already mapped to it or keep `zodResource`.
 Changing the HTTP path leaves the table unchanged. Schema relations

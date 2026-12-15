@@ -17,8 +17,8 @@ import { resolveRelationTarget } from '../../../zod/schema-registry';
 import { operationResource } from '../../../zod/zod-operation-resource';
 import { PathScopeGuard } from '../../guards/path-scope.guard';
 import { collectUnsuppliedProviders } from '../operation-resource/collect-handler-providers';
-import { OwnerScopeHook } from '../../hooks/owner-scope.hook';
-import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
+import { getOwnerScopeSubclass } from '../../hooks/owner-scope.hook';
+import { getOwnerStampSubclass } from '../../hooks/owner-stamp.hook';
 import type { RecordAction, RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
 
@@ -261,12 +261,13 @@ export function createRecordResourceBuilder(
     const { key, owner, crud } = resource;
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
+    // Bound to the record key, which a mapped class's name need not match.
     const ownerHooks =
       owner === false
         ? []
         : [
-            OwnerStampHook.for(entity, owner),
-            OwnerScopeHook.for(entity, owner),
+            getOwnerStampSubclass(entity, owner, {}, key),
+            getOwnerScopeSubclass(entity, owner, key),
           ];
     return {
       crud: buildCrud({
