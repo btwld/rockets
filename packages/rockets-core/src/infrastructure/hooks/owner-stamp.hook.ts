@@ -4,6 +4,7 @@ import {
   type Type,
   UnauthorizedException,
 } from '@nestjs/common';
+import { deriveEntityKey } from '../../common';
 import { getActor } from '../../utils/get-actor.helper';
 import {
   EntityHook,
@@ -159,20 +160,27 @@ const ownerStampSubclassCache = new WeakMap<
   Map<string, Type<OwnerStampHook<PlainLiteralObject>>>
 >();
 
-function getOwnerStampSubclass(
+/**
+ * Not exported from the package entry: `defineResource` binds a record's
+ * owner hook to the record key, which may differ from the class name.
+ */
+export function getOwnerStampSubclass(
   entity: Type<PlainLiteralObject>,
   column: string,
   options: OwnerStampHookOptions,
+  entityKey: string = deriveEntityKey(entity),
 ): Type<OwnerStampHook<PlainLiteralObject>> {
   const stampOn = options.stampOn ?? 'create-update';
   const perEntity =
     ownerStampSubclassCache.get(entity) ??
     new Map<string, Type<OwnerStampHook<PlainLiteralObject>>>();
-  const cacheKey = `${column}::${stampOn}`;
+  const cacheKey = JSON.stringify([entityKey, column, stampOn]);
   const existing = perEntity.get(cacheKey);
   if (existing) return existing;
 
-  const className = `OwnerStampHook_${entity.name}_${column}_${stampOn}`;
+  const className = `OwnerStampHook_${
+    entity.name || entityKey
+  }_${column}_${stampOn}`;
   const ctor = {
     [className]: class extends OwnerStampHook<PlainLiteralObject> {
       protected override readonly ownerColumn: string = column;
@@ -180,7 +188,7 @@ function getOwnerStampSubclass(
     },
   }[className] as Type<OwnerStampHook<PlainLiteralObject>>;
 
-  EntityHook({ entity })(ctor);
+  EntityHook({ entity, entityKey })(ctor);
   Injectable()(ctor);
 
   perEntity.set(cacheKey, ctor);

@@ -144,6 +144,47 @@ describe('defineResource actions', () => {
     ).toThrow('A record resource requires an explicit output.');
   });
 
+  it('keys a mapped class by the record name and keeps an explicit path', () => {
+    const named = {
+      name: 'Task',
+      entity: SharedEntity,
+      owner: false,
+      output: Task,
+      operations: { read: true },
+    } as const;
+    expect(defineResource(named)).toMatchObject({
+      key: 'task',
+      crud: { path: 'tasks' },
+    });
+    expect(defineResource({ ...named, path: 'legacy' })).toMatchObject({
+      key: 'task',
+      crud: { path: 'legacy' },
+    });
+  });
+
+  it('binds owned records even when the class has no usable key', () => {
+    class OwnedRow extends SharedEntity {
+      ownerId!: string;
+    }
+    for (const entity of [
+      class Entity extends OwnedRow {},
+      class extends OwnedRow {},
+    ]) {
+      const record = defineResource({
+        ...model,
+        entity,
+        operations: { read: true },
+      });
+      const plan = buildAppRegistrationPlan({
+        resources: [record],
+        repository: TypeOrmRepositoryModule,
+      });
+      expect(
+        plan.entityRegistrations.flatMap((group) => group.entities),
+      ).toMatchObject([{ key: 'task', entity }]);
+    }
+  });
+
   it('builds the actions controller at assembly and registers one row', () => {
     const resource = defineResource({
       name: 'Shared',

@@ -1,10 +1,18 @@
 import { describe, it, expect } from 'vitest';
 import type { PlainLiteralObject } from '@nestjs/common';
 import type { OverlayRef } from '@concepta/nestjs-core';
-import { OwnerScopeHook, DEFAULT_OWNER_COLUMN } from './owner-scope.hook';
-import { OwnerStampHook } from './owner-stamp.hook';
+import {
+  OwnerScopeHook,
+  DEFAULT_OWNER_COLUMN,
+  getOwnerScopeSubclass,
+} from './owner-scope.hook';
+import { OwnerStampHook, getOwnerStampSubclass } from './owner-stamp.hook';
 import { ActorCtx } from '../interceptors/actor.overlay';
-import type { EntityHookContext, OwnedEntity } from './entity-hook';
+import {
+  getEntityHookBinding,
+  type EntityHookContext,
+  type OwnedEntity,
+} from './entity-hook';
 
 interface BlogPost extends PlainLiteralObject {
   readonly id: string;
@@ -261,5 +269,32 @@ describe('OwnerStampHook.for() factory', () => {
       expect(result.authorId).toBe('actor-3');
       expect((result as PlainLiteralObject).userId).toBeUndefined();
     });
+  });
+});
+
+describe('owner hooks bound to a record key', () => {
+  it('reuses the .for() class for the derived key and binds another key apart', () => {
+    const scope = OwnerScopeHook.for<Pet>(PetEntity);
+    const stamp = OwnerStampHook.for<Pet>(PetEntity);
+    expect(getOwnerScopeSubclass(PetEntity, 'userId', 'pet')).toBe(scope);
+    expect(getOwnerStampSubclass(PetEntity, 'userId', {}, 'pet')).toBe(stamp);
+    expect(scope.name).toBe('OwnerScopeHook_PetEntity_userId');
+
+    const keyedScope = getOwnerScopeSubclass(PetEntity, 'userId', 'animal');
+    const keyedStamp = getOwnerStampSubclass(PetEntity, 'userId', {}, 'animal');
+    expect(keyedScope).not.toBe(scope);
+    expect(getOwnerScopeSubclass(PetEntity, 'userId', 'animal')).toBe(
+      keyedScope,
+    );
+    expect(keyedStamp).not.toBe(stamp);
+    expect(getOwnerStampSubclass(PetEntity, 'userId', {}, 'animal')).toBe(
+      keyedStamp,
+    );
+    expect(getEntityHookBinding(keyedScope)?.entityKey).toBe('animal');
+    expect(getEntityHookBinding(keyedStamp)?.entityKey).toBe('animal');
+    // Tuple cache keys: no separator inside a key or column can collide.
+    expect(getOwnerScopeSubclass(PetEntity, 'b:c', 'a')).not.toBe(
+      getOwnerScopeSubclass(PetEntity, 'c', 'a:b'),
+    );
   });
 });

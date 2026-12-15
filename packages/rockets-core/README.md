@@ -500,9 +500,23 @@ now answers `404` for another user's row instead of running the handler;
 drop any ownership check the handler did by hand, or keep it as a second
 layer.
 
-For a Zod row, the repository key lowercases the first letter of `name`
-and the table appends `s`. For example, `ProjectTask` uses key
-`projectTask`, table `projectTasks` and HTTP path `/project-tasks`.
+For a record, the repository key lowercases the first letter of `name`.
+A `ProjectTask` record uses `projectTask` and defaults to
+`/project-tasks` with either a Zod row or a mapped class. A Zod row
+appends `s` for its table (`projectTasks`). A class keeps its explicit
+table mapping. If the class derives a different key, use
+`@InjectDynamicRepository('projectTask')` and bind custom hooks with
+`@EntityHook({ entity, entityKey: 'projectTask' })`.
+
+**Upgrading a mapped record.** Check any store that defaults its physical
+name to the repository key. For example, Firestore previously used
+`legacyItem` for a `Task` backed by `LegacyItemEntity`. It now uses
+`task`. No documents move automatically. To keep the old key and
+collection, use `name: 'LegacyItem'` and set `path` explicitly if needed.
+This also changes the generated schema names. To keep `name: 'Task'`,
+migrate the documents and check the target collection before switching.
+Changing `path` alone has no effect on storage.
+
 The existing `zodResource` default table is `projecttasks`. To preserve a
 deployed table, use a class already mapped to it or keep `zodResource`.
 Changing the HTTP path leaves the table unchanged. Schema relations
@@ -836,8 +850,9 @@ materialise.
 
 ### Inject a dynamic repository
 
-The string key is derived from the entity name (`PetEntity` → `'pet'`). Pass the
-class for the recommended form, or an explicit string for namespaced keys.
+Pass the class when its derived key matches the registration
+(`PetEntity` → `'pet'`). For a different record key or a namespaced
+registration, pass the registered string instead.
 
 ```typescript
 import { type PlainLiteralObject } from '@nestjs/common';
