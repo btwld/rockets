@@ -974,5 +974,9 @@ describe('one mapped class under two record names (e2e)', () => {
       '/memos/{id}',
       '/memos/{id}/rename',
     ]);
+    expect(doc.paths['/memos']?.post?.operationId).toBe('memo_create');
+    expect(doc.paths['/memos/{id}/rename']?.post?.operationId).toBe(
+      'OperationResource_memos_post_rename_id_rename',
+    );
   });
 });

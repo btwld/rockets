@@ -177,21 +177,14 @@ export function getOwnerScopeSubclass(
   const existing = perEntity.get(cacheKey);
   if (existing) return existing;
 
-  // Named subclass so DI debug output and stack traces show a meaningful
-  // class name (e.g. `OwnerScopeHook_Pet_authorId`) rather than a
-  // synthetic anonymous constructor. A key other than the derived one is
-  // part of the name.
-  const className =
-    entityKey === deriveEntityKey(entity)
-      ? `OwnerScopeHook_${entity.name}_${column}`
-      : `OwnerScopeHook_${entity.name}_${entityKey}_${column}`;
+  const className = `OwnerScopeHook_${entity.name || entityKey}_${column}`;
   const ctor = {
     [className]: class extends OwnerScopeHook<PlainLiteralObject> {
       protected override readonly ownerColumn: string = column;
     },
   }[className] as Type<OwnerScopeHook<PlainLiteralObject>>;
 
-  // Re-apply @EntityHook({entity}) so the subclass registers with a
+  // Re-apply @EntityHook so the subclass registers with a
   // class-level spec that pins it to the target entity. Without this
   // the subclass would fire on every entity in the same request scope
   // — including writes made by sibling hooks — and silently scope to

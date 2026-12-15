@@ -41,11 +41,12 @@
   is `defineResource({ path, actions })`. The object form
   (`{ method, output, handler }`) is removed. Migration: core README,
   "Migrating an existing resource".
-- **Breaking for the unreleased record form.** A mapped class record takes
-  its key, default path and tag from `name`, as a Zod row does, not from
-  the class name. `name: 'Plain'` over `PlainRow` moves from `plainRow`
-  and `/plain-rows` to `plain` and `/plains`; its table is unchanged. The
-  owner hooks bind to that key.
+- **Breaking for the unreleased record form.** The record's `name` now
+  determines its repository key, default routes, tags and operation IDs
+  for mapped classes too. A `Task` backed by `LegacyItemEntity` changes
+  from `legacyItem` and `/legacy-items` to `task` and `/tasks`. An explicit
+  SQL table stays the same. Firestore's default collection changes with
+  the key. See the core README for migration options.
 - A builder's `handler` (`BuilderHandler`) checks a class's `handle` as a
   function property: a class that requires more input or params than its
   operation declares fails to compile instead of being accepted by method

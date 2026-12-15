@@ -286,7 +286,10 @@ describe('owner hooks bound to a record key', () => {
     expect(getOwnerScopeSubclass(PetEntity, 'userId', 'animal')).toBe(
       keyedScope,
     );
-    expect(keyedScope.name).toBe('OwnerScopeHook_PetEntity_animal_userId');
+    expect(keyedStamp).not.toBe(stamp);
+    expect(getOwnerStampSubclass(PetEntity, 'userId', {}, 'animal')).toBe(
+      keyedStamp,
+    );
     expect(getEntityHookBinding(keyedScope)?.entityKey).toBe('animal');
     expect(getEntityHookBinding(keyedStamp)?.entityKey).toBe('animal');
     // Tuple cache keys: no separator inside a key or column can collide.

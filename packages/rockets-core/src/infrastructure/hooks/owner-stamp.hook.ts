@@ -178,11 +178,9 @@ export function getOwnerStampSubclass(
   const existing = perEntity.get(cacheKey);
   if (existing) return existing;
 
-  // A key other than the derived one is part of the name.
-  const className =
-    entityKey === deriveEntityKey(entity)
-      ? `OwnerStampHook_${entity.name}_${column}_${stampOn}`
-      : `OwnerStampHook_${entity.name}_${entityKey}_${column}_${stampOn}`;
+  const className = `OwnerStampHook_${
+    entity.name || entityKey
+  }_${column}_${stampOn}`;
   const ctor = {
     [className]: class extends OwnerStampHook<PlainLiteralObject> {
       protected override readonly ownerColumn: string = column;

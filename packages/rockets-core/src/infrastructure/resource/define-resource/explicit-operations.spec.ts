@@ -162,6 +162,29 @@ describe('defineResource actions', () => {
     });
   });
 
+  it('binds owned records even when the class has no usable key', () => {
+    class OwnedRow extends SharedEntity {
+      ownerId!: string;
+    }
+    for (const entity of [
+      class Entity extends OwnedRow {},
+      class extends OwnedRow {},
+    ]) {
+      const record = defineResource({
+        ...model,
+        entity,
+        operations: { read: true },
+      });
+      const plan = buildAppRegistrationPlan({
+        resources: [record],
+        repository: TypeOrmRepositoryModule,
+      });
+      expect(
+        plan.entityRegistrations.flatMap((group) => group.entities),
+      ).toMatchObject([{ key: 'task', entity }]);
+    }
+  });
+
   it('builds the actions controller at assembly and registers one row', () => {
     const resource = defineResource({
       name: 'Shared',

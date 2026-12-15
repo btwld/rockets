@@ -261,7 +261,6 @@ export function createRecordResourceBuilder(
     const { key, owner, crud } = resource;
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
-    // Bound to the record key, which a mapped class's name need not match.
     const ownerHooks =
       owner === false
         ? []
