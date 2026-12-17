@@ -13,7 +13,11 @@ import {
   type AuthRequest,
   type RepositoryInterface,
 } from '../index';
-import { getAppContext, type OperationContext } from '@concepta/rockets-core';
+import {
+  getAppContext,
+  TransactionScope,
+  type OperationContext,
+} from '@concepta/rockets-core';
 import type { SchemaPersistenceRow } from '@concepta/rockets-core/zod';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { Injectable, type INestApplication } from '@nestjs/common';
@@ -136,6 +140,30 @@ class StoreArchive {
   }
 }
 
+// Writes inside its own scope, waits, then rolls back if its client left.
+@Injectable()
+class HoldArchive {
+  constructor(
+    @InjectDynamicRepository('archive')
+    private readonly rows: RepositoryInterface<Archive>,
+    private readonly scope: TransactionScope,
+  ) {}
+
+  handle(ctx: OperationContext) {
+    const { enter, released } = gate('hold');
+    ctx.signal.addEventListener('abort', gate('hold-aborted').enter);
+    return this.scope
+      .run(getAppContext(ctx.request.raw), async (txCtx) => {
+        const row = await this.rows.create({ title: 'Held' }, { ctx: txCtx });
+        enter();
+        await released;
+        ctx.signal.throwIfAborted();
+        return row;
+      })
+      .finally(gate('hold-settled').enter);
+  }
+}
+
 // Same connection as Held, but no generated create or update of its own.
 const archives = defineResource({
   name: 'Archive',
@@ -145,6 +173,7 @@ const archives = defineResource({
   operations: {
     delete: true,
     store: { method: 'POST', output: archive, handler: StoreArchive },
+    hold: { method: 'POST', output: archive, handler: HoldArchive },
   },
 });
 
@@ -283,6 +312,27 @@ describe('explicit record writes over Zod rows', () => {
       });
       const saved = await store().expect(200);
       expect(await stored()).toEqual([...before, saved.body]);
+    });
+
+    it('holds the write guard until a disconnected action rolls back', async () => {
+      const before = await stored();
+      const saved = await store().expect(200);
+      const id = z.uuid().parse(saved.body.id);
+      const remove = () => api().delete(`/archives/${id}`).auth('a', as);
+      const action = api().post('/archives/hold').auth('a', as);
+      action.end(() => undefined);
+      await gate('hold').entered;
+      action.abort();
+      await gate('hold-aborted').entered;
+      try {
+        await remove().expect(409);
+      } finally {
+        gate('hold').release();
+        await gate('hold-settled').entered;
+      }
+      expect(await stored()).toEqual([...before, saved.body]);
+      await remove().expect(204);
+      expect(await stored()).toEqual(before);
     });
 
     it.each([

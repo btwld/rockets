@@ -8,7 +8,10 @@ import {
   type ExecutionContext,
   type NestInterceptor,
 } from '@nestjs/common';
-import { METHOD_METADATA } from '@nestjs/common/constants';
+import {
+  INTERCEPTORS_METADATA,
+  METHOD_METADATA,
+} from '@nestjs/common/constants';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalize, mergeMap } from 'rxjs';
 import type { z } from 'zod';
@@ -113,6 +116,22 @@ class RecordWriteInterceptor implements NestInterceptor {
       }),
     );
   }
+}
+
+/**
+ * Whether the write guard surrounds this controller's routes. A guarded
+ * action must not settle its route before its handler does: the flag
+ * clears when the route settles, while the handler may still hold an open
+ * transaction on the shared connection.
+ */
+export function guardsOverlappingWrites(controller: object): boolean {
+  const interceptors: unknown[] =
+    Reflect.getMetadata(INTERCEPTORS_METADATA, controller) ?? [];
+  return interceptors.some(
+    (interceptor) =>
+      interceptor === RecordWriteInterceptor ||
+      interceptor instanceof RecordWriteInterceptor,
+  );
 }
 
 // CRUD controllers are built with the store already selected. Action
