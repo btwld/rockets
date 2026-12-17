@@ -18,7 +18,7 @@ import type { RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
 import {
   rejectOverlappingWrites,
-  type SharedConnectionWrites,
+  SharedConnectionWrites,
 } from '../define-resource/record-write-contract';
 
 type Entity = Type<PlainLiteralObject>;
@@ -215,39 +215,37 @@ export function createRecordResourceBuilder(
   >();
   function overlapGuard(
     repository: RocketsRepositoryModuleInterface | undefined,
-    { operations }: RecordResource['crud'],
-  ): ClassDecorator[] {
-    if (
-      !repository?.sharedConnection ||
-      !operations ||
-      !('create' in operations || 'update' in operations)
-    ) {
-      return [];
-    }
-    const writes = sharedWrites.get(repository) ?? { busy: false };
+  ): SharedConnectionWrites | undefined {
+    if (!repository?.sharedConnection) return undefined;
+    const writes = sharedWrites.get(repository) ?? new SharedConnectionWrites();
     sharedWrites.set(repository, writes);
-    return [rejectOverlappingWrites(writes)];
+    return writes;
   }
 
-  function buildRecord(resource: RecordResource): CrudResource {
-    const { key, owner, crud } = resource;
+  function buildRecord(resource: RecordResource) {
+    const { key, owner, crud, actions } = resource;
     const repository = crud.repository ?? root;
-    const guard = overlapGuard(repository, crud);
+    const writes = overlapGuard(repository);
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
     const stored =
       resource.entity instanceof z.ZodObject
         ? undefined
         : repository?.storedFields;
-    return buildCrud({
+    const generated = buildCrud({
       ...crud,
       key,
       entity,
       ...(stored
         ? { providers: [storedFieldsCheck(resource, entity, stored)] }
         : {}),
-      ...(guard.length
-        ? { decorators: [...(crud.decorators ?? []), ...guard] }
+      ...(writes
+        ? {
+            decorators: [
+              rejectOverlappingWrites(writes),
+              ...(crud.decorators ?? []),
+            ],
+          }
         : {}),
       hooks:
         owner === false
@@ -257,6 +255,12 @@ export function createRecordResourceBuilder(
               OwnerScopeHook.for(entity, owner),
             ],
     });
+    if (!actions || !writes) return { generated, actions };
+    const providers = [
+      ...actions.providers,
+      { provide: SharedConnectionWrites, useValue: writes },
+    ];
+    return { generated, actions: { ...actions, providers } };
   }
   return { registerSchema, buildRecord };
 }

@@ -8,9 +8,13 @@ import {
   defineEntity,
   defineResource,
   extractBearerToken,
+  InjectDynamicRepository,
   type AuthAttemptResult,
   type AuthRequest,
+  type RepositoryInterface,
 } from '../index';
+import { getAppContext, type OperationContext } from '@concepta/rockets-core';
+import type { SchemaPersistenceRow } from '@concepta/rockets-core/zod';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -114,6 +118,36 @@ const helds = defineResource({
   },
 });
 
+const archive = defineEntity({ title: z.string() });
+type Archive = SchemaPersistenceRow<typeof archive>;
+
+@Injectable()
+class StoreArchive {
+  constructor(
+    @InjectDynamicRepository('archive')
+    private readonly rows: RepositoryInterface<Archive>,
+  ) {}
+
+  handle(ctx: OperationContext) {
+    return this.rows.create(
+      { title: 'Stored' },
+      { ctx: getAppContext(ctx.request.raw) },
+    );
+  }
+}
+
+// Same connection as Held, but no generated create or update of its own.
+const archives = defineResource({
+  name: 'Archive',
+  entity: archive,
+  owner: false,
+  output: archive,
+  operations: {
+    delete: true,
+    store: { method: 'POST', output: archive, handler: StoreArchive },
+  },
+});
+
 const repository = defineTypeOrmRepository({
   type: 'sqlite',
   database: ':memory:',
@@ -127,7 +161,7 @@ describe('explicit record writes over Zod rows', () => {
       imports: [
         createServer({
           auth: { ...defineAuthAdapter(Identity), identity: { repository } },
-          resources: [memos, jobs, helds],
+          resources: [memos, jobs, helds, archives],
         }),
       ],
     }).compile();
@@ -209,6 +243,47 @@ describe('explicit record writes over Zod rows', () => {
         .auth('a', as)
         .send({ title })
         .then((res) => res);
+
+    const store = () => api().post('/archives/store').auth('a', as);
+    const stored = () =>
+      app.get(DataSource).query<Archive[]>('SELECT id, title FROM archives');
+
+    async function duringRollback(title: string, write: () => request.Test) {
+      const pending = create(title);
+      await gate(title).entered;
+      try {
+        return await write();
+      } finally {
+        gate(title).release();
+        expect((await pending).status).toBe(400);
+        expect(await titles()).not.toContain(title);
+      }
+    }
+
+    it('never undoes a successful generated DELETE on rollback', async () => {
+      const before = await stored();
+      const saved = await store().expect(200);
+      const id = z.uuid().parse(saved.body.id);
+      const remove = () => api().delete(`/archives/${id}`).auth('a', as);
+      const res = await duringRollback('invalid-delete', remove);
+      expect({ status: res.status, rows: await stored() }).toEqual({
+        status: 409,
+        rows: [...before, saved.body],
+      });
+      await remove().expect(204);
+      expect(await stored()).toEqual(before);
+    });
+
+    it('rejects an overlapping custom write and persists its retry', async () => {
+      const before = await stored();
+      const res = await duringRollback('invalid-action', store);
+      expect({ status: res.status, rows: await stored() }).toEqual({
+        status: 409,
+        rows: before,
+      });
+      const saved = await store().expect(200);
+      expect(await stored()).toEqual([...before, saved.body]);
+    });
 
     it.each([
       ['invalid-1', 'valid-1', 400],

@@ -1,19 +1,20 @@
 import {
-  applyDecorators,
   ConflictException,
-  SetMetadata,
+  Injectable,
+  Optional,
+  RequestMethod,
   UseInterceptors,
+  type CallHandler,
+  type ExecutionContext,
   type NestInterceptor,
 } from '@nestjs/common';
+import { METHOD_METADATA } from '@nestjs/common/constants';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { finalize, mergeMap } from 'rxjs';
 import type { z } from 'zod';
 import { standardSchemaBadRequest } from '../../../common/utils/standard-schema.util';
 
 type Result = StandardSchemaV1.Result<unknown>;
-
-/** Marks the generated create and update routes of an explicit record. */
-const RECORD_WRITE = Symbol('RocketsRecordWrite');
 
 function isRow(value: unknown): value is object {
   return typeof value === 'object' && value !== null;
@@ -70,47 +71,57 @@ export function validateRecordWrites(response: z.ZodType): MethodDecorator {
       );
     },
   };
-  return applyDecorators(
-    SetMetadata(RECORD_WRITE, true),
-    UseInterceptors(interceptor),
-  );
+  return UseInterceptors(interceptor);
 }
 
 /** One per store and app: whether a record write holds its connection. */
-export interface SharedConnectionWrites {
-  busy: boolean;
+export class SharedConnectionWrites {
+  busy = false;
 }
 
 /**
  * For a store whose requests share one connection and its open
  * transaction, such as SQLite. A rollback there discards every write made
  * while the transaction was open, including another request's. While one
- * generated record write runs, a second fails with 409 before its
- * transaction opens. The flag clears once the first has committed or
- * rolled back. Class-level interceptors run outside the route's
- * transaction, which is why this is not a route decorator. Reads, custom
- * actions and other writers on the connection are not covered.
+ * record write runs, a second fails with 409 before its handler runs.
+ * A class interceptor surrounds the route's transaction, so the flag
+ * clears only after commit or rollback. Custom actions can write through
+ * an injected repository, so treat every non-GET action as a writer.
  */
-export function rejectOverlappingWrites(
-  writes: SharedConnectionWrites,
-): ClassDecorator {
-  const interceptor: NestInterceptor = {
-    intercept(context, next) {
-      if (Reflect.getMetadata(RECORD_WRITE, context.getHandler()) !== true) {
-        return next.handle();
-      }
-      if (writes.busy) {
-        throw new ConflictException(
-          'Another write is in progress on this connection. Retry the request.',
-        );
-      }
-      writes.busy = true;
-      return next.handle().pipe(
-        finalize(() => {
-          writes.busy = false;
-        }),
+@Injectable()
+class RecordWriteInterceptor implements NestInterceptor {
+  constructor(@Optional() private readonly writes?: SharedConnectionWrites) {}
+
+  intercept(context: ExecutionContext, next: CallHandler) {
+    const { writes } = this;
+    if (
+      !writes ||
+      Reflect.getMetadata(METHOD_METADATA, context.getHandler()) ===
+        RequestMethod.GET
+    ) {
+      return next.handle();
+    }
+    if (writes.busy) {
+      throw new ConflictException(
+        'Another write is in progress on this connection. Retry the request.',
       );
-    },
-  };
-  return UseInterceptors(interceptor);
+    }
+    writes.busy = true;
+    return next.handle().pipe(
+      finalize(() => {
+        writes.busy = false;
+      }),
+    );
+  }
+}
+
+// CRUD controllers are built with the store already selected. Action
+// controllers are defined earlier, so Nest supplies the same flag from
+// their module only when the selected store shares a connection.
+export function rejectOverlappingWrites(
+  writes?: SharedConnectionWrites,
+): ClassDecorator {
+  return UseInterceptors(
+    writes ? new RecordWriteInterceptor(writes) : RecordWriteInterceptor,
+  );
 }

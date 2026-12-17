@@ -29,10 +29,10 @@
   with a 500.
 - `RocketsRepositoryModuleInterface.sharedConnection` marks a store whose
   requests share one connection and its open transaction, as with SQLite.
-  There, a generated record create or update that overlaps another returns
-  409 before its transaction opens. A rollback can no longer discard the
-  other write, or keep a row that failed validation. Other routes and
-  direct repository calls are not covered.
+  Generated record create, update and delete routes and non-GET actions
+  on those records now return 409 if another such write is in progress.
+  This prevents a rollback from undoing a write that reported success.
+  Standalone actions and direct repository calls remain outside the guard.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve

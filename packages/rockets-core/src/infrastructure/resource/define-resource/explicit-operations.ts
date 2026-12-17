@@ -22,7 +22,10 @@ import {
   type OperationRecord,
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
-import { validateRecordWrites } from './record-write-contract';
+import {
+  rejectOverlappingWrites,
+  validateRecordWrites,
+} from './record-write-contract';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
 /**
@@ -173,7 +176,10 @@ function buildActions(
     providers: options.providers,
     imports: options.imports,
     tags: options.tags,
-    decorators: options.decorators,
+    decorators:
+      'entity' in options
+        ? [rejectOverlappingWrites(), ...(options.decorators ?? [])]
+        : options.decorators,
     operations: () => actions,
   });
 }

@@ -285,15 +285,19 @@ other request's write permanent. Transactions here are not atomic across
 concurrent requests.
 
 `defineTypeOrmRepository` sets `sharedConnection` for SQLite-family
-drivers. On those, the generated create and update of `defineResource`
-records run one at a time per connection. An overlapping one returns 409
-before its transaction opens, and the client retries. Nothing else is
-covered: reads, which can see an open transaction's uncommitted rows,
-custom actions, `zodResource` and class CRUD routes, auth routes, and
-direct repository calls. The class `TypeOrmRepositoryModule` sets no
-`sharedConnection`. A host that shares one SQLite runner must serialize
-overlapping requests until each handler settles. Use a database with a
-connection pool where requests overlap.
+drivers. Generated create, update and delete routes of `defineResource`
+records run one at a time per store in each app. Non-GET custom actions
+on those records use the same guard. An overlapping write returns 409
+before its handler runs. Retry once the first request settles.
+
+The guard follows the record's store. Concurrent writes from standalone
+actions or actions on a different store that also use this connection
+are unsupported. The host must serialize those requests with record
+writes until each handler settles. The same applies to `zodResource`,
+class CRUD and auth routes, direct repository calls and reads that must
+avoid uncommitted rows. The class `TypeOrmRepositoryModule` sets no
+`sharedConnection`. Use a database with a connection pool where requests
+overlap.
 
 ### Diagnose "could not find DataSource element"
 
