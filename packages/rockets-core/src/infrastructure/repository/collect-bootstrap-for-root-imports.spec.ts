@@ -36,6 +36,7 @@ describe('collectBootstrapForRootImports', () => {
       ],
       nestModules: [],
       accessControlQueryServices: [],
+      rollbackWrites: new Map(),
     };
 
     expect(collectBootstrapForRootImports(plan)).toEqual([]);
@@ -59,6 +60,7 @@ describe('collectBootstrapForRootImports', () => {
       ],
       nestModules: [],
       accessControlQueryServices: [],
+      rollbackWrites: new Map(),
     };
 
     const imports = collectBootstrapForRootImports(plan);
@@ -85,6 +87,7 @@ describe('collectBootstrapForRootImports', () => {
       ],
       nestModules: [],
       accessControlQueryServices: [],
+      rollbackWrites: new Map(),
     };
 
     collectBootstrapForRootImports(plan);

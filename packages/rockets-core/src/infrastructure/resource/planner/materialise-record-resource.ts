@@ -1,7 +1,8 @@
-import type { PlainLiteralObject, Type } from '@nestjs/common';
+import type { PlainLiteralObject, Provider, Type } from '@nestjs/common';
 import { z } from 'zod';
 import {
   deriveEntityKey,
+  type RepositoryStoredFieldsSource,
   type RocketsRepositoryModuleInterface,
 } from '../../../common';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
@@ -15,6 +16,10 @@ import { OwnerScopeHook } from '../../hooks/owner-scope.hook';
 import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
 import type { RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
+import {
+  rejectOverlappingWrites,
+  SharedConnectionWrites,
+} from '../define-resource/record-write-contract';
 
 type Entity = Type<PlainLiteralObject>;
 
@@ -25,29 +30,22 @@ function acceptsAbsent(field: z.ZodType): boolean {
   return field._zod.optin === 'optional';
 }
 
-// Wait for app assembly so lazy output fields can reference later declarations.
-// A class can be mapped outside its decorators, so only check Zod rows here.
-function assertWireMatchesEntity({
-  name,
-  entity,
-  output,
-  crud: { operations },
-}: RecordResource): void {
-  if (!(entity instanceof z.ZodObject)) return;
-  const stored = new Set<string>();
-  for (const [key, field] of Object.entries(entity.shape)) {
-    const { compute, relation } = readFieldMetaDeep(field);
-    if (compute !== undefined) continue;
-    stored.add(key);
-    if (relation !== undefined && relation.kind !== 'hasMany') {
-      stored.add(relationPropertyFor(key, relation, `${name}.${key}`));
-    }
-  }
+interface StoredFields {
+  /** A generated input key the repository saves for that operation. */
+  readonly writes: (key: string, op: 'create' | 'update') => boolean;
+  /** A required output key every loaded row carries. */
+  readonly reads: (key: string) => boolean;
+}
+
+function assertStored(
+  { name, output, crud: { operations } }: RecordResource,
+  { writes, reads }: StoredFields,
+): void {
   if (operations && ('create' in operations || 'update' in operations)) {
     for (const op of ['create', 'update'] as const) {
       const input = operations[op]?.input;
       if (!(input instanceof z.ZodObject)) continue;
-      const key = Object.keys(input.shape).find((key) => !stored.has(key));
+      const key = Object.keys(input.shape).find((key) => !writes(key, op));
       if (key !== undefined) {
         throw new Error(
           `${name}.${op} input "${key}" is not stored by the entity. Add it to the entity or remove it from the input.`,
@@ -58,12 +56,72 @@ function assertWireMatchesEntity({
   // A preprocess output is the author's projection and may derive fields.
   if (!(output instanceof z.ZodObject)) return;
   for (const [key, field] of Object.entries(output.shape)) {
-    if (!stored.has(key) && !acceptsAbsent(field)) {
+    if (!reads(key) && !acceptsAbsent(field)) {
       throw new Error(
         `${name} output requires "${key}", which the entity does not store. Add it to the entity, make it optional or derive it in a z.preprocess output.`,
       );
     }
   }
+}
+
+// Wait for app assembly so lazy output fields can reference later declarations.
+// A mapped class is checked at boot against its repository's metadata.
+function assertWireMatchesEntity(resource: RecordResource): void {
+  const { name, entity } = resource;
+  if (!(entity instanceof z.ZodObject)) return;
+  const stored = new Set<string>();
+  for (const [key, field] of Object.entries(entity.shape)) {
+    const { compute, relation } = readFieldMetaDeep(field);
+    if (compute !== undefined) continue;
+    stored.add(key);
+    if (relation !== undefined && relation.kind !== 'hasMany') {
+      stored.add(relationPropertyFor(key, relation, `${name}.${key}`));
+    }
+  }
+  const has = (key: string) => stored.has(key);
+  assertStored(resource, { writes: has, reads: has });
+}
+
+function hasGetter(target: object | null, key: string): boolean {
+  for (
+    let proto = target;
+    proto !== null;
+    proto = Object.getPrototypeOf(proto)
+  ) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, key);
+    if (descriptor) return descriptor.get !== undefined;
+  }
+  return false;
+}
+
+/**
+ * Decorators cannot prove a class field is unmapped: an `EntitySchema` or
+ * another source may map it, and column options decide what each write
+ * saves. A store with a fixed mapping reports its real top-level fields
+ * once that mapping exists, so this provider checks the record at boot.
+ * Create and update inputs must be fields that operation saves. A required
+ * output must be loaded, or be a getter on the class.
+ */
+function storedFieldsCheck(
+  resource: RecordResource,
+  entity: Entity,
+  source: RepositoryStoredFieldsSource,
+): Provider {
+  return {
+    provide: Symbol(`${resource.name}StoredFieldsCheck`),
+    inject: [...source.inject],
+    useFactory: (...dependencies: unknown[]) => {
+      const { insert, update, select } = source.resolve(
+        entity,
+        ...dependencies,
+      );
+      assertStored(resource, {
+        writes: (key, op) => (op === 'create' ? insert : update).has(key),
+        reads: (key) => select.has(key) || hasGetter(entity.prototype, key),
+      });
+      return true;
+    },
+  };
 }
 
 // TypeORM evaluates relation thunks after planning. Keep each store's
@@ -150,14 +208,45 @@ export function createRecordResourceBuilder(
     return target;
   }
 
-  function buildRecord(resource: RecordResource): CrudResource {
-    const { key, owner, crud } = resource;
+  // One flag per shared-connection store in this app.
+  const sharedWrites = new Map<
+    RocketsRepositoryModuleInterface,
+    SharedConnectionWrites
+  >();
+  function overlapGuard(
+    repository: RocketsRepositoryModuleInterface | undefined,
+  ): SharedConnectionWrites | undefined {
+    if (!repository?.sharedConnection) return undefined;
+    const writes = sharedWrites.get(repository) ?? new SharedConnectionWrites();
+    sharedWrites.set(repository, writes);
+    return writes;
+  }
+
+  function buildRecord(resource: RecordResource) {
+    const { key, owner, crud, actions } = resource;
+    const repository = crud.repository ?? root;
+    const writes = overlapGuard(repository);
     assertWireMatchesEntity(resource);
     const entity = resolveEntity(resource);
-    return buildCrud({
+    const stored =
+      resource.entity instanceof z.ZodObject
+        ? undefined
+        : repository?.storedFields;
+    const generated = buildCrud({
       ...crud,
       key,
       entity,
+      ...(stored
+        ? { providers: [storedFieldsCheck(resource, entity, stored)] }
+        : {}),
+      ...(writes
+        ? {
+            decorators: [
+              rejectOverlappingWrites(writes),
+              ...(crud.decorators ?? []),
+            ],
+          }
+        : {}),
       hooks:
         owner === false
           ? undefined
@@ -166,6 +255,12 @@ export function createRecordResourceBuilder(
               OwnerScopeHook.for(entity, owner),
             ],
     });
+    if (!actions || !writes) return { generated, actions };
+    const providers = [
+      ...actions.providers,
+      { provide: SharedConnectionWrites, useValue: writes },
+    ];
+    return { generated, actions: { ...actions, providers } };
   }
   return { registerSchema, buildRecord };
 }
