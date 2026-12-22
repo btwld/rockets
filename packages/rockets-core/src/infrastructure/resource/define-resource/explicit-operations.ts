@@ -23,11 +23,10 @@ import {
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
 import {
-  keepTransactionOptions,
-  keepWriteGuard,
   rejectOverlappingWrites,
   requireIfMatch,
-  validateRecordWrites,
+  settleRecordWrite,
+  transactRecordWrites,
 } from './record-write-contract';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
@@ -216,7 +215,7 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
     actions[op] = pendingJsonOperation(builder, {
       ...parsed.data,
       decorators: guard
-        ? [...(parsed.data.decorators ?? []), keepWriteGuard]
+        ? [...(parsed.data.decorators ?? []), settleRecordWrite]
         : parsed.data.decorators,
     });
   }
@@ -430,31 +429,11 @@ export function defineExplicitResource(
     throw new Error('Custom operation wiring requires a custom operation.');
   }
   const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
-  // Generated writes check the saved row inside their transaction.
-  const validated = validateRecordWrites(response);
-  const writes: string[] = [];
-  for (const op of ['create', 'update'] as const) {
+  for (const op of ['update', 'delete'] as const) {
     const write = generated[op];
-    if (!write) continue;
-    writes.push(op);
-    generated[op] = {
-      ...write,
-      transactional: true,
-      decorators: write.requireVersion
-        ? [validated, requireIfMatch(), keepWriteGuard]
-        : [validated, keepWriteGuard],
-    };
-  }
-  // The version check and the delete commit or roll back together.
-  if (generated.delete?.requireVersion) {
-    writes.push('delete');
-    generated.delete = {
-      requireVersion: true,
-      transactional: true,
-      decorators: [requireIfMatch(), keepWriteGuard],
-    };
-  } else if (generated.delete) {
-    generated.delete = { decorators: [keepWriteGuard] };
+    if (write?.requireVersion) {
+      generated[op] = { ...write, decorators: [requireIfMatch()] };
+    }
   }
   return {
     kind: ResourceKind.Record,
@@ -469,7 +448,7 @@ export function defineExplicitResource(
       tags: options.tags,
       decorators: [
         ...(options.decorators ?? []),
-        keepTransactionOptions(name, writes),
+        transactRecordWrites(name, response, generated),
       ],
       repository,
       dto: { response },

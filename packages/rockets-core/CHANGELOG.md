@@ -19,7 +19,8 @@
   back. Before, it was stored and answered with a 500. Output transforms
   and checks run once per write response. A resource-level
   `Transactional()` keeps its timeout on these writes and fails at boot
-  with `readOnly: true`. A repository that provides no
+  with `readOnly: true`. A write that exceeds the timeout returns 500 at
+  once and rolls back when its handler settles. A repository that provides no
   transaction factory fails at boot when it holds such a record.
   `AppRegistrationPlan` gains `rollbackWrites`, which lists those records.
 - `RocketsRepositoryModuleInterface.storedFields` lets a store with a

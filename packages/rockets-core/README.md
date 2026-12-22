@@ -390,15 +390,17 @@ operation in a record resource.
   against `output`. A row that breaks a constraint returns 400 and the
   write rolls back, so the stored row stays unchanged. Output transforms
   and checks run once per response. A resource-level `Transactional()`
-  keeps its timeout on these writes. One with `readOnly: true` fails at
-  boot, because a generated write could never commit. The record's
-  repository must provide transactions, as TypeORM and Firestore do. A
-  store without them fails at boot for a record with create, update or a
-  delete that requires a version. A versioned delete checks the version
-  and removes the row in one transaction. It also inherits the resource's
-  timeout and rejects `readOnly: true` at boot. On SQLite, every request
-  shares one query runner and its open transaction. A rollback can
-  discard a write that an overlapping request made. On a store that sets
+  keeps its timeout from input validation through the output check.
+  A delete with `requireVersion` checks the version and removes the row
+  in one transaction. It inherits the same timeout. If the timeout
+  expires, the client gets a 500 immediately. Rockets waits for the
+  handler to finish before rolling back. A stalled handler holds the
+  transaction and connection open. For create, update and versioned
+  delete, the resource fails at boot if it sets `readOnly: true` or the
+  repository lacks transactions. TypeORM and Firestore support them.
+  On SQLite, every request shares one query runner and its open
+  transaction. A rollback can discard a write that an overlapping
+  request made. On a store that sets
   `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
   generated create, update and delete share one guard with non-GET actions
   declared on records using that store. An overlapping write returns 409

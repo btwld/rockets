@@ -5,7 +5,15 @@
  * (`rockets-server/src/__e2e__/record-write-contract.e2e-spec.ts`) covers a
  * Zod row with `f.version()` through the built compiler.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   Global,
   Injectable,
@@ -24,6 +32,7 @@ import {
 } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import {
+  BeforeRemove,
   Column,
   DataSource,
   Entity,
@@ -71,6 +80,14 @@ class NoteEntity {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ type: 'varchar' }) title!: string;
   @VersionColumn() version!: number;
+
+  @BeforeRemove()
+  async holdDelete() {
+    if (this.title !== 'held-delete') return;
+    const { enter, released } = gate(this.title);
+    enter();
+    await released;
+  }
 }
 
 @Entity('if_match_memos')
@@ -132,7 +149,7 @@ interface Gate {
   readonly released: Promise<void>;
   readonly release: () => void;
 }
-// Holds a title's async output check until the test releases it.
+// Hold a write at a known point until the test releases it.
 const gates = new Map<string, Gate>();
 function gate(title: string): Gate {
   let found = gates.get(title);
@@ -325,6 +342,33 @@ describe('record update and delete with requireVersion (e2e)', () => {
       .set('If-Match', `"${version}"`)
       .expect(204);
     expect(await stored(NoteEntity, id)).toBeUndefined();
+  });
+
+  it('rolls back a versioned delete that outlives the default timeout', async () => {
+    const { id, version } = await create('/notes', 'held-delete');
+    const other = await create('/memos');
+    const removeOther = () => api().delete(`/memos/${other.id}`).auth('a', as);
+    const hold = gate('held-delete');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const answer = api()
+        .delete(`/notes/${id}`)
+        .auth('a', as)
+        .set('If-Match', `"${version}"`)
+        .then(({ status }) => status);
+      await hold.entered;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await answer).toBe(500);
+      await removeOther().expect(409);
+    } finally {
+      vi.useRealTimers();
+      hold.release();
+    }
+    await vi.waitFor(() => removeOther().expect(204));
+    expect(await stored(NoteEntity, id)).toEqual({
+      title: 'held-delete',
+      version,
+    });
   });
 
   it('lets exactly one of several concurrent updates with one version win', async () => {
