@@ -288,7 +288,8 @@ concurrent requests.
 drivers. Generated create, update and delete routes of `defineResource`
 records run one at a time per store in each app. Non-GET custom actions
 on those records use the same guard. An overlapping write returns 409
-before its handler runs. Retry once the first request settles.
+before its handler runs. Retry once the first request's handler and
+transaction settle, which can be after a timeout interceptor answers it.
 
 The guard follows the record's store. Concurrent writes from standalone
 actions or actions on a different store that also use this connection
@@ -344,7 +345,9 @@ drop that input without an error, or fail the read with a 500. Fields are
 top-level properties. An embedded object is one field, such as `address`,
 never its leaf columns such as `city`. Column `insert: false`,
 `update: false` and `select: false` apply. A relation is writable when its
-side owns the key or cascades the write, and readable only when eager. The
+side owns the key or cascades the write. An inverse side is also writable
+unless it sets `persistence: false`, because TypeORM links existing rows
+through it. A relation is readable only when eager. The
 class `TypeOrmRepositoryModule` reports no fields, so its records skip this
 check.
 

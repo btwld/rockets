@@ -18,7 +18,10 @@ import {
   defineTypeOrmRepository,
   TypeOrmRepositoryModule,
 } from '@concepta/rockets-repository-typeorm';
-import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
+import {
+  getDynamicRepositoryToken,
+  Transactional,
+} from '@concepta/nestjs-repository';
 import request from 'supertest';
 import {
   Column,
@@ -524,6 +527,26 @@ describe('record requireVersion definition and boot checks', () => {
     } finally {
       await app.close();
     }
+  });
+
+  it('rejects a versioned delete on a read-only resource at boot', () => {
+    const resource = defineResource({
+      name: 'Note',
+      entity: NoteEntity,
+      owner: false,
+      output,
+      operations: { delete: { requireVersion: true } },
+      decorators: [Transactional({ readOnly: true })],
+    });
+    expect(() =>
+      RocketsCoreModule.forRoot({
+        auth: defineAuthAdapter(Identity),
+        repository: repository(),
+        resources: [resource],
+      }),
+    ).toThrow(
+      'Note generated writes cannot commit in a read-only transaction.',
+    );
   });
 
   it('fails at boot when a mapped class has no version column', async () => {

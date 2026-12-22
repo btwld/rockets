@@ -1148,7 +1148,9 @@ For the same reason, a **client disconnect does not short-circuit a
 cooperative handler can stop its own work, but the route does not settle
 early: returning on the disconnect would commit half a unit of work
 durably. The handler runs to completion and the transaction settles on
-its own terms. Non-transactional operations short-circuit as described
+its own terms. The same applies to a non-GET record action that holds the
+write guard of a shared SQLite connection, since its handler may own a
+transaction. Other non-transactional operations short-circuit as described
 above.
 
 The 504 body says only `Request exceeded its deadline` — it names
@@ -1197,11 +1199,9 @@ A client that read version 3 is answered `409 Conflict`
 instead of silently overwriting it. `*` matches any version. Anything
 else is a `400` — never a silently ignored precondition.
 
-**The resource's schema must carry `f.version()`.** On a resource
-without one, sending `If-Match` is a `400` ("has no version column"), and
-OpenAPI still documents the parameter on the route — the generated
-contract is wider than the runtime. Read the parameter as available only
-where the schema declares a version.
+**Use a stored version.** Declare `f.version()` on a Zod row or a
+version column on a mapped class. Sending `If-Match` to a resource
+without a version column returns 400.
 
 `requireVersion: true` on the operation makes the header mandatory:
 
@@ -1219,33 +1219,30 @@ four operations above read a precondition; `requireVersion` on
 `list` / `read` / `create` fails at definition time rather than being
 accepted and never run.
 
-Two things the generated contract does not say, and clients need told:
+**Record resources** (`defineResource` with `output`) support
+`update: { input, requireVersion: true }` and
+`delete: { requireVersion: true }`. Both document a required `If-Match`
+header and the 409 and 428 responses in OpenAPI. The app fails to boot
+without a version column. A conditional delete checks the version and
+removes the row in the same transaction. On a shared SQLite connection,
+a second record write gets 409 while the first is in progress, even
+when the rows differ. Read the row again before retrying.
 
-- **The parameter stays `required: false` even with `requireVersion`.**
-  Upstream hardcodes the header's OpenAPI metadata, and the flag adds
-  only the `428` response — so that response is the sole signal in the
-  document. A client generated from `contract.json` will treat the
-  header as optional and meet a 428 at runtime. A record resource
-  (`defineResource` with `output`) is the exception: its
-  `update: { input, requireVersion: true }` and
-  `delete: { requireVersion: true }` document the header as required,
-  with `409` and `428`, and its definition fails without a version column.
-- **`requireVersion` without `f.version()` is a dead route**, and
-  nothing catches it at definition time: no header is a `428`, a header
-  is a `400`. Set the flag only on a resource whose schema declares a
-  version.
+**With `zodResource`**, the generated OpenAPI header remains optional
+even when the route requires it. The 428 response indicates that
+requirement. Set `requireVersion` only on schemas with `f.version()`.
+Without a version column, the app can boot but requests fail with 428
+when the header is missing and 400 when it supplies a version.
 
-**SQLite:** two overlapping writes to versioned entities answer `500`
-(`REPOSITORY_QUERY_ERROR`), not `409` — on the same row **or on different
-rows**. Each guarded write runs inside its own transaction and TypeORM's
-SQLite driver shares one connection, so the second write fails on the
-transaction before any version check runs. It is not a conflict, so nothing
-downstream should translate it into a `409`. Nothing is lost, but the status
-is wrong — see Known limitations in `CHANGELOG.md` and the upstream
-discussion, conceptadev/nestjs-modules#476.
+Without the shared record guard, concurrent writes on SQLite can return
+500 (`REPOSITORY_QUERY_ERROR`) even on different rows. TypeORM shares
+one SQLite connection, so the second transaction can fail before the
+version check runs. Keep this error distinct from a version conflict.
+See Known limitations in `CHANGELOG.md` and conceptadev/nestjs-modules#476.
 
-Pinned end to end in
-`packages/rockets-core/src/__e2e__/rockets-core-if-match.e2e-spec.ts`.
+Both behaviors are covered in
+`packages/rockets-core/src/__e2e__/rockets-core-if-match.e2e-spec.ts`
+and `packages/rockets-core/src/__e2e__/rockets-core-record-if-match.e2e-spec.ts`.
 
 ---
 

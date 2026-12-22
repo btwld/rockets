@@ -10,13 +10,16 @@ import {
   type NestInterceptor,
   type PlainLiteralObject,
 } from '@nestjs/common';
+import { METHOD_METADATA } from '@nestjs/common/constants';
+import { getAppContext } from '@concepta/nestjs-core';
 import {
-  INTERCEPTORS_METADATA,
-  METHOD_METADATA,
-} from '@nestjs/common/constants';
+  getTransactionalOptions,
+  Transactional,
+  TrxCtx,
+} from '@concepta/nestjs-repository';
 import { ApiResponse, DECORATORS } from '@nestjs/swagger';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
-import { finalize, mergeMap } from 'rxjs';
+import { defer, lastValueFrom, mergeMap, type Observable } from 'rxjs';
 import type { z } from 'zod';
 import { standardSchemaBadRequest } from '../../../common/utils/standard-schema.util';
 import type { RocketsResourceDefinition } from '../../../domain/interfaces/rockets-resource-definition.interface';
@@ -158,9 +161,81 @@ export function validateRecordWrites(response: z.ZodType): MethodDecorator {
   return UseInterceptors(interceptor);
 }
 
-/** One per store and app: whether a record write holds its connection. */
+/**
+ * Generated writes always open a transaction, and that route metadata
+ * replaces the resource's own `Transactional()`. Restore its options, such
+ * as a timeout, on those routes. Apply after the resource's decorators.
+ */
+export function keepTransactionOptions(
+  name: string,
+  writes: readonly string[],
+): ClassDecorator {
+  return (controller) => {
+    const options = getTransactionalOptions(controller);
+    if (!options || !writes.length) return;
+    if (options.readOnly) {
+      throw new Error(
+        `${name} generated writes cannot commit in a read-only transaction. Set readOnly on the custom operations that need it.`,
+      );
+    }
+    for (const op of writes) {
+      const route = Object.getOwnPropertyDescriptor(controller.prototype, op);
+      if (route) Transactional(options)(controller.prototype, op, route);
+    }
+  };
+}
+
+/** One per store and app: the record write that holds its connection. */
 export class SharedConnectionWrites {
-  busy = false;
+  request?: object;
+  /** Work and transactions of `request` that have not settled. */
+  pending = 0;
+}
+
+// The guard each write request acquired, if its store shares a connection.
+const guarded = new WeakMap<object, SharedConnectionWrites>();
+
+/**
+ * Whether this request holds the write guard. Its handler may own a
+ * transaction on the shared connection, so its route must not settle first.
+ */
+export function holdsWriteGuard(request: object): boolean {
+  return guarded.has(request);
+}
+
+/**
+ * Runs the rest of the route as a promise: an interceptor that stops
+ * waiting, such as a timeout, unsubscribes but cannot cancel it. The guard
+ * clears once the surrounding transaction commits or rolls back. Without
+ * one, it clears once the work settles.
+ */
+async function holdWriteGuard(
+  writes: SharedConnectionWrites,
+  request: object,
+  route: Observable<unknown>,
+): Promise<unknown> {
+  if (writes.pending && writes.request !== request) {
+    throw new ConflictException(
+      'Another write is in progress on this connection. Retry the request.',
+    );
+  }
+  const release = () => {
+    writes.pending -= 1;
+  };
+  const context = getAppContext(request);
+  const transaction = context.supports(TrxCtx)
+    ? context.with(TrxCtx).trx
+    : undefined;
+  transaction?.onCommit(release);
+  transaction?.onRollback(release);
+  guarded.set(request, writes);
+  writes.request = request;
+  writes.pending += 1;
+  try {
+    return await lastValueFrom(route);
+  } finally {
+    if (!transaction) release();
+  }
 }
 
 /**
@@ -168,16 +243,16 @@ export class SharedConnectionWrites {
  * transaction, such as SQLite. A rollback there discards every write made
  * while the transaction was open, including another request's. While one
  * record write runs, a second fails with 409 before its handler runs.
- * A class interceptor surrounds the route's transaction, so the flag
- * clears only after commit or rollback. Custom actions can write through
- * an injected repository, so treat every non-GET action as a writer.
+ * Custom actions can write through an injected repository, so treat every
+ * non-GET action as a writer.
  */
 @Injectable()
 class RecordWriteInterceptor implements NestInterceptor {
   constructor(@Optional() private readonly writes?: SharedConnectionWrites) {}
 
   intercept(context: ExecutionContext, next: CallHandler) {
-    const { writes } = this;
+    const request = context.switchToHttp().getRequest<object>();
+    const writes = this.writes ?? guarded.get(request);
     if (
       !writes ||
       Reflect.getMetadata(METHOD_METADATA, context.getHandler()) ===
@@ -185,35 +260,20 @@ class RecordWriteInterceptor implements NestInterceptor {
     ) {
       return next.handle();
     }
-    if (writes.busy) {
-      throw new ConflictException(
-        'Another write is in progress on this connection. Retry the request.',
-      );
-    }
-    writes.busy = true;
-    return next.handle().pipe(
-      finalize(() => {
-        writes.busy = false;
-      }),
-    );
+    // Nest binds the async context when `handle()` is called.
+    const route = next.handle();
+    return defer(() => holdWriteGuard(writes, request, route));
   }
 }
 
 /**
- * Whether the write guard surrounds this controller's routes. A guarded
- * action must not settle its route before its handler does: the flag
- * clears when the route settles, while the handler may still hold an open
- * transaction on the shared connection.
+ * Innermost on every record write. The class interceptor cannot see past
+ * an interceptor below it that settles early, so a guarded request also
+ * holds from inside its own transaction. Unguarded requests pass through.
  */
-export function guardsOverlappingWrites(controller: object): boolean {
-  const interceptors: unknown[] =
-    Reflect.getMetadata(INTERCEPTORS_METADATA, controller) ?? [];
-  return interceptors.some(
-    (interceptor) =>
-      interceptor === RecordWriteInterceptor ||
-      interceptor instanceof RecordWriteInterceptor,
-  );
-}
+export const keepWriteGuard: MethodDecorator = UseInterceptors(
+  new RecordWriteInterceptor(),
+);
 
 // CRUD controllers are built with the store already selected. Action
 // controllers are defined earlier, so Nest supplies the same flag from

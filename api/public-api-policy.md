@@ -108,9 +108,9 @@ consumer-migration obligations below apply from 1.0 onward.
 - `RepositoryStoredFields` gains an optional `version`, which
   `defineTypeOrmRepository` fills from a top-level version column. It is
   additive. A record's `update` and `delete` gain `requireVersion`, which
-  is opt-in; records without it are unchanged. `rollbackWrites` also lists
-  a record whose delete requires a version. On a `sharedConnection` store
-  an overlapping generated record delete now returns 409.
+  is opt-in. `rollbackWrites` also lists a record whose delete requires
+  a version. Both ordinary and conditional deletes use the existing
+  shared connection guard.
 
 ## Updating the report
 

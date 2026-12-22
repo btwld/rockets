@@ -23,6 +23,8 @@ import {
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
 import {
+  keepTransactionOptions,
+  keepWriteGuard,
   rejectOverlappingWrites,
   requireIfMatch,
   validateRecordWrites,
@@ -210,7 +212,13 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
     const { method } = parsed.data;
     const builder =
       method === 'GET' ? 'read' : method === 'DELETE' ? 'delete' : 'write';
-    actions[op] = pendingJsonOperation(builder, parsed.data);
+    const guard = 'entity' in options && method !== 'GET';
+    actions[op] = pendingJsonOperation(builder, {
+      ...parsed.data,
+      decorators: guard
+        ? [...(parsed.data.decorators ?? []), keepWriteGuard]
+        : parsed.data.decorators,
+    });
   }
   return { generated, actions };
 }
@@ -287,6 +295,7 @@ function rejectsNull(field: z.core.$ZodType): boolean {
     field instanceof z.ZodEnum ||
     field instanceof z.ZodObject ||
     field instanceof z.ZodArray ||
+    field instanceof z.ZodTuple ||
     field instanceof z.ZodRecord
   );
 }
@@ -423,25 +432,29 @@ export function defineExplicitResource(
   const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
   // Generated writes check the saved row inside their transaction.
   const validated = validateRecordWrites(response);
+  const writes: string[] = [];
   for (const op of ['create', 'update'] as const) {
     const write = generated[op];
-    if (write) {
-      generated[op] = {
-        ...write,
-        transactional: true,
-        decorators: write.requireVersion
-          ? [validated, requireIfMatch()]
-          : [validated],
-      };
-    }
+    if (!write) continue;
+    writes.push(op);
+    generated[op] = {
+      ...write,
+      transactional: true,
+      decorators: write.requireVersion
+        ? [validated, requireIfMatch(), keepWriteGuard]
+        : [validated, keepWriteGuard],
+    };
   }
   // The version check and the delete commit or roll back together.
   if (generated.delete?.requireVersion) {
+    writes.push('delete');
     generated.delete = {
       requireVersion: true,
       transactional: true,
-      decorators: [requireIfMatch()],
+      decorators: [requireIfMatch(), keepWriteGuard],
     };
+  } else if (generated.delete) {
+    generated.delete = { decorators: [keepWriteGuard] };
   }
   return {
     kind: ResourceKind.Record,
@@ -454,7 +467,10 @@ export function defineExplicitResource(
     crud: {
       path,
       tags: options.tags,
-      decorators: options.decorators,
+      decorators: [
+        ...(options.decorators ?? []),
+        keepTransactionOptions(name, writes),
+      ],
       repository,
       dto: { response },
       operations: generated,

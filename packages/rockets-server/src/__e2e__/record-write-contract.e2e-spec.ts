@@ -20,11 +20,19 @@ import {
 } from '@concepta/rockets-core';
 import { f, type SchemaPersistenceRow } from '@concepta/rockets-core/zod';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
-import { Injectable, type INestApplication } from '@nestjs/common';
+import {
+  BadRequestException,
+  GatewayTimeoutException,
+  Injectable,
+  UseInterceptors,
+  type INestApplication,
+  type NestInterceptor,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { from, mergeMap, raceWith, throwError } from 'rxjs';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 @Injectable()
@@ -102,6 +110,22 @@ function gate(title: string): Gate {
   return found;
 }
 
+// Answers 504 and unsubscribes from the route, as a timeout interceptor
+// does, once the title in `x-expire-<scope>` holds its transaction open.
+function expires(scope: string): NestInterceptor {
+  return {
+    intercept(context, next) {
+      const { headers } = context.switchToHttp().getRequest<AuthRequest>();
+      const title = headers[`x-expire-${scope}`];
+      if (typeof title !== 'string') return next.handle();
+      const timeout = from(gate(title).entered).pipe(
+        mergeMap(() => throwError(() => new GatewayTimeoutException())),
+      );
+      return next.handle().pipe(raceWith(timeout));
+    },
+  };
+}
+
 const held = defineEntity({ title: z.string() });
 const helds = defineResource({
   name: 'Held',
@@ -116,6 +140,7 @@ const helds = defineResource({
     },
     { message: 'invalid title', path: ['title'] },
   ),
+  decorators: [UseInterceptors(expires('resource'))],
   operations: {
     list: true,
     create: { input: held.omit({ id: true }).strict() },
@@ -155,7 +180,10 @@ class StoreArchive {
   }
 }
 
-// Writes inside its own scope, waits, then rolls back if its client left.
+const holdInput = z.object({ title: z.string().default('hold') });
+
+// Writes inside its own scope, waits, then rolls back if its client left
+// or the title is invalid.
 @Injectable()
 class HoldArchive {
   constructor(
@@ -165,7 +193,8 @@ class HoldArchive {
   ) {}
 
   handle(ctx: OperationContext) {
-    const { enter, released } = gate('hold');
+    const { title } = holdInput.parse(ctx.input ?? {});
+    const { enter, released } = gate(title);
     ctx.signal.addEventListener('abort', gate('hold-aborted').enter);
     return this.scope
       .run(getAppContext(ctx.request.raw), async (txCtx) => {
@@ -173,6 +202,7 @@ class HoldArchive {
         enter();
         await released;
         ctx.signal.throwIfAborted();
+        if (title.startsWith('invalid')) throw new BadRequestException();
         return row;
       })
       .finally(gate('hold-settled').enter);
@@ -188,7 +218,12 @@ const archives = defineResource({
   operations: {
     delete: true,
     store: { method: 'POST', output: archive, handler: StoreArchive },
-    hold: { method: 'POST', output: archive, handler: HoldArchive },
+    hold: {
+      method: 'POST',
+      output: archive,
+      handler: HoldArchive,
+      decorators: [UseInterceptors(expires('action'))],
+    },
   },
 });
 
@@ -210,6 +245,7 @@ describe('explicit record writes over Zod rows', () => {
       ],
     }).compile();
     app = module.createNestApplication();
+    app.useGlobalInterceptors(expires('global'));
     await app.init();
   });
   afterAll(async () => app?.close());
@@ -390,6 +426,36 @@ describe('explicit record writes over Zod rows', () => {
       await remove().expect(204);
       expect(await stored()).toEqual(before);
     });
+
+    // Each interceptor wraps the open transaction at a different depth.
+    it.each([
+      ['global', '/helds'],
+      ['resource', '/helds'],
+      ['action', '/archives/hold'],
+    ])(
+      'holds the write guard past a timeout at %s level until the rollback ends',
+      async (scope, path) => {
+        const before = await stored();
+        const saved = await store().expect(200);
+        const id = z.uuid().parse(saved.body.id);
+        const remove = () => api().delete(`/archives/${id}`).auth('a', as);
+        const title = `invalid-${scope}`;
+        try {
+          await api()
+            .post(path)
+            .auth('a', as)
+            .set(`x-expire-${scope}`, title)
+            .send({ title })
+            .expect(504);
+          await remove().expect(409);
+        } finally {
+          gate(title).release();
+        }
+        await vi.waitFor(() => remove().expect(204));
+        expect(await titles()).not.toContain(title);
+        expect(await stored()).toEqual(before);
+      },
+    );
 
     it.each([
       ['invalid-1', 'valid-1', 400],
