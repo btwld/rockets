@@ -38,6 +38,16 @@
   The guard stays in place until the first write's handler and transaction
   settle, even if a timeout interceptor has already answered the request.
   Standalone actions and direct repository calls remain outside the guard.
+- A record's `update` and `delete` accept `requireVersion`. With it, a
+  request without an `If-Match` version returns 428 and a stale one
+  returns 409 without writing. The row must declare `f.version()`, or the
+  mapped class a loaded version column its store reports through
+  `RepositoryStoredFields.version`. The output must be a plain object
+  serving that version unchanged, and no input may contain it. Other
+  operations reject the option. OpenAPI marks `If-Match` required on
+  these routes and lists 409 and 428. A versioned delete runs in a
+  transaction and joins `rollbackWrites`. Records without the option keep
+  the optional header.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve

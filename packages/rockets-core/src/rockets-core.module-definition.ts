@@ -128,7 +128,8 @@ function definitionTransform(
 
 /**
  * A record's generated create and update reject a saved row that breaks
- * its output, then roll the write back. `TransactionScope` runs without a
+ * its output, then roll the write back. A delete that requires a version
+ * checks it in the same transaction as the delete. `TransactionScope` runs without a
  * transaction for a store that registers no factory, which would keep that
  * row. Refuse such a store when it holds one of those records. The check
  * reads the adapter's own `forFeature` result, so the adapter still runs
@@ -148,7 +149,7 @@ function requireRollback(
       const feature = module.forFeature(features);
       if (!feature.transactionFactories?.length) {
         throw new Error(
-          `${record} validates generated writes before they commit, but repository "${module.name}" provides no transaction factory to roll them back. Use a repository with transactions or remove create and update.`,
+          `${record} validates generated writes before they commit, but repository "${module.name}" provides no transaction factory to roll them back. Use a repository with transactions, or remove create, update and requireVersion.`,
         );
       }
       return feature;

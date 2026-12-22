@@ -311,12 +311,14 @@ the `@concepta/rockets` facade. Add the exported `tasks` to the module’s
 ```typescript
 // src/tasks.resource.ts
 import { defineEntity, defineResource } from '@concepta/rockets-core';
+import { f } from '@concepta/rockets-core/zod';
 import { z } from 'zod';
 
 const title = z.string().trim().min(1).max(140);
 const status = z.enum(['todo', 'doing', 'done']);
-const Task = defineEntity({ title, status });
+const Task = defineEntity({ title, status, version: f.version() });
 const draft = z.strictObject({ title, status: z.literal('todo').default('todo') });
+const patch = z.strictObject({ title, status }).partial();
 
 export const tasks = defineResource({
   name: 'Task',
@@ -327,6 +329,7 @@ export const tasks = defineResource({
     list: true,
     read: true,
     create: { input: draft },
+    update: { input: patch, requireVersion: true },
     preview: {
       method: 'POST',
       input: draft,
@@ -337,11 +340,11 @@ export const tasks = defineResource({
 });
 ```
 
-This creates `GET /tasks`, `GET /tasks/:id`, `POST /tasks` and
-`POST /tasks/preview`. The preview receives the parsed draft and returns
-it without a write. Only declared operations exist. Enable edits with
-`update: { input: patch }` and removal with `delete: true`. Keep at least
-one generated operation in a record resource.
+This creates `GET /tasks`, `GET /tasks/:id`, `POST /tasks`,
+`PATCH /tasks/:id` and `POST /tasks/preview`. The preview receives the
+parsed draft and returns it without a write. Only declared operations
+exist. Enable removal with `delete: true`. Keep at least one generated
+operation in a record resource.
 
 - **Storage**. `defineEntity` adds a generated UUID `id` and returns a Zod
   object. A plain `z.object` with `id: f.pk()` works too. The planner asks
@@ -387,16 +390,17 @@ one generated operation in a record resource.
   against `output`. A row that breaks a constraint returns 400 and the
   write rolls back, so the stored row stays unchanged. Output transforms
   and checks run once per response. A resource-level `Transactional()`
-  keeps its timeout on these writes, counted from input validation to the
-  output check. A write that exceeds it returns 500 at once and rolls back
-  when its handler settles. A handler that hangs keeps its transaction and
-  its connection open until then. With `readOnly: true`
-  the resource fails at boot, because a generated write could never
-  commit. The record's repository must provide transactions, as TypeORM
-  and Firestore do. A store without them fails at boot while it holds a
-  record with create or update. On SQLite, every
-  request shares one query runner and its open transaction. A rollback can
-  discard a write that an overlapping request made. On a store that sets
+  keeps its timeout from input validation through the output check.
+  A delete with `requireVersion` checks the version and removes the row
+  in one transaction. It inherits the same timeout. If the timeout
+  expires, the client gets a 500 immediately. Rockets waits for the
+  handler to finish before rolling back. A stalled handler holds the
+  transaction and connection open. For create, update and versioned
+  delete, the resource fails at boot if it sets `readOnly: true` or the
+  repository lacks transactions. TypeORM and Firestore support them.
+  On SQLite, every request shares one query runner and its open
+  transaction. A rollback can discard a write that an overlapping
+  request made. On a store that sets
   `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
   generated create, update and delete share one guard with non-GET actions
   declared on records using that store. An overlapping write returns 409
@@ -407,6 +411,25 @@ one generated operation in a record resource.
   no associated store. If they write to the same SQLite connection, the
   host must serialize them with the other requests on that connection.
   See the `@concepta/rockets-repository-typeorm` README.
+- **Versions**. `update: { input, requireVersion: true }` and
+  `delete: { requireVersion: true }` require an `If-Match` header naming
+  the version the client last read, such as `If-Match: "3"`. A request
+  without one, or with `*`, returns 428 (`CRUD_PRECONDITION_REQUIRED`). A
+  version that is no longer current returns 409
+  (`OPTIMISTIC_LOCK_CONFLICT`) and changes nothing. An update that
+  changes the row increments the version once. A no-op can keep the
+  current version. Use `f.version()` on a schema or a version column
+  loaded on every read for a mapped class. Keep the version out of
+  both inputs. Avoid object-level `.overwrite()` on inputs since it can
+  add a version after validation. Return a plain object with the same
+  required numeric field or `f.version()`. Avoid coercion and transforms,
+  including `.overwrite()` on the field or object. Skip preprocessing.
+  A mapped class needs a store that reports `storedFields`, such as
+  `defineTypeOrmRepository`. Other operations reject `requireVersion`,
+  and `false` keeps the default, where the header is optional. OpenAPI
+  marks the header required and lists 409 and 428 on these two routes
+  only. On a `sharedConnection` store, a 409 can also mean another
+  write is in progress. Read the row again before retrying.
 - **Actions**. Declare a method, output object and handler for each action.
   Input comes from the query for GET and DELETE and the body for POST,
   PUT and PATCH. The operation key is the default path. Supply `path` to
@@ -1159,7 +1182,10 @@ any other operation fails at definition time.
 
 The generated OpenAPI still marks the header `required: false` even here
 (upstream hardcodes it) — the `428` response is the only signal, so a
-generated client must be told to send it. And `requireVersion` on a
+generated client must be told to send it. A [record resource's
+`requireVersion`](#put-generated-routes-and-actions-on-one-resource) on
+`update` or `delete` documents the header as required, with `409` and
+`428` responses. And `requireVersion` on a
 schema without `f.version()` is a route nobody can call (428 without the
 header, 400 with it); that combination is not caught at definition time.
 

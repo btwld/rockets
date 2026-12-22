@@ -25,6 +25,7 @@ function topLevel(
  * `update` and `select` apply. A relation is saved when its side owns the
  * key, cascades the write or links existing rows, which an inverse side
  * does unless `persistence` is off. It is loaded only when it is eager.
+ * `version` names a top-level `@VersionColumn()`.
  */
 export function typeOrmStoredFields(
   metadata: EntityMetadata,
@@ -53,7 +54,11 @@ export function typeOrmStoredFields(
   ]) {
     select.add(propertyName);
   }
-  return { insert, update, select };
+  // A version column inside an embedded object is not a top-level field.
+  const version = metadata.versionColumn;
+  return version && !version.embeddedMetadata
+    ? { insert, update, select, version: version.propertyName }
+    : { insert, update, select };
 }
 
 /** Reads the mapping from the DataSource this connection opens. */

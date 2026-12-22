@@ -8,6 +8,7 @@ import {
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
+  type PlainLiteralObject,
 } from '@nestjs/common';
 import { METHOD_METADATA } from '@nestjs/common/constants';
 import { AppContextHost, getAppContext } from '@concepta/nestjs-core';
@@ -18,12 +19,94 @@ import {
   TransactionTimeoutException,
   TrxCtx,
 } from '@concepta/nestjs-repository';
+import { ApiResponse, DECORATORS } from '@nestjs/swagger';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { defer, lastValueFrom, type Observable } from 'rxjs';
 import type { z } from 'zod';
 import { standardSchemaBadRequest } from '../../../common/utils/standard-schema.util';
+import type {
+  ResourceOperationsObject,
+  RocketsResourceDefinition,
+} from '../../../domain/interfaces/rockets-resource-definition.interface';
 
 type Result = StandardSchemaV1.Result<unknown>;
+
+/**
+ * Whether a record's generated writes need a transaction to roll back.
+ * Create and update validate the saved row before commit. A delete that
+ * requires a version checks it in the same transaction as the delete.
+ * An ordinary delete needs none.
+ */
+export function writesInTransaction(
+  operations: RocketsResourceDefinition<PlainLiteralObject>['operations'],
+): boolean {
+  if (!operations) return false;
+  return (
+    'create' in operations ||
+    'update' in operations ||
+    ('delete' in operations && operations.delete?.requireVersion === true)
+  );
+}
+
+function isIfMatch(parameter: unknown): parameter is object {
+  return (
+    typeof parameter === 'object' &&
+    parameter !== null &&
+    'in' in parameter &&
+    parameter.in === 'header' &&
+    'name' in parameter &&
+    parameter.name === 'If-Match'
+  );
+}
+
+/**
+ * Documents `If-Match` as required on a route that requires a version.
+ * Upstream's update and delete decorators always add the header as
+ * optional, and `@nestjs/swagger` keeps the first entry for a header name,
+ * so a second `ApiHeader` would be ignored. Upstream applies an operation's
+ * own decorators before its extra decorators, so this one finds that entry
+ * and marks it required. It fails when it finds no entry or several, so a
+ * change in upstream's decorators cannot leave the document wrong.
+ */
+export function requireIfMatch(): MethodDecorator {
+  const required: MethodDecorator = (_target, _key, descriptor) => {
+    const method: unknown = descriptor.value;
+    const parameters: unknown[] =
+      typeof method === 'function'
+        ? Reflect.getMetadata(DECORATORS.API_PARAMETERS, method) ?? []
+        : [];
+    if (
+      typeof method !== 'function' ||
+      parameters.filter(isIfMatch).length !== 1
+    ) {
+      throw new Error(
+        'A required version needs the one If-Match header that the generated update or delete documents.',
+      );
+    }
+    Reflect.defineMetadata(
+      DECORATORS.API_PARAMETERS,
+      parameters.map((parameter) =>
+        isIfMatch(parameter)
+          ? {
+              ...parameter,
+              required: true,
+              description:
+                'The version the client last read, as a quoted integer (e.g. `"3"`). Without it the request fails with 428. A version that is no longer current fails with 409.',
+            }
+          : parameter,
+      ),
+      method,
+    );
+  };
+  return applyDecorators(
+    required,
+    ApiResponse({
+      status: 409,
+      description:
+        'The If-Match version is no longer current, or another write holds a shared connection such as SQLite. Read the row again and retry.',
+    }),
+  );
+}
 
 function isRow(value: unknown): value is object {
   return typeof value === 'object' && value !== null;
@@ -299,19 +382,20 @@ const DEFAULT_TIMEOUT = 30_000;
 
 /**
  * Runs each generated create and update in a transaction that checks the
- * saved row before it commits. A delete needs one only when the resource
- * declares `Transactional()`. Route options replace the resource's own, so
- * carry those over. Apply after the resource's decorators.
+ * saved row before it commits. A versioned delete must check the version
+ * and remove the row in the same transaction. An ordinary delete only
+ * joins when the resource declares `Transactional()`. Apply after the
+ * resource's decorators so the route inherits their options.
  */
 export function transactRecordWrites(
   name: string,
   response: z.ZodType,
-  writes: readonly ('create' | 'update' | 'delete')[],
+  operations: ResourceOperationsObject,
 ): ClassDecorator {
   const checkOutput = recordOutputCheck(response);
   return (controller) => {
     const options = getTransactionalOptions(controller) || undefined;
-    if (options?.readOnly && writes.some((op) => op !== 'delete')) {
+    if (options?.readOnly && writesInTransaction(operations)) {
       throw new Error(
         `${name} generated writes cannot commit in a read-only transaction. Set readOnly on the custom operations that need it.`,
       );
@@ -320,12 +404,14 @@ export function transactRecordWrites(
     // `TransactionScope` would roll back while the handler still runs, so only
     // `timeOutRecordWrite` applies the timeout.
     const transactional = Transactional({ ...options, timeout: MAX_TIMER });
-    for (const op of writes) {
+    for (const op of ['create', 'update', 'delete'] as const) {
+      const write = operations[op];
+      if (!write) continue;
       const route = Object.getOwnPropertyDescriptor(controller.prototype, op);
       if (!route) throw new Error(`${name}.${op} has no generated route.`);
       const check = op === 'delete' ? async (row: unknown) => row : checkOutput;
       const steps =
-        op === 'delete' && !options
+        op === 'delete' && !write.requireVersion && !options
           ? []
           : [transactional, timeOutRecordWrite(timeout, check)];
       applyDecorators(...steps, settleRecordWrite)(

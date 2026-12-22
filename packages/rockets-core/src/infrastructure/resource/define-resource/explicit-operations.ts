@@ -24,6 +24,7 @@ import {
 import { defaultPathFromKey } from './defaults';
 import {
   rejectOverlappingWrites,
+  requireIfMatch,
   settleRecordWrite,
   transactRecordWrites,
 } from './record-write-contract';
@@ -96,7 +97,23 @@ const actionSchema = z.strictObject({
   handler: z.unknown(), // operationResource validates function/class/useClass.
 });
 
-const writeSchema = z.strictObject({ input: z.instanceof(z.ZodObject) });
+const writeSchema = {
+  create: z.strictObject({ input: z.instanceof(z.ZodObject) }),
+  update: z.strictObject({
+    input: z.instanceof(z.ZodObject),
+    requireVersion: z.boolean().optional(),
+  }),
+};
+const deleteSchema = z.union([
+  z.literal(true),
+  z.strictObject({ requireVersion: z.boolean() }),
+]);
+
+function declaresRequireVersion(value: unknown): boolean {
+  return (
+    typeof value === 'object' && value !== null && 'requireVersion' in value
+  );
+}
 
 function normalizeOperations(options: RecordOptions | EndpointOptions) {
   const { operations } = options;
@@ -116,13 +133,44 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
   for (const [op, value] of Object.entries(operations)) {
     if ('entity' in options) {
       const { name, owner } = options;
-      if (op === 'list' || op === 'read' || op === 'delete') {
+      if (
+        (op === 'list' || op === 'read' || op === 'create') &&
+        declaresRequireVersion(value)
+      ) {
+        throw new Error(
+          `${name}.requireVersion is only read by update and delete, which take If-Match.`,
+        );
+      }
+      if (op === 'list' || op === 'read') {
         if (value !== true) throw new Error(`${name}.${op} requires true.`);
         generated[op] = {};
         continue;
       }
+      if (op === 'delete') {
+        const parsed = deleteSchema.safeParse(value);
+        if (!parsed.success) {
+          throw new Error(
+            `${name}.delete requires true or { requireVersion: boolean }.`,
+          );
+        }
+        generated.delete =
+          parsed.data !== true && parsed.data.requireVersion
+            ? { requireVersion: true }
+            : {};
+        continue;
+      }
+      if (
+        op === 'update' &&
+        typeof value === 'object' &&
+        value !== null &&
+        'requireVersion' in value &&
+        value.requireVersion !== undefined &&
+        typeof value.requireVersion !== 'boolean'
+      ) {
+        throw new Error(`${name}.update requireVersion must be a boolean.`);
+      }
       if (op === 'create' || op === 'update') {
-        const parsed = writeSchema.safeParse(value);
+        const parsed = writeSchema[op].safeParse(value);
         const input = parsed.data?.input;
         if (
           !input ||
@@ -140,6 +188,12 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
         const label = op === 'create' ? 'Create' : 'Update';
         generated[op] = {
           input: withOpenApi(input, `${name}${label}InputDto`),
+          // false is the default: If-Match stays optional.
+          ...(parsed.data &&
+          'requireVersion' in parsed.data &&
+          parsed.data.requireVersion
+            ? { requireVersion: true }
+            : {}),
         };
         continue;
       }
@@ -375,9 +429,12 @@ export function defineExplicitResource(
     throw new Error('Custom operation wiring requires a custom operation.');
   }
   const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
-  const writes = (['create', 'update', 'delete'] as const).filter(
-    (op) => generated[op],
-  );
+  for (const op of ['update', 'delete'] as const) {
+    const write = generated[op];
+    if (write?.requireVersion) {
+      generated[op] = { ...write, decorators: [requireIfMatch()] };
+    }
+  }
   return {
     kind: ResourceKind.Record,
     key,
@@ -391,7 +448,7 @@ export function defineExplicitResource(
       tags: options.tags,
       decorators: [
         ...(options.decorators ?? []),
-        transactRecordWrites(name, response, writes),
+        transactRecordWrites(name, response, generated),
       ],
       repository,
       dto: { response },
