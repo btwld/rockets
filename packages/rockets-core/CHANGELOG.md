@@ -29,10 +29,10 @@
   with a 500.
 - `RocketsRepositoryModuleInterface.sharedConnection` marks a store whose
   requests share one connection and its open transaction, as with SQLite.
-  There, a generated record create or update that overlaps another returns
-  409 before its transaction opens. A rollback can no longer discard the
-  other write, or keep a row that failed validation. Other routes and
-  direct repository calls are not covered.
+  Generated record create, update and delete routes and non-GET actions
+  on those records now return 409 if another such write is in progress.
+  This prevents a rollback from undoing a write that reported success.
+  Standalone actions and direct repository calls remain outside the guard.
 - A record's `update` and `delete` accept `requireVersion`. With it, a
   request without an `If-Match` version returns 428 and a stale one
   returns 409 without writing. The row must declare `f.version()`, or the
@@ -43,11 +43,6 @@
   these routes and lists 409 and 428. A versioned delete runs in a
   transaction and joins `rollbackWrites`. Records without the option keep
   the optional header.
-- On a `sharedConnection` store, a generated record delete, versioned or
-  not, now also runs one write at a time. Before, a delete that ran while
-  another record write held the SQLite transaction answered 204 and was
-  undone if that write rolled back. An ordinary delete still needs no
-  transaction factory.
 - Existing class and `zodResource` calls remain supported. A schema named
   `ProjectTask` uses `projectTasks` in the new form and `projecttasks` in
   `zodResource`. Keep the existing helper or a mapped class to preserve

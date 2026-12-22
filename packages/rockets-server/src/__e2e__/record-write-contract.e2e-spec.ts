@@ -8,10 +8,17 @@ import {
   defineEntity,
   defineResource,
   extractBearerToken,
+  InjectDynamicRepository,
   type AuthAttemptResult,
   type AuthRequest,
+  type RepositoryInterface,
 } from '../index';
-import { f } from '@concepta/rockets-core/zod';
+import {
+  getAppContext,
+  TransactionScope,
+  type OperationContext,
+} from '@concepta/rockets-core';
+import { f, type SchemaPersistenceRow } from '@concepta/rockets-core/zod';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -130,6 +137,61 @@ const docs = defineResource({
   },
 });
 
+const archive = defineEntity({ title: z.string() });
+type Archive = SchemaPersistenceRow<typeof archive>;
+
+@Injectable()
+class StoreArchive {
+  constructor(
+    @InjectDynamicRepository('archive')
+    private readonly rows: RepositoryInterface<Archive>,
+  ) {}
+
+  handle(ctx: OperationContext) {
+    return this.rows.create(
+      { title: 'Stored' },
+      { ctx: getAppContext(ctx.request.raw) },
+    );
+  }
+}
+
+// Writes inside its own scope, waits, then rolls back if its client left.
+@Injectable()
+class HoldArchive {
+  constructor(
+    @InjectDynamicRepository('archive')
+    private readonly rows: RepositoryInterface<Archive>,
+    private readonly scope: TransactionScope,
+  ) {}
+
+  handle(ctx: OperationContext) {
+    const { enter, released } = gate('hold');
+    ctx.signal.addEventListener('abort', gate('hold-aborted').enter);
+    return this.scope
+      .run(getAppContext(ctx.request.raw), async (txCtx) => {
+        const row = await this.rows.create({ title: 'Held' }, { ctx: txCtx });
+        enter();
+        await released;
+        ctx.signal.throwIfAborted();
+        return row;
+      })
+      .finally(gate('hold-settled').enter);
+  }
+}
+
+// Same connection as Held, but no generated create or update of its own.
+const archives = defineResource({
+  name: 'Archive',
+  entity: archive,
+  owner: false,
+  output: archive,
+  operations: {
+    delete: true,
+    store: { method: 'POST', output: archive, handler: StoreArchive },
+    hold: { method: 'POST', output: archive, handler: HoldArchive },
+  },
+});
+
 const repository = defineTypeOrmRepository({
   type: 'sqlite',
   database: ':memory:',
@@ -143,7 +205,7 @@ describe('explicit record writes over Zod rows', () => {
       imports: [
         createServer({
           auth: { ...defineAuthAdapter(Identity), identity: { repository } },
-          resources: [memos, jobs, helds, docs],
+          resources: [memos, jobs, helds, archives, docs],
         }),
       ],
     }).compile();
@@ -266,6 +328,68 @@ describe('explicit record writes over Zod rows', () => {
         .auth('a', as)
         .send({ title })
         .then((res) => res);
+
+    const store = () => api().post('/archives/store').auth('a', as);
+    const stored = () =>
+      app.get(DataSource).query<Archive[]>('SELECT id, title FROM archives');
+
+    async function duringRollback(title: string, write: () => request.Test) {
+      const pending = create(title);
+      await gate(title).entered;
+      try {
+        return await write();
+      } finally {
+        gate(title).release();
+        expect((await pending).status).toBe(400);
+        expect(await titles()).not.toContain(title);
+      }
+    }
+
+    it('never undoes a successful generated DELETE on rollback', async () => {
+      const before = await stored();
+      const saved = await store().expect(200);
+      const id = z.uuid().parse(saved.body.id);
+      const remove = () => api().delete(`/archives/${id}`).auth('a', as);
+      const res = await duringRollback('invalid-delete', remove);
+      expect({ status: res.status, rows: await stored() }).toEqual({
+        status: 409,
+        rows: [...before, saved.body],
+      });
+      await remove().expect(204);
+      expect(await stored()).toEqual(before);
+    });
+
+    it('rejects an overlapping custom write and persists its retry', async () => {
+      const before = await stored();
+      const res = await duringRollback('invalid-action', store);
+      expect({ status: res.status, rows: await stored() }).toEqual({
+        status: 409,
+        rows: before,
+      });
+      const saved = await store().expect(200);
+      expect(await stored()).toEqual([...before, saved.body]);
+    });
+
+    it('holds the write guard until a disconnected action rolls back', async () => {
+      const before = await stored();
+      const saved = await store().expect(200);
+      const id = z.uuid().parse(saved.body.id);
+      const remove = () => api().delete(`/archives/${id}`).auth('a', as);
+      const action = api().post('/archives/hold').auth('a', as);
+      action.end(() => undefined);
+      await gate('hold').entered;
+      action.abort();
+      await gate('hold-aborted').entered;
+      try {
+        await remove().expect(409);
+      } finally {
+        gate('hold').release();
+        await gate('hold-settled').entered;
+      }
+      expect(await stored()).toEqual([...before, saved.body]);
+      await remove().expect(204);
+      expect(await stored()).toEqual(before);
+    });
 
     it.each([
       ['invalid-1', 'valid-1', 400],

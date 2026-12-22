@@ -23,7 +23,7 @@ import {
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
 import {
-  recordWrite,
+  rejectOverlappingWrites,
   requireIfMatch,
   validateRecordWrites,
 } from './record-write-contract';
@@ -230,7 +230,10 @@ function buildActions(
     providers: options.providers,
     imports: options.imports,
     tags: options.tags,
-    decorators: options.decorators,
+    decorators:
+      'entity' in options
+        ? [rejectOverlappingWrites(), ...(options.decorators ?? [])]
+        : options.decorators,
     operations: () => actions,
   });
 }
@@ -433,14 +436,12 @@ export function defineExplicitResource(
     }
   }
   // The version check and the delete commit or roll back together.
-  if (generated.delete) {
-    generated.delete = generated.delete.requireVersion
-      ? {
-          requireVersion: true,
-          transactional: true,
-          decorators: [recordWrite(), requireIfMatch()],
-        }
-      : { decorators: [recordWrite()] };
+  if (generated.delete?.requireVersion) {
+    generated.delete = {
+      requireVersion: true,
+      transactional: true,
+      decorators: [requireIfMatch()],
+    };
   }
   return {
     kind: ResourceKind.Record,

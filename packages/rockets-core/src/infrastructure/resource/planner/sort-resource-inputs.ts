@@ -39,8 +39,9 @@ export function sortResourceInputs(
       if (writesInTransaction(definition.crud.operations)) {
         rollbackWrites.set(definition.key, definition.name);
       }
-      collectGenerated(buildRecord(definition));
-      if (definition.actions) operationBundles.push(definition.actions);
+      const { generated, actions } = buildRecord(definition);
+      collectGenerated(generated);
+      if (actions) operationBundles.push(actions);
     } else if (isCrudResource(definition)) {
       collectGenerated(definition);
     } else if (isModuleResource(definition)) {

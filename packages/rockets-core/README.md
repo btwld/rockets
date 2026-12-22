@@ -392,11 +392,13 @@ operation in a record resource.
   request shares one query runner and its open transaction. A rollback can
   discard a write that an overlapping request made. On a store that sets
   `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
-  generated record creates, updates and deletes run one at a time. An
-  overlapping one returns 409 before it reaches the connection. Other
-  routes and direct repository calls are outside this guard. Serialize
-  overlapping requests until each handler settles. See the
-  `@concepta/rockets-repository-typeorm` README.
+  generated create, update and delete share one guard with non-GET actions
+  declared on records using that store. An overlapping write returns 409
+  before its handler runs. Retry after the first request settles. The guard
+  treats even a POST preview as a possible write. Standalone actions have
+  no associated store. If they write to the same SQLite connection, the
+  host must serialize them with the other requests on that connection.
+  See the `@concepta/rockets-repository-typeorm` README.
 - **Versions**. `update: { input, requireVersion: true }` and
   `delete: { requireVersion: true }` require an `If-Match` header naming
   the version the client last read, such as `If-Match: "3"`. A request

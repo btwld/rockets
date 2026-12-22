@@ -76,6 +76,7 @@ import {
   unwrapToHttpException,
 } from '../../filters/exceptions.filter';
 import { getHandlerClass, isHandlerFunction } from './is-handler-class';
+import { guardsOverlappingWrites } from '../define-resource/record-write-contract';
 
 const logger = new Logger('OperationResource');
 const SWAGGER_API_SECURITY_METADATA = 'swagger/apiSecurity';
@@ -1059,11 +1060,12 @@ function attachOperationMethod(
     // only after every decorator has written: a resource-level
     // `Transactional()` and a route-level `Transactional(false)` both
     // land here. A transactional route never settles its response on an
-    // abort — see `race()` in `createDeadlineGuard`.
-    settleOnAbort = !isTransactional(
-      descriptor.value as object,
-      controllerClass,
-    );
+    // abort — see `race()` in `createDeadlineGuard`. Neither does a
+    // record action the write guard treats as a writer: the guard clears
+    // when the route settles, and the handler may still own a transaction.
+    settleOnAbort =
+      !isTransactional(descriptor.value as object, controllerClass) &&
+      !(operation.method !== 'GET' && guardsOverlappingWrites(controllerClass));
   }
   Object.defineProperty(proto, methodName, descriptor);
 
