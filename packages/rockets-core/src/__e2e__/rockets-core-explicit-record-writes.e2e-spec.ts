@@ -1,8 +1,9 @@
 /**
  * Stored-row contract of the explicit `defineResource` record form, booted
  * from this package's source over real SQLite with mapped TypeORM classes.
- * The facade suite (`rockets-server/src/__e2e__/unified-resource.e2e-spec.ts`)
- * covers the same contract for Zod rows through the built compiler.
+ * The facade suite
+ * (`rockets-server/src/__e2e__/record-write-contract.e2e-spec.ts`) covers the
+ * same contract for Zod rows through the built compiler.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -18,15 +19,25 @@ import {
   defineTypeOrmRepository,
   TypeOrmRepositoryModule,
 } from '@concepta/rockets-repository-typeorm';
-import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
+import {
+  getDynamicRepositoryToken,
+  Transactional,
+  type TransactionalOptions,
+} from '@concepta/nestjs-repository';
 import request from 'supertest';
 import {
   Column,
   DataSource,
   Entity,
+  JoinColumn,
+  JoinTable,
+  ManyToMany,
   ManyToOne,
+  OneToMany,
+  OneToOne,
   PrimaryGeneratedColumn,
   VersionColumn,
+  type Relation,
 } from 'typeorm';
 import { z } from 'zod';
 import type {
@@ -34,6 +45,7 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
+import type { OperationContext } from '../domain/interfaces/operation-resource.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
@@ -104,6 +116,9 @@ class DraftEntity {
   @Column({ type: 'varchar', nullable: true }) mood!: string | null;
   @Column({ type: 'varchar', nullable: true }) slug!: string | null;
   @Column({ type: 'varchar', nullable: true }) kind!: string | null;
+  @Column({ type: 'simple-json', nullable: true }) range!:
+    | [string, string]
+    | null;
 }
 
 // Counts the output transform that runs after the string check.
@@ -125,6 +140,7 @@ const drafts = defineResource({
       })
       .optional(),
     kind: z.literal('x').optional(),
+    range: z.tuple([z.string(), z.string()]).optional(),
   }),
   operations: {
     list: true,
@@ -133,6 +149,7 @@ const drafts = defineResource({
       input: memoInput.omit({ tag: true }).extend({
         slug: z.string().optional(),
         kind: z.literal('x').optional(),
+        range: z.tuple([z.string(), z.string()]).optional(),
       }),
     },
   },
@@ -275,6 +292,67 @@ const ranges = defineResource({
   },
 });
 
+@Entity('record_visits')
+class VisitEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) title!: string;
+}
+
+const preview = { started: () => {}, left: () => {}, transforms: 0 };
+
+// The class `TypeOrmRepositoryModule` shares no connection, so nothing
+// guards this action. It can wait until its client leaves.
+const visits = defineResource({
+  name: 'Visit',
+  entity: VisitEntity,
+  owner: false,
+  output: z.object({ id: z.uuid(), title: z.string() }),
+  operations: {
+    read: true,
+    preview: {
+      method: 'POST',
+      output: z.object({
+        title: z.string().transform((title) => {
+          preview.transforms++;
+          return title;
+        }),
+      }),
+      handler: async ({ query, signal }: OperationContext) => {
+        if (query.wait) {
+          const left = new Promise((resolve) =>
+            signal.addEventListener('abort', resolve),
+          );
+          preview.started();
+          await left;
+          preview.left();
+        }
+        return { title: 'Plan' };
+      },
+    },
+  },
+});
+
+@Entity('record_slots')
+class SlotEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) title!: string;
+}
+
+// Validates the saved row for longer than the short timeout below.
+const slot = (options: TransactionalOptions) =>
+  defineResource({
+    name: 'Slot',
+    entity: SlotEntity,
+    owner: false,
+    output: z.object({ id: z.uuid(), title: z.string() }).refine(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      return true;
+    }),
+    decorators: [Transactional(options)],
+    operations: { create: { input: z.strictObject({ title: z.string() }) } },
+  });
+const slots = slot({ timeout: 200 });
+
 describe('explicit defineResource stored-row contract (e2e)', () => {
   let app: INestApplication;
   let db: DataSource;
@@ -291,6 +369,8 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
             CardEntity,
             JobEntity,
             RangeEntity,
+            VisitEntity,
+            SlotEntity,
           ],
           synchronize: true,
           dropSchema: true,
@@ -300,7 +380,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
           auth: defineAuthAdapter(Identity),
           providers: [Identity],
           repository: TypeOrmRepositoryModule,
-          resources: [memos, drafts, cards, jobs, ranges],
+          resources: [memos, drafts, cards, jobs, ranges, visits, slots],
           global: true,
         }),
       ],
@@ -390,16 +470,22 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       expect(draft.mood).toBe('calm');
       expect(draft).not.toHaveProperty('slug');
       expect(draft).not.toHaveProperty('kind');
+      expect(draft).not.toHaveProperty('range');
     });
 
-    it('keeps transformed strings and literals once they hold a value', async () => {
+    it('keeps transformed strings, literals and tuples once they hold a value', async () => {
       const created = await post('/drafts', {
         title: 'Plan',
         slug: ' a ',
         kind: 'x',
+        range: ['a', 'b'],
       }).expect(201);
       const { id } = created.body;
-      expect(created.body).toMatchObject({ slug: 'a', kind: 'x' });
+      expect(created.body).toMatchObject({
+        slug: 'a',
+        kind: 'x',
+        range: ['a', 'b'],
+      });
       const before = slugTrims;
       await get(`/drafts/${id}`).expect(200, {
         id,
@@ -407,6 +493,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         mood: 'calm',
         slug: 'a',
         kind: 'x',
+        range: ['a', 'b'],
       });
       expect(slugTrims).toBe(before + 1);
     });
@@ -492,6 +579,45 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         span: 8,
       });
     });
+  });
+
+  describe('a resource-level Transactional()', () => {
+    it('keeps its timeout on a generated write and stores nothing', async () => {
+      await post('/slots', { title: 'Plan' }).expect(500);
+      expect(await db.query('SELECT title FROM record_slots')).toEqual([]);
+    });
+
+    it('fails at boot when it makes a generated write read-only', () => {
+      expect(() =>
+        RocketsCoreModule.forRoot({
+          auth: defineAuthAdapter(Identity),
+          repository: TypeOrmRepositoryModule,
+          resources: [slot({ readOnly: true })],
+        }),
+      ).toThrow(
+        'Slot generated writes cannot commit in a read-only transaction.',
+      );
+    });
+  });
+
+  it('stops an unguarded action once its client disconnects', async () => {
+    const started = new Promise<void>((resolve) => {
+      preview.started = resolve;
+    });
+    const left = new Promise<void>((resolve) => {
+      preview.left = resolve;
+    });
+    // Without a body, the request closes only when its client leaves.
+    const abandoned = api()
+      .post('/visits/preview?wait=1')
+      .auth('user-a', { type: 'bearer' });
+    abandoned.end(() => undefined);
+    await started;
+    abandoned.abort();
+    await left;
+    // Only the second request may reach its output transform.
+    await post('/visits/preview', {}).expect(200, { title: 'Plan' });
+    expect(preview.transforms).toBe(1);
   });
 
   describe('a repository without transactions', () => {
@@ -756,6 +882,94 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         ],
       ])('fails at boot for %s', async (_case, resource, message) => {
         await expect(boot(resource, typeorm())).rejects.toThrow(message);
+      });
+
+      it('links existing rows through an inverse relation without a cascade', async () => {
+        @Entity('record_mapped_parents')
+        class MappedParent {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+          @OneToMany(() => MappedChild, (child) => child.parent)
+          children!: MappedChild[];
+          @OneToOne(() => MappedChild, (child) => child.guardian)
+          ward!: Relation<MappedChild>;
+          @ManyToMany(() => MappedChild, (child) => child.friends)
+          friends!: MappedChild[];
+        }
+        @Entity('record_mapped_children')
+        class MappedChild {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+          @ManyToOne(() => MappedParent, (parent) => parent.children)
+          parent!: MappedParent;
+          @OneToOne(() => MappedParent, (parent) => parent.ward)
+          @JoinColumn()
+          guardian!: MappedParent;
+          @ManyToMany(() => MappedParent, (parent) => parent.friends)
+          @JoinTable()
+          friends!: MappedParent[];
+        }
+        const ref = z.strictObject({ id: z.uuid() });
+        const links = z
+          .strictObject({
+            children: z.array(ref),
+            ward: ref,
+            friends: z.array(ref),
+          })
+          .partial();
+        const parents = defineResource({
+          name: 'MappedParent',
+          entity: MappedParent,
+          owner: false,
+          output: ref,
+          operations: {
+            read: true,
+            create: { input: links },
+            update: { input: links },
+          },
+        });
+        const children = defineResource({
+          name: 'MappedChild',
+          entity: MappedChild,
+          owner: false,
+          output: ref,
+          operations: { create: { input: z.strictObject({}) } },
+        });
+        const mapped = await boot(parents, typeorm(), [children]);
+        try {
+          const send = async (
+            method: 'post' | 'patch',
+            path: string,
+            body: object,
+          ) => {
+            const res = await request(mapped.getHttpServer())
+              [method](path)
+              .auth('user-a', { type: 'bearer' })
+              .send(body);
+            expect(res.status).toBe(method === 'post' ? 201 : 200);
+            return ref.parse(res.body);
+          };
+          const linked = (id: string) =>
+            mapped
+              .get(DataSource)
+              .getRepository(MappedParent)
+              .findOne({
+                where: { id },
+                relations: { children: true, ward: true, friends: true },
+              });
+          const link = async () => {
+            const child = await send('post', '/mapped-children', {});
+            return { children: [child], ward: child, friends: [child] };
+          };
+          const created = await link();
+          const parent = await send('post', '/mapped-parents', created);
+          expect(await linked(parent.id)).toEqual({ ...parent, ...created });
+
+          const { id } = await send('post', '/mapped-parents', {});
+          const updated = await link();
+          await send('patch', `/mapped-parents/${id}`, updated);
+          expect(await linked(id)).toEqual({ id, ...updated });
+        } finally {
+          await mapped.close();
+        }
       });
 
       it('loads a relation without an FK column only when it is eager', async () => {

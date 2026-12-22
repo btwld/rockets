@@ -23,7 +23,8 @@ function topLevel(
  * Top-level properties TypeORM saves on insert and update and loads on a
  * plain read, from the entity's own metadata. Column options `insert`,
  * `update` and `select` apply. A relation is saved when its side owns the
- * key or cascades the write, and loaded only when it is eager.
+ * key, cascades the write or links existing rows, which an inverse side
+ * does unless `persistence` is off. It is loaded only when it is eager.
  */
 export function typeOrmStoredFields(
   metadata: EntityMetadata,
@@ -41,8 +42,9 @@ export function typeOrmStoredFields(
   }
   for (const relation of metadata.relations) {
     const key = topLevel(relation.embeddedMetadata, relation.propertyName);
-    if (relation.isOwning || relation.isCascadeInsert) insert.add(key);
-    if (relation.isOwning || relation.isCascadeUpdate) update.add(key);
+    const linked = relation.isOwning || relation.persistenceEnabled;
+    if (linked || relation.isCascadeInsert) insert.add(key);
+    if (linked || relation.isCascadeUpdate) update.add(key);
     if (relation.isEager) select.add(key);
   }
   for (const { propertyName } of [

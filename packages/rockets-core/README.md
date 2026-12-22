@@ -372,10 +372,13 @@ one generated operation in a record resource.
   `tasks.output`.
 - **Stored values**. A SQL store saves an omitted optional field as NULL.
   The output treats that NULL as absent when it declares the field optional
-  and its type rejects null, such as `note: z.string().optional()`,
-  `z.literal('x').optional()` or `z.string().transform(trim).optional()`.
-  This applies to create, read, list and edit responses. A `.nullable()`,
-  `.nullish()`, coerced or `z.preprocess` field keeps its `null`. A
+  and its type is a string, number, boolean, bigint, date, enum, non-null
+  literal, object, array, tuple or record, or a union of these. A
+  transform on one of them counts too, such as
+  `z.string().transform(trim).optional()`.
+  This applies to create, read, list and edit responses. Any other field,
+  such as a `.nullable()`, `.nullish()`, coerced or `z.preprocess` one,
+  keeps its `null`. A
   `z.preprocess` output receives the stored row unchanged, and its declared
   object applies the same rule.
 - **Saved rows**. Generated create and update run in a transaction. The
@@ -383,15 +386,20 @@ one generated operation in a record resource.
   stored fields the request left out. Before commit, Rockets validates it
   against `output`. A row that breaks a constraint returns 400 and the
   write rolls back, so the stored row stays unchanged. Output transforms
-  and checks run once per response. The record's repository must provide
-  transactions, as TypeORM and Firestore do. A store without them fails at
-  boot while it holds a record with create or update. On SQLite, every
+  and checks run once per response. A resource-level `Transactional()`
+  keeps its timeout on these writes. One with `readOnly: true` fails at
+  boot, because a generated write could never commit. The record's
+  repository must provide transactions, as TypeORM and Firestore do. A
+  store without them fails at boot while it holds a record with create or
+  update. On SQLite, every
   request shares one query runner and its open transaction. A rollback can
   discard a write that an overlapping request made. On a store that sets
   `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
   generated create, update and delete share one guard with non-GET actions
   declared on records using that store. An overlapping write returns 409
-  before its handler runs. Retry after the first request settles. The guard
+  before its handler runs. The guard stays in place until the first
+  request's handler and transaction settle, even if a timeout interceptor
+  has already answered it. Retry after that. The guard
   treats even a POST preview as a possible write. Standalone actions have
   no associated store. If they write to the same SQLite connection, the
   host must serialize them with the other requests on that connection.
