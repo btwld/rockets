@@ -5,7 +5,15 @@
  * (`rockets-server/src/__e2e__/record-write-contract.e2e-spec.ts`) covers the
  * same contract for Zod rows through the built compiler.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   Global,
   Injectable,
@@ -19,13 +27,17 @@ import {
   defineTypeOrmRepository,
   TypeOrmRepositoryModule,
 } from '@concepta/rockets-repository-typeorm';
+import { getAppContext } from '@concepta/nestjs-core';
 import {
   getDynamicRepositoryToken,
+  InjectDynamicRepository,
   Transactional,
+  type RepositoryInterface,
   type TransactionalOptions,
 } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import {
+  BeforeInsert,
   Column,
   DataSource,
   Entity,
@@ -53,6 +65,10 @@ import {
   defineResource,
   type RecordResource,
 } from '../infrastructure/resource/define-resource';
+import {
+  holdsWriteGuard,
+  SharedConnectionWrites,
+} from '../infrastructure/resource/define-resource/record-write-contract';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { USER_METADATA_MODULE_ENTITY_KEY } from '../rockets-core.constants';
 
@@ -338,18 +354,27 @@ class SlotEntity {
   @Column({ type: 'varchar' }) title!: string;
 }
 
-// Validates the saved row for longer than the short timeout below.
+const outlast = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  return true;
+};
+
+// Validates the saved row, and an input titled `slow`, for longer than the
+// short timeout below.
 const slot = (options: TransactionalOptions) =>
   defineResource({
     name: 'Slot',
     entity: SlotEntity,
     owner: false,
-    output: z.object({ id: z.uuid(), title: z.string() }).refine(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      return true;
-    }),
+    output: z.object({ id: z.uuid(), title: z.string() }).refine(outlast),
     decorators: [Transactional(options)],
-    operations: { create: { input: z.strictObject({ title: z.string() }) } },
+    operations: {
+      create: {
+        input: z
+          .strictObject({ title: z.string() })
+          .refine(({ title }) => title !== 'slow' || outlast()),
+      },
+    },
   });
 const slots = slot({ timeout: 200 });
 
@@ -587,6 +612,13 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       expect(await db.query('SELECT title FROM record_slots')).toEqual([]);
     });
 
+    it('stores nothing when input validation outlasts the timeout', async () => {
+      await post('/slots', { title: 'slow' }).expect(500);
+      // The handler resumes only after the response.
+      await outlast();
+      expect(await db.query('SELECT title FROM record_slots')).toEqual([]);
+    });
+
     it('fails at boot when it makes a generated write read-only', () => {
       expect(() =>
         RocketsCoreModule.forRoot({
@@ -653,6 +685,15 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
     });
   });
   describe('a mapped class on a store with complete metadata', () => {
+    // Holds one stage of a write until the test releases it.
+    const hold = { stage: '', release: () => {} };
+    const pause = async (stage: string): Promise<boolean> => {
+      if (stage === hold.stage) {
+        await new Promise<void>((resolve) => (hold.release = resolve));
+      }
+      return true;
+    };
+
     @Entity('record_mapped_notes')
     class MappedNote {
       @PrimaryGeneratedColumn('uuid') id!: string;
@@ -661,6 +702,11 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       note?: string;
       get label(): string {
         return `#${this.title}`;
+      }
+      // Runs inside `save()`, before its INSERT.
+      @BeforeInsert()
+      async beforeInsert() {
+        await pause('save');
       }
     }
 
@@ -773,6 +819,91 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
       } finally {
         await mapped.close();
       }
+    });
+
+    describe('on a shared connection', () => {
+      const seen: { request?: object; guarded?: boolean } = {};
+
+      @Injectable()
+      class StoreNote {
+        constructor(
+          @InjectDynamicRepository('mappedNote')
+          private readonly rows: RepositoryInterface<MappedNote>,
+        ) {}
+
+        async handle({ request: { raw } }: OperationContext) {
+          seen.request = Object(raw);
+          seen.guarded = holdsWriteGuard(Object(raw));
+          await pause('action');
+          return this.rows.create(
+            { title: 'bad' },
+            { ctx: getAppContext(raw) },
+          );
+        }
+      }
+
+      const held = draft.refine(() => pause('input'));
+      const notes = defineResource({
+        name: 'MappedNote',
+        entity: MappedNote,
+        owner: false,
+        output: output.refine(({ title }) => title !== 'bad'),
+        operations: {
+          create: { input: held },
+          update: { input: held },
+          delete: true,
+          store: { method: 'POST', output, handler: StoreNote },
+        },
+        decorators: [Transactional({ timeout: 200 })],
+      });
+      let mapped: INestApplication;
+      beforeAll(async () => {
+        mapped = await boot(notes, typeorm());
+      });
+      afterAll(async () => mapped?.close());
+      const send = (method: 'post' | 'patch' | 'delete', path: string) =>
+        request(mapped.getHttpServer())
+          [method](`/mapped-notes${path}`)
+          .auth('user-a', { type: 'bearer' });
+
+      it.each([
+        ['post', '', 'input'],
+        ['patch', '/kept', 'input'],
+        ['post', '', 'save'],
+        ['post', '/store', 'action'],
+      ] as const)(
+        'never keeps a row from a timed-out %s %s held in its %s',
+        async (method, path, stage) => {
+          const rows = mapped.get(DataSource).getRepository(MappedNote);
+          const kept = await rows.save({ title: 'kept' });
+          const other = await rows.save({ title: 'other' });
+          const before = await rows.findBy({ id: kept.id });
+          const remove = () => send('delete', `/${other.id}`);
+          hold.stage = stage;
+          try {
+            await send(method, path.replace('kept', kept.id))
+              .send({ title: 'bad' })
+              .expect(500);
+            // The handler still runs, so the guard still holds.
+            await remove().expect(409);
+          } finally {
+            hold.stage = '';
+            hold.release();
+          }
+          await vi.waitFor(() => remove().expect(204));
+          expect(await rows.find()).toEqual(before);
+          await rows.clear();
+        },
+      );
+
+      it('forgets a request once its write settles', async () => {
+        await send('post', '/store').expect(200);
+        expect(seen.guarded).toBe(true);
+        expect(holdsWriteGuard(Object(seen.request))).toBe(false);
+        const writes = mapped.get(SharedConnectionWrites, { strict: false });
+        expect(writes.pending).toBe(0);
+        expect(writes.request).toBeUndefined();
+      });
     });
 
     describe('reads which fields TypeORM saves and loads', () => {

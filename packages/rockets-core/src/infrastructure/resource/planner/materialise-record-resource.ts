@@ -17,6 +17,7 @@ import { OwnerStampHook } from '../../hooks/owner-stamp.hook';
 import type { RecordResource } from '../define-resource';
 import { defineResource as buildCrud } from '../define-resource/define-resource';
 import {
+  answerTimedOutWrites,
   rejectOverlappingWrites,
   SharedConnectionWrites,
 } from '../define-resource/record-write-contract';
@@ -239,14 +240,11 @@ export function createRecordResourceBuilder(
       ...(stored
         ? { providers: [storedFieldsCheck(resource, entity, stored)] }
         : {}),
-      ...(writes
-        ? {
-            decorators: [
-              rejectOverlappingWrites(writes),
-              ...(crud.decorators ?? []),
-            ],
-          }
-        : {}),
+      decorators: [
+        answerTimedOutWrites,
+        ...(writes ? [rejectOverlappingWrites(writes)] : []),
+        ...(crud.decorators ?? []),
+      ],
       hooks:
         owner === false
           ? undefined

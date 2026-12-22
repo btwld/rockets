@@ -23,10 +23,9 @@ import {
 } from '../../../zod/zod-operation-resource';
 import { defaultPathFromKey } from './defaults';
 import {
-  keepTransactionOptions,
-  keepWriteGuard,
   rejectOverlappingWrites,
-  validateRecordWrites,
+  settleRecordWrite,
+  transactRecordWrites,
 } from './record-write-contract';
 
 export type Model = z.ZodObject | Type<PlainLiteralObject>;
@@ -119,7 +118,7 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
       const { name, owner } = options;
       if (op === 'list' || op === 'read' || op === 'delete') {
         if (value !== true) throw new Error(`${name}.${op} requires true.`);
-        generated[op] = op === 'delete' ? { decorators: [keepWriteGuard] } : {};
+        generated[op] = {};
         continue;
       }
       if (op === 'create' || op === 'update') {
@@ -162,7 +161,7 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
     actions[op] = pendingJsonOperation(builder, {
       ...parsed.data,
       decorators: guard
-        ? [...(parsed.data.decorators ?? []), keepWriteGuard]
+        ? [...(parsed.data.decorators ?? []), settleRecordWrite]
         : parsed.data.decorators,
     });
   }
@@ -376,16 +375,9 @@ export function defineExplicitResource(
     throw new Error('Custom operation wiring requires a custom operation.');
   }
   const response = withOpenApi(publicFields(output), `${name}ResponseDto`);
-  // Generated writes check the saved row inside their transaction.
-  const validated = validateRecordWrites(response);
-  const writes = (['create', 'update'] as const).filter((op) => generated[op]);
-  for (const op of writes) {
-    generated[op] = {
-      ...generated[op],
-      transactional: true,
-      decorators: [validated, keepWriteGuard],
-    };
-  }
+  const writes = (['create', 'update', 'delete'] as const).filter(
+    (op) => generated[op],
+  );
   return {
     kind: ResourceKind.Record,
     key,
@@ -399,7 +391,7 @@ export function defineExplicitResource(
       tags: options.tags,
       decorators: [
         ...(options.decorators ?? []),
-        keepTransactionOptions(name, writes),
+        transactRecordWrites(name, response, writes),
       ],
       repository,
       dto: { response },

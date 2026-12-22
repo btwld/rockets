@@ -387,11 +387,14 @@ one generated operation in a record resource.
   against `output`. A row that breaks a constraint returns 400 and the
   write rolls back, so the stored row stays unchanged. Output transforms
   and checks run once per response. A resource-level `Transactional()`
-  keeps its timeout on these writes. One with `readOnly: true` fails at
-  boot, because a generated write could never commit. The record's
-  repository must provide transactions, as TypeORM and Firestore do. A
-  store without them fails at boot while it holds a record with create or
-  update. On SQLite, every
+  keeps its timeout on these writes, counted from input validation to the
+  output check. A write that exceeds it returns 500 at once and rolls back
+  when its handler settles. A handler that still runs 30 seconds later
+  loses its transaction, and its later writes fail. With `readOnly: true`
+  the resource fails at boot, because a generated write could never
+  commit. The record's repository must provide transactions, as TypeORM
+  and Firestore do. A store without them fails at boot while it holds a
+  record with create or update. On SQLite, every
   request shares one query runner and its open transaction. A rollback can
   discard a write that an overlapping request made. On a store that sets
   `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
