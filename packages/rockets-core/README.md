@@ -389,8 +389,8 @@ one generated operation in a record resource.
   and checks run once per response. A resource-level `Transactional()`
   keeps its timeout on these writes, counted from input validation to the
   output check. A write that exceeds it returns 500 at once and rolls back
-  when its handler settles. A handler that still runs 30 seconds later
-  loses its transaction, and its later writes fail. With `readOnly: true`
+  when its handler settles. A handler that hangs keeps its transaction and
+  its connection open until then. With `readOnly: true`
   the resource fails at boot, because a generated write could never
   commit. The record's repository must provide transactions, as TypeORM
   and Firestore do. A store without them fails at boot while it holds a

@@ -10,10 +10,11 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { METHOD_METADATA } from '@nestjs/common/constants';
-import { getAppContext } from '@concepta/nestjs-core';
+import { AppContextHost, getAppContext } from '@concepta/nestjs-core';
 import {
   getTransactionalOptions,
   Transactional,
+  TransactionScope,
   TransactionTimeoutException,
   TrxCtx,
 } from '@concepta/nestjs-repository';
@@ -201,6 +202,38 @@ export const settleRecordWrite: MethodDecorator = UseInterceptors({
   },
 } satisfies NestInterceptor);
 
+// The longest delay a Node timer accepts.
+const MAX_TIMER = 2 ** 31 - 1;
+
+// The transactions of generated writes, which `timeOutRecordWrite` times out.
+const recordTransactions = new WeakSet<object>();
+
+/**
+ * A nested `run()` has a timeout of its own, 30 seconds by default, and rolls
+ * back the transaction it joined when that expires. The TypeORM repository
+ * nests one around every update of an entity with a version column. Inside a
+ * generated write that rollback could land under the running save, so there
+ * the nested timeout does not apply.
+ */
+@Injectable()
+export class RecordTransactionScope extends TransactionScope {
+  override async run<T>(
+    ...[ctx, operation, options]: Parameters<
+      typeof TransactionScope.prototype.run<T>
+    >
+  ): Promise<T> {
+    const context = AppContextHost.from(ctx);
+    const nested =
+      context.supports(TrxCtx) &&
+      recordTransactions.has(context.with(TrxCtx).trx);
+    return super.run(
+      context,
+      operation,
+      nested ? { ...options, timeout: MAX_TIMER } : options,
+    );
+  }
+}
+
 // How a request's client gets an answer before its route settles.
 const answers = new WeakMap<object, (error: Error) => void>();
 
@@ -237,6 +270,7 @@ function timeOutRecordWrite(
       const route = next.handle();
       return defer(async () => {
         const transaction = surroundingTransaction(request);
+        if (transaction) recordTransactions.add(transaction);
         const answer = answers.get(request);
         let timer: NodeJS.Timeout | undefined;
         const expired = new Promise<never>((_resolve, reject) => {
@@ -262,9 +296,6 @@ function timeOutRecordWrite(
 
 // The default of `TransactionScope`, which Rockets does not configure.
 const DEFAULT_TIMEOUT = 30_000;
-// `TransactionScope` still rolls back a handler that hangs this much longer.
-const HANDLER_GRACE = 30_000;
-const MAX_TIMER = 2 ** 31 - 1;
 
 /**
  * Runs each generated create and update in a transaction that checks the
@@ -286,10 +317,9 @@ export function transactRecordWrites(
       );
     }
     const timeout = options?.timeout ?? DEFAULT_TIMEOUT;
-    const transactional = Transactional({
-      ...options,
-      timeout: Math.min(timeout + HANDLER_GRACE, MAX_TIMER),
-    });
+    // `TransactionScope` would roll back while the handler still runs, so only
+    // `timeOutRecordWrite` applies the timeout.
+    const transactional = Transactional({ ...options, timeout: MAX_TIMER });
     for (const op of writes) {
       const route = Object.getOwnPropertyDescriptor(controller.prototype, op);
       if (!route) throw new Error(`${name}.${op} has no generated route.`);

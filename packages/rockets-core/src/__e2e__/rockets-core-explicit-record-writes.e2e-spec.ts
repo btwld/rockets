@@ -38,6 +38,7 @@ import {
 import request from 'supertest';
 import {
   BeforeInsert,
+  BeforeUpdate,
   Column,
   DataSource,
   Entity,
@@ -686,10 +687,14 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
   });
   describe('a mapped class on a store with complete metadata', () => {
     // Holds one stage of a write until the test releases it.
-    const hold = { stage: '', release: () => {} };
+    const hold = { stage: '', enter: () => {}, release: () => {} };
     const pause = async (stage: string): Promise<boolean> => {
       if (stage === hold.stage) {
-        await new Promise<void>((resolve) => (hold.release = resolve));
+        const released = new Promise<void>((resolve) => {
+          hold.release = resolve;
+        });
+        hold.enter();
+        await released;
       }
       return true;
     };
@@ -698,14 +703,17 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
     class MappedNote {
       @PrimaryGeneratedColumn('uuid') id!: string;
       @Column({ type: 'varchar' }) title!: string;
+      // Makes the repository nest a transaction scope around each update.
+      @VersionColumn() version!: number;
       // TypeScript-only: TypeORM neither saves nor loads it.
       note?: string;
       get label(): string {
         return `#${this.title}`;
       }
-      // Runs inside `save()`, before its INSERT.
+      // Runs inside `save()`, before its INSERT or UPDATE.
       @BeforeInsert()
-      async beforeInsert() {
+      @BeforeUpdate()
+      async beforeSave() {
         await pause('save');
       }
     }
@@ -852,7 +860,11 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
           create: { input: held },
           update: { input: held },
           delete: true,
-          store: { method: 'POST', output, handler: StoreNote },
+          store: {
+            method: 'POST',
+            output: output.strip(),
+            handler: StoreNote,
+          },
         },
         decorators: [Transactional({ timeout: 200 })],
       });
@@ -870,6 +882,7 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         ['post', '', 'input'],
         ['patch', '/kept', 'input'],
         ['post', '', 'save'],
+        ['patch', '/kept', 'save'],
         ['post', '/store', 'action'],
       ] as const)(
         'never keeps a row from a timed-out %s %s held in its %s',
@@ -879,14 +892,24 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
           const other = await rows.save({ title: 'other' });
           const before = await rows.findBy({ id: kept.id });
           const remove = () => send('delete', `/${other.id}`);
+          const entered = new Promise<void>((resolve) => {
+            hold.enter = resolve;
+          });
           hold.stage = stage;
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
           try {
-            await send(method, path.replace('kept', kept.id))
+            const answer = send(method, path.replace('kept', kept.id))
               .send({ title: 'bad' })
-              .expect(500);
-            // The handler still runs, so the guard still holds.
+              .then(({ status }) => status);
+            await entered;
+            await vi.advanceTimersByTimeAsync(200);
+            expect(await answer).toBe(500);
+            // The handler still runs, so the guard still holds, even once
+            // every default timeout has passed.
+            await vi.advanceTimersByTimeAsync(60_000);
             await remove().expect(409);
           } finally {
+            vi.useRealTimers();
             hold.stage = '';
             hold.release();
           }

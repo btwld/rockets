@@ -9,6 +9,7 @@ import { APP_INTERCEPTOR, DiscoveryModule, Reflector } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
 import {
   RepositoryModule,
+  TransactionScope,
   type RepositoryModuleInterface,
 } from '@concepta/nestjs-repository';
 import { CrudModule } from '@concepta/nestjs-crud';
@@ -16,6 +17,7 @@ import { AuthUserContextOverlay } from '@concepta/nestjs-authentication';
 import type { RepositoryPersistenceConfig } from './domain/interfaces/repository-persistence.interface';
 import type { RocketsResourceConfig } from './domain/interfaces/rockets-resource.interface';
 import { collectBootstrapForRootImports } from './infrastructure/repository/collect-bootstrap-for-root-imports';
+import { RecordTransactionScope } from './infrastructure/resource/define-resource/record-write-contract';
 import {
   buildAppRegistrationPlan,
   type AppRegistrationPlan,
@@ -158,13 +160,20 @@ function createCoreImports(
   extras: RocketsCoreOptionsExtrasInterface,
   plan: AppRegistrationPlan,
 ): NonNullable<DynamicModule['imports']> {
+  const repository = RepositoryModule.forRoot({});
   const imports: NonNullable<DynamicModule['imports']> = [
     CqrsModule.forRoot(),
     // Register hooks *before* repositories, otherwise repository-level hooks
     // won’t be wired and will quietly do nothing. RocketsAppModule provides
     // the hook feature (HookResolverService) globally.
     CoreModule.forRoot(),
-    RepositoryModule.forRoot({}),
+    {
+      ...repository,
+      providers: [
+        ...(repository.providers ?? []),
+        { provide: TransactionScope, useClass: RecordTransactionScope },
+      ],
+    },
   ];
 
   // Bootstrap-aware adapters: call `forRoot` once per distinct bootstrap
