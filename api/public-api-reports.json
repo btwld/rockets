@@ -67,7 +67,7 @@
         "name": "AuthAttemptResult",
         "kind": "type",
         "runtime": false,
-        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
+        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n    readonly cookie?: AuthCookieCredential | null;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
       },
       {
         "name": "AuthBootstrap",
@@ -91,7 +91,7 @@
         "name": "AuthServerGuard",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AuthServerGuard implements CanActivate {\n    private readonly adapters;\n    private readonly logger;\n    constructor(adapters: ReadonlyArray<AuthAdapterInterface>);\n    canActivate(context: ExecutionContext): Promise<boolean>;\n}"
+        "signature": "export declare class AuthServerGuard implements CanActivate {\n    private readonly adapters;\n    private readonly cookieCsrf?;\n    private readonly logger;\n    constructor(adapters: ReadonlyArray<AuthAdapterInterface>, cookieCsrf?: CookieCsrfWiring | undefined);\n    canActivate(context: ExecutionContext): Promise<boolean>;\n    private checkCookieCredential;\n    private rejectMisconfigured;\n}"
       },
       {
         "name": "AuthUser",
@@ -777,7 +777,7 @@
         "name": "FirebaseSessionCookieAdapter",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class FirebaseSessionCookieAdapter implements AuthAdapterInterface {\n    private readonly verifier;\n    private readonly userResolver;\n    private readonly logger;\n    private readonly cookieName;\n    private readonly checkRevoked;\n    constructor(verifier: FirebaseSessionCookieVerifierInterface, userResolver: FirebaseUserResolverInterface, options: FirebaseAuthModuleOptions);\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n    private validateCookie;\n    private verifyOrThrow;\n}"
+        "signature": "export declare class FirebaseSessionCookieAdapter implements AuthAdapterInterface {\n    private readonly verifier;\n    private readonly userResolver;\n    static readonly usesCookieCredential = true;\n    private readonly logger;\n    private readonly cookieName;\n    private readonly checkRevoked;\n    constructor(verifier: FirebaseSessionCookieVerifierInterface, userResolver: FirebaseUserResolverInterface, options: FirebaseAuthModuleOptions);\n    authenticate(request: AuthRequest): Promise<AuthAttemptResult>;\n    private validateCookie;\n    private verifyOrThrow;\n}"
       },
       {
         "name": "FirebaseSessionCookieConfig",
@@ -2239,7 +2239,7 @@
         "name": "AuthAttemptResult",
         "kind": "type",
         "runtime": false,
-        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
+        "signature": "export type AuthAttemptResult = {\n    readonly matched: false;\n} | {\n    readonly matched: true;\n    readonly user: AuthorizedUser;\n    readonly cookie?: AuthCookieCredential | null;\n} | {\n    readonly matched: true;\n    readonly error: HttpException;\n};"
       },
       {
         "name": "AuthBootstrap",
@@ -2287,7 +2287,7 @@
         "name": "AuthServerGuard",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AuthServerGuard implements CanActivate {\n    private readonly adapters;\n    private readonly logger;\n    constructor(adapters: ReadonlyArray<AuthAdapterInterface>);\n    canActivate(context: ExecutionContext): Promise<boolean>;\n}"
+        "signature": "export declare class AuthServerGuard implements CanActivate {\n    private readonly adapters;\n    private readonly cookieCsrf?;\n    private readonly logger;\n    constructor(adapters: ReadonlyArray<AuthAdapterInterface>, cookieCsrf?: CookieCsrfWiring | undefined);\n    canActivate(context: ExecutionContext): Promise<boolean>;\n    private checkCookieCredential;\n    private rejectMisconfigured;\n}"
       },
       {
         "name": "AuthSession",
@@ -2425,7 +2425,7 @@
         "name": "CsrfGuard",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class CsrfGuard implements CanActivate {\n    private readonly reflector;\n    private readonly options;\n    private readonly headerName;\n    private readonly headerLookup;\n    constructor(reflector: Reflector, options: CsrfGuardOptions);\n    canActivate(context: ExecutionContext): boolean;\n}"
+        "signature": "export declare class CsrfGuard implements CanActivate {\n    private readonly reflector;\n    private readonly options;\n    private readonly headerName;\n    private readonly headerLookup;\n    constructor(reflector: Reflector, options: CsrfGuardOptions);\n    canActivate(context: ExecutionContext): boolean;\n    private isSessionRoute;\n}"
       },
       {
         "name": "CsrfGuardOptions",
@@ -3091,7 +3091,7 @@
         "name": "RouteAuditService",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RouteAuditService {\n    private readonly discoveryService;\n    private readonly metadataScanner;\n    private readonly applicationConfig;\n    private readonly policy?;\n    constructor(discoveryService: DiscoveryService, metadataScanner: MetadataScanner, applicationConfig: ApplicationConfig, policy?: RoutePolicy | undefined);\n    onApplicationBootstrap(): void;\n    audit(): RouteAuditReport;\n    private scanControllers;\n    private resolveGlobalGuards;\n}"
+        "signature": "export declare class RouteAuditService {\n    private readonly discoveryService;\n    private readonly metadataScanner;\n    private readonly applicationConfig;\n    private readonly moduleRef;\n    private readonly policy?;\n    private readonly cookieCsrf?;\n    constructor(discoveryService: DiscoveryService, metadataScanner: MetadataScanner, applicationConfig: ApplicationConfig, moduleRef: ModuleRef, policy?: RoutePolicy | undefined, cookieCsrf?: CookieCsrfWiring | undefined);\n    onApplicationBootstrap(): Promise<void>;\n    audit(): RouteAuditReport;\n    private scanControllers;\n    private resolveGlobalGuards;\n}"
       },
       {
         "name": "RouteAuthState",
@@ -5948,6 +5948,23 @@
       }
     ],
     "@concepta/rockets-core": [
+      {
+        "name": "AuthCookieCredential",
+        "kind": "interface",
+        "signature": "export interface AuthCookieCredential {\n    readonly name: string;\n    readonly value: string;\n}",
+        "referencedBy": [
+          "AuthAttemptResult"
+        ]
+      },
+      {
+        "name": "CookieCsrfWiring",
+        "kind": "class",
+        "signature": "export declare class CookieCsrfWiring {\n    private verifiedClasses;\n    markVerified(chain: ReadonlyArray<AuthAdapterInterface>): void;\n    isVerifiedFor(adapter: AuthAdapterInterface): boolean;\n}",
+        "referencedBy": [
+          "AuthServerGuard",
+          "RouteAuditService"
+        ]
+      },
       {
         "name": "Ctx",
         "kind": "type",

@@ -2015,9 +2015,12 @@ authenticated by whatever `AuthAdapterInterface` matches (bearer, API
 key, …). `session` is `AuthSession()` — new — marking a route as
 session-cookie authenticated. This does NOT change how
 `AuthServerGuard` authenticates the route (a session-cookie adapter in
-the normal `auth` chain does that, like any other adapter); it drives
-`CsrfGuard` instead. `RouteAuditEntry.sessionAuth` reports which routes
-are marked, alongside the existing `authentication` state.
+the normal `auth` chain does that, like any other adapter); it makes
+`CsrfGuard` require a token on the route's writes even when no cookie
+authenticated them. `RouteAuditEntry.sessionAuth` reports which routes
+are marked, alongside the existing `authentication` state. The
+decorator is not what protects cookie-authenticated writes on other
+routes — the credential is (below).
 
 Declaring `AuthPublic` and `AuthSession` on the same handler throws — a
 public route has no session to protect — but read the scope exactly:
@@ -2030,7 +2033,9 @@ registers no recognised authentication guard fails to boot. Per-route
 rules still need an explicit `routePolicy` field to turn on.
 
 **2. `CsrfGuard` — the CSRF half.** Register it ALONGSIDE
-`AuthServerGuard`, not instead of it:
+`AuthServerGuard`, not instead of it, and AFTER it — `AuthServerGuard`
+records which cookie authenticated the request, and `CsrfGuard` reads
+that record:
 
 ```ts
 providers: [
@@ -2043,12 +2048,21 @@ providers: [
 ],
 ```
 
-`CsrfGuard` no-ops on every route that is not `AuthSession()` — a
-bearer-only app that registers it anyway gets zero behavior change. On a
-session route, `GET`/`HEAD`/`OPTIONS` are exempt (CSRF is a state-change
-attack; a safe method has nothing to protect); `POST`/`PUT`/`PATCH`/
-`DELETE` require a header (`x-csrf-token` by default) matching
-`generateCsrfToken(sessionCookieValue, secret)` — the signed
+`CsrfGuard` checks a state-changing request when EITHER a cookie
+authenticated it (on any route, decorated or not) OR the route is
+`AuthSession()`; it no-ops on everything else. A bearer-only app that
+registers it anyway gets zero behavior change, and so does a bearer
+request that merely carries an unrelated cookie: when the bearer
+adapter matched first, the cookie authenticated nothing. Which adapter
+matches first is the `auth` chain order, so with both credentials on
+one request, a cookie adapter listed first makes it a cookie request.
+`GET`/`HEAD`/`OPTIONS` are exempt (CSRF is a state-change attack; a safe
+method has nothing to protect); `POST`/`PUT`/`PATCH`/`DELETE` require a
+header (`x-csrf-token` by default) matching
+`generateCsrfToken(cookieValue, secret)`. `cookieValue` is the cookie
+that AUTHENTICATED the request, whatever its name; `sessionCookieName`
+is used only on an `AuthSession()` route that something other than a
+cookie authenticated. This is the signed
 double-submit pattern: the token is `HMAC(secret, sessionCookieValue)`,
 so it needs no server-side token store, and an attacker who can set an
 unrelated cookie on a sibling subdomain cannot forge it (they would need
@@ -2084,7 +2098,60 @@ Three details that are enforced rather than advisory:
   instead of throwing, so `verifyCsrfToken` checks the shape before
   decoding rather than accepting a valid prefix with anything appended.
 
-**`requireCsrf` — making `@AuthSession()` enforce something.** The
+**Cookie adapters — how a custom adapter participates.** An adapter
+whose credential is a cookie declares it on the CLASS and reports its
+credential source on every success: the cookie it used, or `cookie: null`
+when another credential (a bearer header the same adapter also accepts)
+authenticated the request:
+
+```ts
+@Injectable()
+export class MySessionAdapter implements AuthAdapterInterface {
+  static readonly usesCookieCredential = true;
+
+  async authenticate(request: AuthRequest): Promise<AuthAttemptResult> {
+    const sid = extractCookie(request, 'sid');
+    if (sid === null) return { matched: false };
+    const user = await this.sessions.resolve(sid);
+    return { matched: true, user, cookie: { name: 'sid', value: sid } };
+  }
+}
+```
+
+Both halves are enforced, and both fail closed:
+
+- **At boot**, any adapter the `auth` chain resolves to (a `useClass`
+  subclass or factory instance included) whose class declares
+  `usesCookieCredential` requires the built-in `CsrfGuard`
+  registered as a GLOBAL, non-transient guard running AFTER the final
+  global `AuthServerGuard` (the guard that runs the adapter chain and
+  records the cookie; a transient one counts, since it runs last on
+  request-scoped controllers). Missing, transient, or ordered before
+  `AuthServerGuard`, the boot fails with a `requireCsrf` violation. A
+  custom guard in `routePolicy.csrfGuards` does NOT satisfy this check —
+  nothing says it binds to the authenticating cookie — and another
+  guard in `routePolicy.authGuards` does not stand in for
+  `AuthServerGuard`. This check is always on — it needs no
+  `routePolicy`. A request-scoped chain is resolved once, outside any
+  request, for this check.
+- **Per request**, on `POST`/`PUT`/`PATCH`/`DELETE`, `AuthServerGuard`
+  rejects (500): a success that reports `cookie` from an adapter class
+  that does not declare `usesCookieCredential`; a success from a
+  declaring adapter that omits `cookie`; and a cookie success whose
+  wiring the boot audit did not verify — which includes registering
+  `AuthServerGuard` and `AUTH_ADAPTERS_TOKEN` by hand instead of through
+  `RocketsCoreModule` / `RocketsModule`. `GET`/`HEAD`/`OPTIONS` are never
+  rejected for this.
+
+What core cannot check is the other direction: an adapter that
+authenticates with a cookie but never says so is a bearer adapter as
+far as CSRF is concerned. `FirebaseSessionCookieAdapter` declares and
+reports its cookie.
+
+**`requireCsrf` — the opt-in audit of `@AuthSession()` routes.** It is
+separate from the mandatory check above: that one protects every write a
+declared cookie adapter authenticates; this one only asks whether
+annotated routes have a CSRF guard at all. The
 decorator is inert metadata until a guard reads it: an app can mark every
 cookie-authenticated write `@AuthSession()`, never register `CsrfGuard`,
 and boot perfectly clean with no CSRF check anywhere. Declaring
@@ -2108,7 +2175,9 @@ fail-open-shaped:
   It cannot verify the other direction — that every route which *should*
   be `@AuthSession()` is decorated — because nothing in the metadata
   says which routes are cookie-authenticated. Marking session routes is
-  still the author's call, and CSRF protection remains opt-in overall.
+  still the author's call. This only concerns annotated routes: writes a
+  declared cookie adapter authenticates are protected regardless, by the
+  mandatory check above.
 - It only sees **global** guards (`APP_GUARD`, including request-scoped
   ones). A `@UseGuards(MyCsrfGuard)` on a controller is invisible to the
   audit, so listing that class in `csrfGuards` will not satisfy the

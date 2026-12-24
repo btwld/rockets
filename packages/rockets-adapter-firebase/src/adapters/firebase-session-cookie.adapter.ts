@@ -36,10 +36,12 @@ export const DEFAULT_SESSION_COOKIE_NAME = '__session';
  * `FirebaseAuthAdapter`; both can coexist, each matching only requests
  * that carry ITS credential (`matched: false` on the other's absence).
  *
- * Wire `CsrfGuard` alongside it and mark session routes `@AuthSession()`
- * — this adapter authenticates the cookie, `CsrfGuard` protects the
- * state-changing requests a browser's ambient cookie exposes that a
- * bearer header never does. See `CONFIGURATION.md` §7c.
+ * Register `CsrfGuard` as an `APP_GUARD` after `AuthServerGuard` — this
+ * adapter authenticates the cookie and reports it, and `CsrfGuard`
+ * verifies every state-changing request that cookie authenticated (a
+ * browser attaches it cross-site; a bearer header it never does). With
+ * this adapter in the chain and no `CsrfGuard` after `AuthServerGuard`,
+ * the boot fails. See `CONFIGURATION.md` §7c.
  *
  * Only registered by `FirebaseAuthModule` when `sessionCookie` module
  * options are set — a bearer-only app that never configures it gets no
@@ -47,6 +49,11 @@ export const DEFAULT_SESSION_COOKIE_NAME = '__session';
  */
 @Injectable()
 export class FirebaseSessionCookieAdapter implements AuthAdapterInterface {
+  /**
+   * Declares the cookie credential to core: the boot fails unless
+   * `CsrfGuard` runs globally after `AuthServerGuard`.
+   */
+  static readonly usesCookieCredential = true;
   private readonly logger = new Logger(FirebaseSessionCookieAdapter.name);
   private readonly cookieName: string;
   private readonly checkRevoked: boolean;
@@ -76,7 +83,13 @@ export class FirebaseSessionCookieAdapter implements AuthAdapterInterface {
 
     try {
       const user = await this.validateCookie(cookie);
-      return { matched: true, user };
+      // Reporting the cookie is what makes `CsrfGuard` verify this write,
+      // bound to this cookie's value, on every route.
+      return {
+        matched: true,
+        user,
+        cookie: { name: this.cookieName, value: cookie },
+      };
     } catch (error) {
       if (
         error instanceof FirebaseSessionCookieInvalidException ||

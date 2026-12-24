@@ -32,6 +32,10 @@ import {
 } from './infrastructure/config/rockets-core-options-default.config';
 import { AuthServerGuard } from './infrastructure/guards/auth-server.guard';
 import {
+  COOKIE_CSRF_WIRING_TOKEN,
+  CookieCsrfWiring,
+} from './infrastructure/auth/cookie-csrf-wiring';
+import {
   DEFAULT_ROUTE_POLICY,
   RouteAuditService,
   ROCKETS_ROUTE_POLICY_TOKEN,
@@ -354,6 +358,7 @@ function createCoreExports(options: {
     ...(options.exports ?? []),
     RAW_OPTIONS_TOKEN,
     AUTH_ADAPTERS_TOKEN,
+    COOKIE_CSRF_WIRING_TOKEN,
     ROCKETS_CORE_SETTINGS_TOKEN,
     AuthServerGuard,
     // `RepositoryModule.forRoot` is not global; re-exporting it from this
@@ -480,6 +485,9 @@ function buildAuthChainProviders(
       useFactory: collectAdapters,
       inject: [...chain],
     },
+    // A singleton value, so injecting it never makes the route audit
+    // request-scoped; the audit fills it from the resolved chain.
+    { provide: COOKIE_CSRF_WIRING_TOKEN, useValue: new CookieCsrfWiring() },
   ];
 }
 
