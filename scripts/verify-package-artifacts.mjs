@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packagesRoot = join(repositoryRoot, 'packages');
+// One Node floor for the repository and everything it publishes. CI proves the
+// root range, so a package declaring a different one would be unproven.
+const nodeFloor = JSON.parse(
+  readFileSync(join(repositoryRoot, 'package.json'), 'utf8'),
+).engines.node;
 const failures = [];
 let checkedArtifacts = 0;
 
@@ -78,10 +83,8 @@ for (const directory of readdirSync(packagesRoot, { withFileTypes: true })) {
     continue;
   }
 
-  const nodeEngine = manifest.engines?.node;
-  const minimumMajor = /^>=\s*(\d+)/.exec(nodeEngine ?? '')?.[1];
-  if (minimumMajor === undefined || Number(minimumMajor) < 20) {
-    fail(manifest.name, 'engines.node must declare a minimum of Node.js 20');
+  if (manifest.engines?.node !== nodeFloor) {
+    fail(manifest.name, `engines.node must match the root: ${nodeFloor}`);
   }
   if (manifest.publishConfig?.access !== 'public') {
     fail(manifest.name, 'publishConfig.access must be public');

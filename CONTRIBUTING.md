@@ -14,7 +14,8 @@ need to get a change merged.
 
 ## Development setup
 
-Node 22 and Yarn 4 (via Corepack):
+Node 22.14+ or 24.11+, and Yarn 4 (via Corepack; Node 26 no longer bundles it,
+so run `npm i -g corepack` first there):
 
 ```bash
 corepack enable

@@ -17,17 +17,13 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
-      # Each leg is a separate claim (the floor, the current LTS); one
-      # failing must not cancel the other's evidence or its artifacts.
+      # Each leg is a separate claim (the floor and the two newer LTS lines);
+      # one failing must not cancel the others' evidence or their artifacts.
       fail-fast: false
       matrix:
-        # 20.19.0 is the published minimum (`engines`): the CommonJS build
-        # needs `require(esm)` for the ESM Nest 12 line, so the floor runs the
-        # unit + package e2e suites here (the example apps run in
-        # release-readiness on the same floor). `@nestjs/core` is preloaded in the test
-        # runner (vitest.setup.preload-nest-core.mts) because a CommonJS
-        # require of the still-evaluating ESM module throws on 20.19.
-        node-version: [20.19.0, 22.x]
+        # 22.14.0 is the published minimum (`engines`), pinned exactly; the
+        # example apps run on it in release-readiness.
+        node-version: [22.14.0, 24.x, 26.x]
 
     steps:
       - uses: actions/checkout@v4
@@ -58,11 +54,9 @@ jobs:
         run: yarn typecheck:spec
       - name: Verify native Vitest config loading
         # Loads `vitest.config.mts` straight into Node, which needs native
-        # TypeScript stripping (Node 22+). A repo-tooling check, not part of
-        # the published packages' floor — the 20.19.0 leg covers build and
-        # the unit + package e2e suites (the packed-consumer contract runs in
-        # release-readiness on the same floor).
-        if: matrix.node-version == '22.x'
+        # TypeScript stripping (off by default on the 22.14.0 floor). A
+        # repo-tooling check, not part of the published packages' floor.
+        if: matrix.node-version == '24.x'
         run: yarn test:config-native
       - name: Unit tests
         run: yarn test:ci
@@ -86,3 +80,13 @@ jobs:
             coverage/coverage-final.json
             coverage-e2e/lcov.info
             coverage-e2e/coverage-final.json
+
+  # The one check the branch ruleset requires for the matrix above, so
+  # changing the Node versions never means editing the ruleset.
+  build-gate:
+    needs: [build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every matrix leg
+        run: test "${{ needs.build.result }}" = "success"

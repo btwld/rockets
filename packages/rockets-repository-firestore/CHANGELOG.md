@@ -12,6 +12,11 @@
   Direct `new FirestoreRepository(options, hookResolver)` callers must pass the
   resolver as the second argument; construction now fails closed without it.
 
+### Changed
+
+- **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
+  (was `>=20.19.0`). Upgrade Node before updating.
+
 ### Fixed
 
 - `update`, `softDelete`, and `restore` write only what changed: the

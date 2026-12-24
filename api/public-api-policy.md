@@ -82,6 +82,11 @@ consumer-migration obligations below apply from 1.0 onward.
   that translates `WhereClause`, must handle the new member; the adapter
   migration rule is in `CONFIGURATION.md` §8.
 
+- The Node floor moves to `^22.14.0 || >=24.11.0` in every package's
+  `engines`. No exported name or signature changes. Consumers on Node 20, 23,
+  22.0–22.13 or 24.0–24.10 must upgrade Node first: Yarn 1 refuses the install,
+  npm warns (or refuses with `engine-strict`), and Yarn 4 does not check.
+
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,
   `whitelistedFromDto`, `compileDtoClass` / `namedZodDto`, `MeController`, the
