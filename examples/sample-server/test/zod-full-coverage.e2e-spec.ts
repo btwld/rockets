@@ -164,7 +164,7 @@ describe('zod full defineResource coverage (e2e)', () => {
           auth: defineSampleAuth(),
           userMetadata: userMetadataConfig,
           repository: defineTypeOrmRepository({
-            type: 'sqlite',
+            type: 'better-sqlite3',
             database: ':memory:',
             synchronize: true,
             dropSchema: true,

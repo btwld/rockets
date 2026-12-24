@@ -32,6 +32,7 @@ import {
 import { RateLimit } from '../decorators/rate-limit.decorator';
 import { RateLimitGuard } from '../infrastructure/guards/rate-limit.guard';
 import { InMemoryRateLimitStore } from '../infrastructure/rate-limit/in-memory-rate-limit-store.service';
+import { createRendezvous } from '../__fixtures__/rendezvous.fixture';
 
 const get = (app: INestApplication, path: string) =>
   request(app.getHttpServer()).get(path);
@@ -259,7 +260,7 @@ describe('rate limiting (e2e, issue #56) — shared-backend store on a real data
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [RateLimitEventEntity],
           synchronize: true,
@@ -282,6 +283,14 @@ describe('rate limiting (e2e, issue #56) — shared-backend store on a real data
     }).compile();
 
     app = moduleRef.createNestApplication();
+    // The ten parallel requests below must overlap inside the app.
+    const allArrived = createRendezvous(10);
+    app.use(
+      '/sql-probe/concurrent',
+      (_req: unknown, _res: unknown, next: (error?: unknown) => void) => {
+        allArrived().then(() => next(), next);
+      },
+    );
     // `listen`, not just `init`: supertest binds an ephemeral port per
     // request when the server is not already listening, and closes it
     // after. This file issues far more sequential requests than most,
@@ -439,7 +448,7 @@ describe('rate limiting (e2e, issue #56) — ctx forwarding is what puts a store
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [CtxProbeEntity],
           synchronize: true,

@@ -32,7 +32,7 @@ export const server = createServer({
   auth: defineSampleAuth(),
   userMetadata: userMetadataConfig,
   repository: defineTypeOrmRepository({
-    type: 'sqlite',
+    type: 'better-sqlite3',
     database: ':memory:',
     // `:memory:` is rebuilt on every boot, so `synchronize` is what
     // creates the tables here. Against a database you keep, it ALTERS

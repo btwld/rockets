@@ -32,6 +32,31 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 - `FirestoreRepository.updateWithPrecondition` now applies the same write
   scope, key check and soft-delete guard as `update`.
+- **Breaking: Node `^22.14.0 || >=24.11.0` is the minimum.** Every package
+  and the repository declare the same `engines.node` (it was `>=20.19.0`, and
+  `>=20.19.0 <21 || >=22.12.0` in `@concepta/rockets-storage`). Node 20 is
+  end-of-life; 22.14 is the first 22.x release with Node-API 10, which
+  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts on
+  the 24 line. Upgrade Node before updating; no application code changes. CI
+  runs on 22.14.0, 24 and 26, `build-gate` reports the result of the whole
+  matrix as one check, and `release:packages` fails when a package's floor
+  differs from the root's.
+- **SQLite examples, docs and tests run on `better-sqlite3` 12.** This line
+  still runs `sqlite3`; the next Concepta line accepts only `better-sqlite3`.
+  To prepare, replace the `sqlite3` package with `better-sqlite3@12` and
+  `type: 'sqlite'` with `type: 'better-sqlite3'`. Version 13 needs TypeORM
+  1.1.4. The driver is compiled per Node major, so reinstall after switching
+  Node.
+- **Breaking: `@concepta/rockets-repository-typeorm` peers on
+  `typeorm@^0.3.31 || ^1.1.0`** (was `^0.3.31 || ~1.0.0`). Stay on 0.3.31 for
+  now: the pinned `@concepta/nestjs-repository-typeorm` `8.0.0-alpha.13`
+  accepts 1.0 but not 1.1.
+
+### Fixed
+
+- Two writes that both read a versioned row before either commits answer `200`
+  and `409` on SQLite, not `200` and `500`. The change came with Concepta `8.0.0-alpha.13`;
+  `CONFIGURATION.md` still described the old behaviour.
 
 ### Removed
 
@@ -560,7 +585,8 @@ below. None of them is in the published `0.1.0-alpha.3` tarballs.
   the obvious read-increment-write counter row is wrong *through the
   base contract*: it loses concurrent increments, and holding a
   transaction per request instead makes overlapping requests collide
-  rather than merely queue. The documented store appends one row per
+  rather than merely queue (on alpha.12; they queue since
+  `8.0.0-alpha.13`). The documented store appends one row per
   attempt and derives the attempt's rank from its own generated id —
   no raw SQL and no ORM-specific primitive. It is covered by an e2e
   that fires 10 concurrent requests at a `limit: 2` route on real
@@ -2197,21 +2223,17 @@ before running the full e2e suite.
 
 ### Known limitations
 
-- **Concurrent writes to versioned entities on SQLite answer `500`, not
-  `409`.** Every `update` / `replace` of an entity with `f.version()` (and
-  `delete` / `restore` when a version is sent) runs its compare-and-swap
-  inside its own `TransactionScope.run` (upstream
-  `nestjs-repository-typeorm`), and TypeORM's SQLite driver shares one
-  connection for everything. When two such writes overlap — on the same
-  row **or on different rows** — the second fails with
-  `cannot start a transaction within a transaction`
-  (`REPOSITORY_QUERY_ERROR`) before any version check runs. It is not a
-  conflict, so translating it into a `409` would be wrong. No update is
-  lost: the failing write never lands. Measured on
-  `examples/sample-server`: 60 of 60 overlapping pairs on one row, 30 of
-  30 on two different rows; entities without a version column never
-  collide (20 of 20, both cases). Open for discussion upstream:
-  conceptadev/nestjs-modules#476.
+- **Concurrent writes to versioned entities on SQLite answered `500`, not
+  `409`, on `@concepta/nestjs-* 8.0.0-alpha.12`.** Every guarded write runs
+  its compare-and-swap in its own transaction and TypeORM's SQLite drivers
+  share one connection, so the second of two overlapping writes failed with
+  `cannot start a transaction within a transaction`, on the same row or on
+  different rows. No longer true since `8.0.0-alpha.13`, which queues those
+  transactions. Measured again on `examples/sample-server` with
+  `better-sqlite3` 12.11.1: 60 of 60 overlapping pairs on one row answer
+  `200` and `409`, 30 of 30 on two rows answer `200` twice, and entities
+  without a version column answer `200` twice (20 of 20, both cases). No
+  update is lost.
 - **Bad query input answers `500`, not `400`.** Measured on
   `examples/sample-server` at `@concepta/nestjs-* 8.0.0-alpha.12`:
   `?sort=bogus,ASC` answers `500 REPOSITORY_QUERY_ERROR` and `?select=name`

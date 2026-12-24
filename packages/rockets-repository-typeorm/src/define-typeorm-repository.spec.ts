@@ -23,7 +23,7 @@ describe('defineTypeOrmRepository', () => {
 
   it('is owned by the TypeORM adapter package and delegates feature registration', () => {
     const repository = defineTypeOrmRepository({
-      type: 'sqlite',
+      type: 'better-sqlite3',
       database: ':memory:',
     });
     const entities: TypeOrmRepositoryFeatureInput = [
@@ -42,7 +42,7 @@ describe('defineTypeOrmRepository', () => {
 
   it('builds a TypeORM root module with the planner entity list', () => {
     const connection: TypeOrmModuleOptions = {
-      type: 'sqlite',
+      type: 'better-sqlite3',
       database: ':memory:',
       synchronize: true,
     };

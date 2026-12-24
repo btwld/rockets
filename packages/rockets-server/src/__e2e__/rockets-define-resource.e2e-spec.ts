@@ -121,7 +121,7 @@ describe('RocketsModule — defineResource() bundle (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [GadgetEntity],
           synchronize: true,

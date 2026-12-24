@@ -167,7 +167,7 @@ describe('zod security HIGHs (e2e RED) — owner scope + response exposure', () 
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [NoteEntity],
           synchronize: true,
@@ -358,7 +358,7 @@ describe('HIGH CWE-284 — PathScope with consumer hooks still enforces (e2e)', 
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [SecParentEntity, SecChildEntity],
           synchronize: true,

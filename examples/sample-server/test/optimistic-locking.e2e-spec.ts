@@ -90,13 +90,13 @@ describe('Optimistic locking on generated entities (e2e)', () => {
   // guards.
   //
   // It used to race two concurrent PATCHes and expect one to fail. That
-  // asserted a scheduling outcome, not the lock: on this sample's
-  // single-connection in-memory SQLite the loser was refused by a
-  // transaction collision (a 5xx), never by the version check, and a fast
-  // runner that happened to serialize the two requests saw both answer 200
-  // — correctly, since the second one read the first one's commit. Holding
-  // two reads of the same version and writing them in order is the lost
-  // update itself, with no timing left in it.
+  // asserted a scheduling outcome, not the lock: `better-sqlite3` runs
+  // queries synchronously, so two PATCHes sent together normally run one
+  // after the other and both answer 200 — correctly, since the second one
+  // read the first one's commit. Holding two reads of the same version and
+  // writing them in order is the lost update itself, with no timing left in
+  // it. When the two do overlap, the loser is a 409; core's
+  // `rockets-core-if-match.e2e-spec.ts` pins that.
   it('refuses a write made from a stale read instead of clobbering', async () => {
     // Called without `ctx` on purpose — the one exception to AGENTS.md rule
     // 16 in this file. Nothing under test needs it: the version guard is

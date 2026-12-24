@@ -34,12 +34,12 @@
     "@nestjs/swagger": "12.0.1",
     "@nestjs/typeorm": "12.0.1",
     "accesscontrol": "^2.2.1",
+    "better-sqlite3": "^12.11.1",
     "dotenv": "^16.4.5",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "reflect-metadata": "^0.1.14",
     "rxjs": "^7.8.1",
-    "sqlite3": "^5.1.7",
     "typeorm": "^0.3.31",
     "zod": "^4.4.3"
   },

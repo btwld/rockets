@@ -19,7 +19,7 @@ the Postgres side is spelled out below it.
 yarn add @concepta/rockets-core@alpha \
   @concepta/nestjs-repository@8.0.0-alpha.13 \
   @concepta/nestjs-core@8.0.0-alpha.13 \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core jsonwebtoken reflect-metadata rxjs zod
 ```
 
@@ -238,7 +238,7 @@ import { TenantSessionHook } from './tenant-session.hook';
       auth: jwtAuth,
       providers: [JwtAdapter],
       repository: defineTypeOrmRepository({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         // `:memory:` is rebuilt on every boot, so `synchronize` is what
         // creates the tables here. Against a database you keep, it ALTERS
