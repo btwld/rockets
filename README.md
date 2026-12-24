@@ -282,7 +282,7 @@ Rockets publishes to npm under the `alpha` dist-tag:
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/nestjs-core@8.0.0-alpha.13 \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core \
   reflect-metadata rxjs zod jsonwebtoken
 ```
@@ -328,7 +328,7 @@ Optional add-ons (install when you need them):
 
 | Package                                                                                        | Why not transitive                                                                                                                          |
 | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@concepta/rockets-repository-typeorm`, `typeorm`, `@nestjs/typeorm`, driver (`sqlite3`, `pg`, …) | Persistence adapter is an **app choice** — `typeorm` and the driver are peers/app deps; Firestore-only apps use the Firestore adapter instead |
+| `@concepta/rockets-repository-typeorm`, `typeorm`, `@nestjs/typeorm`, driver (`better-sqlite3`, `pg`, …) | Persistence adapter is an **app choice** — `typeorm` and the driver are peers/app deps; Firestore-only apps use the Firestore adapter instead |
 | `rxjs`, `reflect-metadata`                                                                     | **peerDependencies** of Rockets / Nest — npm/yarn expect the host Nest app to provide them (install peers or enable your package manager’s peer auto-install). `class-validator` / `class-transformer` are no longer required: every wire shape is a zod schema |
 
 Add `@concepta/rockets-core` **only** if you import symbols from that package
@@ -409,7 +409,7 @@ applications do not copy infrastructure helpers:
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 
 const repository = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   // `:memory:` is rebuilt on every boot, so `synchronize` is what
   // creates the tables here. Against a database you keep, it ALTERS
@@ -511,7 +511,7 @@ import {
 import { userMetadataConfig } from './user/user-metadata.schema';
 
 const repository = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   // `:memory:` is rebuilt on every boot, so `synchronize` is what
   // creates the tables here. Against a database you keep, it ALTERS
@@ -827,7 +827,7 @@ storage-agnostic. Firestore-only apps skip it and use
 
 ```typescript
 const repository = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   // `:memory:` is rebuilt on every boot, so `synchronize` is what
   // creates the tables here. Against a database you keep, it ALTERS
@@ -883,7 +883,7 @@ composition contribution makes the same connection serve app and auth tables:
 
 ```typescript
 const repository = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   // `:memory:` is rebuilt on every boot, so `synchronize` is what
   // creates the tables here. Against a database you keep, it ALTERS

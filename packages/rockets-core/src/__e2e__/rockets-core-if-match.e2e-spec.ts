@@ -44,12 +44,16 @@ import { RocketsCoreModule } from '../rockets-core.module';
 import { USER_METADATA_MODULE_ENTITY_KEY } from '../rockets-core.constants';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
 import { f, zodResource } from '../zod';
+import { createRendezvous } from '../__fixtures__/rendezvous.fixture';
+
+const bothArrived = createRendezvous(2);
 
 @Injectable()
 class StubAuthAdapter implements AuthAdapterInterface {
   async authenticate(req: AuthRequest): Promise<AuthAttemptResult> {
     const token = extractBearerToken(req);
     if (token === null) return { matched: false };
+    if (req.headers['x-overlap'] !== undefined) await bothArrived();
     if (token === 'u1') return { matched: true, user: { id: 'u1', sub: 'u1' } };
     return { matched: true, error: new UnauthorizedException() };
   }
@@ -145,7 +149,7 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [WidgetEntity, StrictEntity, PlainEntity],
           synchronize: true,
@@ -213,6 +217,35 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
       .set('Authorization', 'Bearer u1')
       .expect(200);
     expect(after.body.name).toBe('second');
+    expect(after.body.version).toBe(Number(row.version) + 1);
+  });
+
+  // Both requests are inside the app before either reads the row, so this
+  // is a real overlap and not two writes in a row. The loser must be a
+  // version conflict: until `@concepta/nestjs-repository` 8.0.0-alpha.13
+  // queued transactions on a shared connection it was a 500.
+  it('lets one of two overlapping writes win and refuses the other', async () => {
+    const row = await create('if-match-widgets');
+    const write = (name: string) =>
+      request(app.getHttpServer())
+        .patch(`/if-match-widgets/${row.id}`)
+        .set('Authorization', 'Bearer u1')
+        .set('X-Overlap', '1')
+        .set('If-Match', `"${row.version}"`)
+        .send({ name });
+
+    const responses = await Promise.all([write('a'), write('b')]);
+
+    const won = responses.filter((res) => res.status === 200);
+    const lost = responses.filter((res) => res.status === 409);
+    expect([won.length, lost.length]).toEqual([1, 1]);
+    expect(lost[0].body.errorCode).toBe('OPTIMISTIC_LOCK_CONFLICT');
+
+    const after = await request(app.getHttpServer())
+      .get(`/if-match-widgets/${row.id}`)
+      .set('Authorization', 'Bearer u1')
+      .expect(200);
+    expect(after.body.name).toBe(won[0].body.name);
     expect(after.body.version).toBe(Number(row.version) + 1);
   });
 

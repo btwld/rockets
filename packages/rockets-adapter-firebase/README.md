@@ -57,7 +57,7 @@ is an optional peer dep; the package types model only the subset of
 ```bash
 yarn add @concepta/rockets-adapter-firebase@alpha firebase-admin \
   @concepta/rockets@alpha @concepta/rockets-core@alpha \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core
 ```
 
@@ -107,7 +107,7 @@ const firebaseApp = initializeApp({ credential: applicationDefault() });
     RocketsModule.forRoot({
       auth: defineFirebaseAuth({ firebaseApp }),
       repository: defineTypeOrmRepository({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         synchronize: true,
       }),

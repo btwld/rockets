@@ -55,12 +55,13 @@ reaching for the upstream one directly.
 yarn add @concepta/rockets-repository-typeorm@alpha \
   @concepta/rockets-core@alpha \
   @nestjs/common @nestjs/core @nestjs/typeorm typeorm \
-  reflect-metadata rxjs sqlite3 zod
+  reflect-metadata rxjs better-sqlite3@12 zod
 ```
 
 The package declares `@nestjs/common`, `@nestjs/typeorm`, `typeorm`,
 `reflect-metadata` and `zod` as peers — install the database driver your
-connection uses (`sqlite3` above, `pg` for Postgres, `mysql2` for MySQL).
+connection uses (`better-sqlite3` above, `pg` for Postgres, `mysql2` for MySQL).
+Keep `better-sqlite3` on version 12: TypeORM 0.3 does not accept 13.
 
 Node 22.14 or newer on the 22 line, or 24.11 or newer, is required.
 
@@ -132,7 +133,7 @@ import {
     RocketsCoreModule.forRoot({
       routePolicy: { requireAuthGuard: false },
       repository: defineTypeOrmRepository({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         synchronize: true,
       }),

@@ -10,7 +10,7 @@ import { UserCredentialEntityFixture } from './user/user-credential.entity.fixtu
 import { InvitationEntityFixture } from './invitation/invitation.entity.fixture';
 
 export const ormConfig: DataSourceOptions = {
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   synchronize: true,
   entities: [

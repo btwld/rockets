@@ -101,8 +101,8 @@
     "@nestjs/typeorm": "^12.0.1",
     "@types/supertest": "^6.0.2",
     "accesscontrol": "^2.2.1",
+    "better-sqlite3": "^12.11.1",
     "express-serve-static-core": "^0.1.1",
-    "sqlite3": "^5.1.4",
     "supertest": "^6.3.4",
     "typeorm": "^0.3.31",
     "vitest": "^4.1.10"

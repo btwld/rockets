@@ -133,7 +133,7 @@ describe('TenantStampHook — tenant column on writes (issue #69 review)', () =>
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [LooseEntity, StrictEntity],
           synchronize: true,

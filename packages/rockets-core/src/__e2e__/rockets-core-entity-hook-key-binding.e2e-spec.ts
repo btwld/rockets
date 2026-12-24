@@ -119,7 +119,7 @@ describe('entity-hook key binding (issue #69 review, M1)', () => {
       return Test.createTestingModule({
         imports: [
           TypeOrmModule.forRoot({
-            type: 'sqlite',
+            type: 'better-sqlite3',
             database: ':memory:',
             entities: [PetEntity],
             synchronize: true,
@@ -179,7 +179,7 @@ describe('entity-hook key binding (issue #69 review, M1)', () => {
       const moduleRef = await Test.createTestingModule({
         imports: [
           TypeOrmModule.forRoot({
-            type: 'sqlite',
+            type: 'better-sqlite3',
             database: ':memory:',
             entities: [AnimalEntity],
             synchronize: true,
