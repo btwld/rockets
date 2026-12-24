@@ -68,7 +68,7 @@ facade. Depend on core directly when you use one of those lower-level seams.
 ```bash
 yarn add @concepta/rockets-core@alpha \
   @concepta/nestjs-core@8.0.0-alpha.13 \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm better-sqlite3@12 \
+  @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger zod jsonwebtoken
 ```
 

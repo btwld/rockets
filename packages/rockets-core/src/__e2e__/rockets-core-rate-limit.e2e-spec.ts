@@ -287,8 +287,8 @@ describe('rate limiting (e2e, issue #56) — shared-backend store on a real data
     const allArrived = createRendezvous(10);
     app.use(
       '/sql-probe/concurrent',
-      (_req: unknown, _res: unknown, next: () => void) => {
-        void allArrived().then(next);
+      (_req: unknown, _res: unknown, next: (error?: unknown) => void) => {
+        allArrived().then(() => next(), next);
       },
     );
     // `listen`, not just `init`: supertest binds an ephemeral port per

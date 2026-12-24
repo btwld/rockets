@@ -54,7 +54,7 @@ reaching for the upstream one directly.
 ```bash
 yarn add @concepta/rockets-repository-typeorm@alpha \
   @concepta/rockets-core@alpha \
-  @nestjs/common @nestjs/core @nestjs/typeorm typeorm \
+  @nestjs/common @nestjs/core @nestjs/typeorm typeorm@0.3 \
   reflect-metadata rxjs better-sqlite3@12 zod
 ```
 

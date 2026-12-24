@@ -17,11 +17,12 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   matrix as one check, and `release:packages` fails when a package's floor
   differs from the root's.
 
-- **Breaking: SQLite runs on `better-sqlite3` 12.** The next Concepta line
-  accepts no other SQLite driver. In your app, replace the `sqlite3` package
-  with `better-sqlite3@12` and `type: 'sqlite'` with
-  `type: 'better-sqlite3'`. Version 13 needs TypeORM 1.1. The driver is
-  compiled per Node major, so reinstall after switching Node.
+- **SQLite examples, docs and tests run on `better-sqlite3` 12.** This line
+  still runs `sqlite3`; the next Concepta line accepts only `better-sqlite3`.
+  To prepare, replace the `sqlite3` package with `better-sqlite3@12` and
+  `type: 'sqlite'` with `type: 'better-sqlite3'`. Version 13 needs TypeORM
+  1.1.4. The driver is compiled per Node major, so reinstall after switching
+  Node.
 - **Breaking: `@concepta/rockets-repository-typeorm` peers on
   `typeorm@^0.3.31 || ^1.1.0`** (was `^0.3.31 || ~1.0.0`). Stay on 0.3.31 for
   now: the pinned `@concepta/nestjs-repository-typeorm` `8.0.0-alpha.13`
@@ -29,8 +30,8 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ### Fixed
 
-- Overlapping writes to a versioned row on SQLite answer `200` and `409`, not
-  `200` and `500`. The change came with Concepta `8.0.0-alpha.13`;
+- Two writes that both read a versioned row before either commits answer `200`
+  and `409` on SQLite, not `200` and `500`. The change came with Concepta `8.0.0-alpha.13`;
   `CONFIGURATION.md` still described the old behaviour.
 
 ### Removed
@@ -475,7 +476,8 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   the obvious read-increment-write counter row is wrong *through the
   base contract*: it loses concurrent increments, and holding a
   transaction per request instead makes overlapping requests collide
-  rather than merely queue. The documented store appends one row per
+  rather than merely queue (on alpha.12; they queue since
+  `8.0.0-alpha.13`). The documented store appends one row per
   attempt and derives the attempt's rank from its own generated id —
   no raw SQL and no ORM-specific primitive. It is covered by an e2e
   that fires 10 concurrent requests at a `limit: 2` route on real
