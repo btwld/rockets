@@ -1,5 +1,6 @@
 import type { PlainLiteralObject } from '@nestjs/common';
 import type { AppContextInterface } from '@concepta/nestjs-core';
+import { RowScopeCtx } from '@concepta/nestjs-repository';
 import type { Actor } from '../domain/interfaces/actor.interface';
 import type { RocketsCrudContext } from '../domain/interfaces/rockets-crud-context.interface';
 import { ActorCtx } from '../infrastructure/interceptors/actor.overlay';
@@ -19,6 +20,26 @@ export function getActor<T extends PlainLiteralObject>(
   if (!hasOverlayAccessor(context)) return undefined;
   if (!context.supports(ActorCtx)) return undefined;
   return context.with(ActorCtx);
+}
+
+/**
+ * Reads the row scope — the values rows are filtered by, mapped from the
+ * authenticated user by the `rowScope` module option — from the same kinds
+ * of context `getActor` accepts.
+ *
+ * Returns `{}` when the context carries none, so an absent scope and an
+ * absent value look the same to the caller: both have to deny.
+ */
+export function getRowScope<T extends PlainLiteralObject>(
+  context: T | undefined,
+): Readonly<Record<string, unknown>> {
+  if (!hasOverlayAccessor(context)) return {};
+  if (!context.supports(RowScopeCtx)) return {};
+  // Copied, not returned as is: the overlay object inherits from the context
+  // it was read off, so a value the user does not carry would be looked up
+  // there — `scope.params` would answer with the route params, which the
+  // client controls. Only the overlay's own values are the row scope.
+  return { ...context.with(RowScopeCtx) };
 }
 
 /**

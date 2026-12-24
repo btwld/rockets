@@ -333,7 +333,7 @@ export function createRocketsImports(options: {
       resources: composition.resources,
       handlers: options.extras?.handlers,
       accessControl: options.extras?.accessControl,
-      actor: options.extras?.actor,
+      rowScope: options.extras?.rowScope,
       routePolicy: mergeContributedGuards(
         options.extras?.routePolicy,
         composition.auth,

@@ -32,7 +32,6 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { Actor } from '../domain/interfaces/actor.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
@@ -40,7 +39,10 @@ import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { defineResource } from '../infrastructure/resource/define-resource';
 import { OwnerScopeHook } from '../infrastructure/hooks/owner-scope.hook';
 import { OwnerStampHook } from '../infrastructure/hooks/owner-stamp.hook';
-import { TenantScopeHook } from '../infrastructure/hooks/tenant-scope.hook';
+import {
+  TenantScopeHook,
+  type TenantIdsResolverInput,
+} from '../infrastructure/hooks/tenant-scope.hook';
 import { TenantStampHook } from '../infrastructure/hooks/tenant-stamp.hook';
 
 @Entity('replace_pets')
@@ -92,8 +94,8 @@ class TwoUserAdapter implements AuthAdapterInterface {
   }
 }
 
-function tenantsFor(actor: Actor): readonly string[] {
-  return TENANTS[actor.id] ?? [];
+function tenantsFor({ scope }: TenantIdsResolverInput): readonly string[] {
+  return TENANTS[String(scope.userId)] ?? [];
 }
 
 describe('replace must not reassign an owner or a tenant (e2e)', () => {
@@ -113,7 +115,7 @@ describe('replace must not reassign an owner or a tenant (e2e)', () => {
           auth: defineAuthAdapter(TwoUserAdapter),
           providers: [TwoUserAdapter],
           repository: TypeOrmRepositoryModule,
-          actor: { metadata: (user) => ({ actorId: user.id }) },
+          rowScope: (user) => ({ userId: user.id }),
           resources: [
             defineResource<PetEntity>({
               entity: PetEntity,

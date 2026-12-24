@@ -8,7 +8,7 @@ import type {
   RepositoryModuleInterface,
   ResourceInput,
   RocketsAccessControlConfig,
-  RocketsActorOptions,
+  RocketsRowScopeResolver,
   RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
 
@@ -99,8 +99,8 @@ export interface RocketsOptionsExtrasInterface
   routePolicy?: RoutePolicy;
 
   /**
-   * How the authenticated user becomes the request's `Actor`, forwarded to
-   * `RocketsCoreModule` verbatim.
+   * Maps the authenticated user to the values rows are scoped by (tenant ids
+   * from token claims, typically), forwarded to `RocketsCoreModule` verbatim.
    */
-  actor?: RocketsActorOptions;
+  rowScope?: RocketsRowScopeResolver;
 }

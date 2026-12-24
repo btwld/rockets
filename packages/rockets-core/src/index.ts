@@ -8,7 +8,6 @@ export type {
   AuthRequest,
 } from './domain/interfaces/auth-adapter.interface';
 export type { AuthorizedUser } from './domain/interfaces/auth-user.interface';
-export type { RocketsActorOptions } from './infrastructure/config/interfaces/rockets-actor-options.interface';
 
 // Auth helpers
 export { extractBearerToken } from './infrastructure/auth/extract-bearer-token';
@@ -114,7 +113,15 @@ export {
   ActorCtx,
   ActorOverlay,
 } from './infrastructure/interceptors/actor.overlay';
-export { getActor, getCrudContext } from './utils/get-actor.helper';
+export {
+  getActor,
+  getCrudContext,
+  getRowScope,
+} from './utils/get-actor.helper';
+
+// Row scope — the values rows are filtered by, mapped from the
+// authenticated user by the `rowScope` module option.
+export type { RocketsRowScopeResolver } from './infrastructure/interceptors/row-scope.overlay';
 
 // Entity hook base + class decorator (typed lifecycle for repo hooks)
 export {
@@ -154,6 +161,7 @@ export { AfterCreateReloadHook } from './infrastructure/hooks/after-create-reloa
 export {
   TenantScopeHook,
   type TenantIdsResolver,
+  type TenantIdsResolverInput,
   type TenantScopeOptions,
 } from './infrastructure/hooks/tenant-scope.hook';
 export { TenantStampHook } from './infrastructure/hooks/tenant-stamp.hook';
@@ -213,6 +221,10 @@ export {
   // for row-level security, say) goes through it, so it belongs on the
   // surface consumers are allowed to import from — see CONFIGURATION §8a.
   TrxCtx,
+  // The row-scope overlay. Core attaches it from the `rowScope` option; an
+  // app that resolves the scope some other way, or runs a job outside HTTP,
+  // attaches it itself.
+  RowScopeCtx,
   // Raised when a version-guarded update loses the compare-and-swap — a
   // 409 with `OPTIMISTIC_LOCK_CONFLICT`. Apps that want to retry or
   // surface the conflict need to catch it, so it belongs on the surface

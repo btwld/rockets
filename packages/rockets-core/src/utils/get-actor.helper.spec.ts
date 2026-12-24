@@ -1,8 +1,10 @@
 import { vi, describe, it, expect } from 'vitest';
 import type { PlainLiteralObject } from '@nestjs/common';
-import type { OverlayRef } from '@concepta/nestjs-core';
+import { AppContextHost, type OverlayRef } from '@concepta/nestjs-core';
+import { CrudCtx, type CrudContextInterface } from '@concepta/nestjs-crud';
+import { RowScopeCtx } from '@concepta/nestjs-repository';
 import { ActorCtx } from '../infrastructure/interceptors/actor.overlay';
-import { getActor, getCrudContext } from './get-actor.helper';
+import { getActor, getCrudContext, getRowScope } from './get-actor.helper';
 
 describe('getActor', () => {
   it('returns undefined for null/undefined input', () => {
@@ -32,6 +34,35 @@ describe('getActor', () => {
   it('returns whatever the overlay returns (undefined included)', () => {
     const ctx = { supports: () => true, with: () => undefined };
     expect(getActor(ctx as unknown as Record<string, unknown>)).toBeUndefined();
+  });
+});
+
+describe('getRowScope', () => {
+  it('is empty without a context, an accessor, or an overlay', () => {
+    expect(getRowScope(undefined)).toEqual({});
+    expect(getRowScope({ params: {} })).toEqual({});
+    expect(getRowScope(AppContextHost.from())).toEqual({});
+  });
+
+  it('returns the values of the overlay', () => {
+    const host = AppContextHost.from();
+    host.defineOverlay(RowScopeCtx, { dealerIds: ['d1'] }, { immutable: true });
+    expect(getRowScope(host)).toEqual({ dealerIds: ['d1'] });
+  });
+
+  // The overlay object inherits from the context it is read off, which on a
+  // CRUD route carries the client's own route params and query.
+  it('does not answer a missing value from the request it was read off', () => {
+    const host = AppContextHost.from();
+    host.defineOverlay(RowScopeCtx, {}, { immutable: true });
+    host.defineOverlay(CrudCtx, {
+      entity: 'car',
+      params: { dealerId: 'd2' },
+    } as unknown as CrudContextInterface);
+
+    const crud = host.with(CrudCtx) as unknown as PlainLiteralObject;
+    expect(crud.params).toEqual({ dealerId: 'd2' });
+    expect(getRowScope(crud).params).toBeUndefined();
   });
 });
 

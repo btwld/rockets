@@ -154,7 +154,7 @@ import {
   AppContextHost,
   TrxCtx,
   defineHook,
-  getActor,
+  getRowScope,
   type EntityHookContext,
 } from '@concepta/rockets-core';
 import type { EntityManager } from 'typeorm';
@@ -164,13 +164,13 @@ import { PetEntity } from './pet.entity';
 const usesPostgres = (process.env.DB_DIALECT ?? 'sqlite') === 'postgres';
 
 async function applyTenantSession(ctx?: EntityHookContext): Promise<void> {
-  // `getActor(ctx)`, never `ctx.actor`: the actor is an overlay on the
-  // context, so the plain field is always undefined.
-  const tenantId = getActor(ctx)?.metadata?.tenantId;
+  // `getRowScope(ctx)`, never a plain field on `ctx`: the row scope is an
+  // overlay on the context, so the field is always undefined.
+  const { tenantId } = getRowScope(ctx);
   if (typeof tenantId !== 'string') {
     // Fail closed: no tenant, no session variable, and the policy above
     // returns nothing. Never fall back to "all rows".
-    throw new Error('No tenant on the actor — refusing to query.');
+    throw new Error('No tenant in the row scope — refusing to query.');
   }
 
   const host = AppContextHost.from(ctx);
@@ -210,7 +210,7 @@ export const TenantSessionHook = defineHook(PetEntity, {
   },
   beforeCreate: async (payload, ctx) => {
     await applyTenantSession(ctx);
-    return { ...payload, tenantId: String(getActor(ctx)?.metadata?.tenantId) };
+    return { ...payload, tenantId: String(getRowScope(ctx).tenantId) };
   },
 });
 ```
@@ -245,9 +245,7 @@ import { TenantSessionHook } from './tenant-session.hook';
         // and DROPS columns to match entities — use migrations there.
         synchronize: true,
       }),
-      actor: {
-        metadata: (user) => ({ tenantId: user.claims?.tenant }),
-      },
+      rowScope: (user) => ({ tenantId: user.claims?.tenant }),
       resources: [
         defineResource({
           entity: PetEntity,
