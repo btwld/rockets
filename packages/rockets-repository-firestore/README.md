@@ -109,18 +109,36 @@ without a full RMW transaction — `increment` writes only the counter field,
 returns `void`, and defaults to `exists: true` (missing documents fail with
 `FirestorePreconditionFailedException`). Pass `{ precondition: undefined }`
 to opt out of the exists check. Use `updateWithPrecondition(...)` for
-exists-guarded / `lastUpdateTime` updates (document `updateTime` is not yet
-exposed on entity reads — `lastUpdateTime` CAS requires a time you already
-hold). Inequality queries promote every inequality field ahead of the
-requested `orderBy` when the leading set does not already contain them
+`lastUpdateTime` compare-and-swap updates. Document `updateTime` is not yet
+exposed on entity reads, so CAS requires a time you already hold. Pass it as
+the Admin `Timestamp` (or any `{ seconds, nanoseconds }`). A `Date` is still
+accepted but keeps only milliseconds, so it never matches an update time with
+a sub-millisecond part. Inequality queries promote every inequality field
+ahead of the requested `orderBy` when the leading set does not already contain them
 (any order among inequalities keeps `limit()` pushdown, but each order
 needs its own composite index). When promotion changes the leading set,
 `limit()` is **not** pushed and the matching set is read then sorted
 client-side (cost scales with matches, not the page size).
 
-`update` without a precondition uses `set({ merge: true })` (nested maps
-deep-merge). `updateWithPrecondition` uses Admin `update()` (map-valued
-fields are replaced wholesale; dotted keys are field paths).
+`update`, `softDelete`, and `restore` write only what changed: the
+hook-adjusted patch for `update`, the soft-delete marker for the other two.
+They never write back the entity you loaded, so two stale readers editing
+different fields both keep their edit. The write uses Admin `update()` with
+one field path per leaf. Nested maps deep-merge (`{ profile: { bio } }` leaves
+`profile.name` alone), an explicit empty map replaces the field, an omitted
+(`undefined`) field is not written, and `id` is never written. A key
+containing a dot is one field name, as in `set({ merge: true })`;
+`increment(entity, 'stats.n', …)` takes a path. The document
+must exist: one removed since you read it fails with
+`FirestorePreconditionFailedException` instead of being recreated, also at
+transaction commit. A precondition with `exists` or `lastUpdateTime` replaces
+that `exists: true` default; an empty `{}` does not. A patch with nothing to
+write is still a conditional write that changes nothing, so its precondition
+is checked without a read. The returned entity is the one you passed with
+the patch applied (increments resolved against your value) and the resolved
+`id`. It is computed without reading the document back (Firestore forbids
+reads after writes in a transaction), so fields another writer changed are in
+storage but not in the return value.
 
 Tier-1 uniqueness: set `uniqueDocumentIdField` (or a single-column
 `uniqueConstraints` entry) on the `forFeature` / entity registration row —
