@@ -1069,6 +1069,26 @@ Rules worth knowing:
   `input: z.object({...}).strict()` is the equivalent spelling. Opt-in
   per operation — stripping stays the default. Only valid on
   `create` / `update` / `replace`.
+- A resource schema with object-level checks (`.refine` /
+  `.superRefine` / `.check`) cannot derive a write body: the derived
+  body is rebuilt from the fields and would drop them. Declare `input`
+  on each enabled `create` / `update` / `replace` (or disable it);
+  `zodResource` throws at definition time naming the operations left
+  to derive. Read-only operations are unaffected. An `input` check
+  judges the request body only, not the stored row — a rule that needs
+  stored values belongs in an entity hook.
+
+  ```ts
+  const bookingCreate = z
+    .object({ startDay: f.int(), endDay: f.int() })
+    .refine((v) => v.endDay > v.startDay, { path: ['endDay'] });
+
+  zodResource({
+    name: 'Booking',
+    schema: bookingSchema,
+    operations: { list: true, read: true, create: { input: bookingCreate } },
+  });
+  ```
 
 #### Capability matrix (meta → layers)
 
