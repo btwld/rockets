@@ -77,6 +77,7 @@ export { ExceptionsFilter } from './infrastructure/filters/exceptions.filter';
 
 // ── Server's own exports ──
 export { RocketsModule } from './rockets.module';
+export { createApp } from './create-app';
 export { createServer } from './create-server';
 export type {
   RocketsOptions,

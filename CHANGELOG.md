@@ -5,6 +5,13 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
+### Added
+
+- `@concepta/rockets` exports `createApp(definition, nestOptions?)` for
+  creating a Nest application before initialization or listening. Install
+  `@nestjs/platform-express` to use it. Existing hosts can keep using
+  `createServer(definition)` unchanged.
+
 ### Documentation
 
 - READMEs, guides and `SECURITY.md` name `0.1.0-alpha.3`; the published
