@@ -62,7 +62,7 @@ The package declares `@nestjs/common`, `@nestjs/typeorm`, `typeorm`,
 `reflect-metadata` and `zod` as peers — install the database driver your
 connection uses (`sqlite3` above, `pg` for Postgres, `mysql2` for MySQL).
 
-Node 20.19 or newer is required (`require(esm)`).
+Node 22.14 or newer on the 22 line, or 24.11 or newer, is required.
 
 ### Minimal working example
 

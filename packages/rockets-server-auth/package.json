@@ -45,7 +45,7 @@
     "typescript"
   ],
   "engines": {
-    "node": ">=20.19.0"
+    "node": "^22.14.0 || >=24.11.0"
   },
   "files": [
     "dist/**/!(*.spec|*.e2e-spec|*.fixture).{js,d.ts}",

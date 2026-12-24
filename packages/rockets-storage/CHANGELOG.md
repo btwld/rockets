@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
+  (was `>=20.19.0 <21 || >=22.12.0`). Upgrade Node before updating.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Release preparation

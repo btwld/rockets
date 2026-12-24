@@ -268,9 +268,9 @@ access-control rules. Rockets does not pretend to write those for you.
 
 ### Prerequisites
 
-- Node 20.19+ — the published packages are CommonJS and `require()` the ESM
-  `@nestjs/*` 12 / `@concepta/nestjs-*` 8 line, which needs Node's
-  `require(esm)` (20.19+ / 22.12+).
+- Node 22.14+ on the 22 line, or 24.11+ (`^22.14.0 || >=24.11.0`) — the
+  published packages are CommonJS and `require()` the ESM `@nestjs/*` 12 /
+  `@concepta/nestjs-*` 8 line, which needs Node's `require(esm)`.
 - A package manager (yarn 4 / npm / pnpm — examples below use yarn).
 - A database adapter — TypeORM with any supported driver is the most common.
   Firestore works via `@concepta/rockets-repository-firestore`.
@@ -321,7 +321,7 @@ Optional add-ons (install when you need them):
 | ----------------------------------------------------------------------------------- | -------------------------------------- |
 | `@concepta/rockets-adapter-firebase`                                                 | Firebase ID tokens                     |
 | `@concepta/rockets-repository-firestore`                                             | Firestore persistence                  |
-| `@concepta/rockets-storage`                                                          | Object storage (Node 20.19+ or 22.12+) |
+| `@concepta/rockets-storage`                                                          | Object storage                         |
 | `@concepta/rockets-auth@alpha`                                                       | Built-in signup/login (Path B)         |
 
 **What you still add explicitly** (and why):
@@ -1197,18 +1197,13 @@ rockets/
   (`cqrs`, `typeorm`, `jwt`, `passport`, `config`). `@nestjs/throttler` is no
   longer a dependency — its latest release caps peers at Nest 11, and auth
   throttling runs on `@concepta/rockets-core`'s own rate-limit port.
-- **Node**: `>=20.19.0` — CommonJS build loading ESM dependencies through
-  `require(esm)`; Node 20.18 fails with `ERR_REQUIRE_ESM`. Node 21 never
-  received `require(esm)` and is not supported; on the Node 22 line the floor
-  is 22.12. CI runs the unit
-  and package e2e suites on the floor (20.19) and on 22; the example apps
-  and the packed-consumer contract run on the floor in release-readiness. One
-  caveat for consumers on 20.19
-  whose test runner externalises ESM (Vitest, Jest ESM): `@nestjs/cqrs` is
-  CommonJS and requires the ESM `@nestjs/core`; a require landing while the
-  runner is still importing it throws `ERR_REQUIRE_CYCLE_MODULE` — preload
-  `@nestjs/core` in a setup file (this repo does:
-  `vitest.setup.preload-nest-core.mts`). Plain Node loads are unaffected.
+- **Node**: `^22.14.0 || >=24.11.0` — CommonJS build loading ESM dependencies
+  through `require(esm)`. 22.14 is the first 22.x release with Node-API 10,
+  which better-sqlite3 13 needs; 24.11 is the first 24.x LTS release and the
+  minimum TypeORM 1.1 accepts on the 24 line. Node 20 is end-of-life, and
+  Node 23 is not supported. CI runs the unit and package e2e suites on
+  22.14.0, 24 and 26; release-readiness runs the example apps on 22.14.0 and
+  the packed-consumer contract on 22.14.0 and 26.
 
 ### Common scripts (from the monorepo root)
 

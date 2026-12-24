@@ -4557,21 +4557,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:^20.19.0":
-  version: 20.19.43
-  resolution: "@types/node@npm:20.19.43"
-  dependencies:
-    undici-types: "npm:~6.21.0"
-  checksum: 10c0/9bcec3b5295bdd77ff0b44a528a69f7e22028c347507ba2c69be47ec84e30299f45043b222e9c86c510e138c9c53b2419dd5cd34920602a4a5a381c288075318
-  languageName: node
-  linkType: hard
-
 "@types/node@npm:^22.0.1":
   version: 22.19.19
   resolution: "@types/node@npm:22.19.19"
   dependencies:
     undici-types: "npm:~6.21.0"
   checksum: 10c0/402e0f088c94cabda3cd721546bd8e4e75e098e0b342f6e03b90ca1e19c28986f9650112c64fcfd09fc8cebc0f8b20291a513153e90489331cf666e1e5503e16
+  languageName: node
+  linkType: hard
+
+"@types/node@npm:^22.14.0":
+  version: 22.20.8
+  resolution: "@types/node@npm:22.20.8"
+  dependencies:
+    undici-types: "npm:~6.21.0"
+  checksum: 10c0/c94ee38f2611decd5389bfadf8198e021957cb4ff42256636b78289fc8816b5d51e7e8b30df4f685d7a415b68358736e372ca9c17551eb62687ee5dce60ca6c1
   languageName: node
   linkType: hard
 
@@ -5448,7 +5448,7 @@ __metadata:
     "@nestjs/testing": "npm:12.0.1"
     "@nestjs/typeorm": "npm:12.0.1"
     "@swc/core": "npm:^1.15.47"
-    "@types/node": "npm:^20.19.0"
+    "@types/node": "npm:^22.14.0"
     "@types/supertest": "npm:^6.0.2"
     firebase-admin: "npm:^13.0.0"
     helmet: "npm:^8.0.0"
@@ -11954,7 +11954,7 @@ __metadata:
     "@nestjs/testing": "npm:12.0.1"
     "@swc/core": "npm:^1.15.47"
     "@types/express": "npm:^4.17.21"
-    "@types/node": "npm:^20.19.0"
+    "@types/node": "npm:^22.14.0"
     "@types/nodemailer": "npm:^6.4.15"
     "@types/supertest": "npm:^6.0.3"
     "@typescript-eslint/eslint-plugin": "npm:^5.62.0"
@@ -12131,7 +12131,7 @@ __metadata:
     "@nestjs/typeorm": "npm:12.0.1"
     "@swc/core": "npm:^1.15.47"
     "@types/jsonwebtoken": "npm:^9.0.3"
-    "@types/node": "npm:^20.19.0"
+    "@types/node": "npm:^22.14.0"
     "@types/supertest": "npm:^6.0.2"
     accesscontrol: "npm:^2.2.1"
     dotenv: "npm:^16.4.5"
@@ -12174,7 +12174,7 @@ __metadata:
     "@nestjs/typeorm": "npm:12.0.1"
     "@swc/core": "npm:^1.15.47"
     "@types/jsonwebtoken": "npm:^9.0.3"
-    "@types/node": "npm:^20.19.0"
+    "@types/node": "npm:^22.14.0"
     "@types/supertest": "npm:^6.0.2"
     helmet: "npm:^8.0.0"
     jsonwebtoken: "npm:^9.0.2"

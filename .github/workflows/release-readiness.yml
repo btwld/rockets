@@ -29,7 +29,7 @@ jobs:
           # The published floor (`engines`), exactly — the example apps and the
           # packed consumer prove the release on it. Keep it pinned so the
           # synchronous require(ESM) compatibility cannot drift.
-          node-version: 20.19.0
+          node-version: 22.14.0
           cache: yarn
       - uses: actions/setup-java@v4
         with:
@@ -46,7 +46,7 @@ jobs:
         run: corepack yarn install --immutable
       - name: Build
         run: corepack yarn build
-      - name: Storage tests on Node 20.19
+      - name: Storage tests on Node 22.14
         run: |
           corepack yarn workspace @concepta/rockets-storage test
           corepack yarn workspace @concepta/rockets-storage test:e2e
@@ -59,10 +59,10 @@ jobs:
       - name: Samples e2e
         run: corepack yarn samples:test:e2e
 
-  # The packed consumer again on Node 22: a fresh npm install must load on
-  # the current LTS line too, not only on the 20.19 floor above. Emulator and
+  # The packed consumer again on Node 26: a fresh npm install must load on
+  # the newest LTS line too, not only on the 22.14 floor above. Emulator and
   # sample gates stay on the floor.
-  packed-consumer-node-22:
+  packed-consumer-node-26:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,11 +70,11 @@ jobs:
         run: corepack enable
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
+          node-version: 26.x
           cache: yarn
       - name: Install
         run: corepack yarn install --immutable
       - name: Build
         run: corepack yarn build
-      - name: Clean-consumer contracts on Node 22
+      - name: Clean-consumer contracts on Node 26
         run: corepack yarn release:consumer
