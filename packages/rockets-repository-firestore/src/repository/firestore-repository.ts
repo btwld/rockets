@@ -5,7 +5,6 @@ import {
   type HookResolverService,
 } from '@concepta/nestjs-core';
 import {
-  isWhereCondition,
   RepositoryAdapter,
   SortOrder,
   TrxCtx,
@@ -47,7 +46,7 @@ import {
 } from '../utils/firestore-merge.util';
 import { resolveSoftDeleteFieldFromMetadata } from './firestore-entity-metadata';
 import { runFirestoreCount, runFirestoreQuery } from './firestore-query-runner';
-import { translateDnfBranch } from './firestore-where.translator';
+import { translateDnf } from './firestore-where.translator';
 import {
   getAmbientFirestoreTransaction,
   getAmbientFirestoreTransactionOwner,
@@ -163,11 +162,9 @@ export class FirestoreRepository<
       readonly ctx?: PlainLiteralObject;
     },
   ): Promise<Entity> {
-    return this.permeator.update.permeate(
-      data,
-      (scoped) => this.doUpdate(entity, scoped, options),
-      this.entityCtx(options.ctx),
-    );
+    // The base `update` runs hooks, write scope, and the key checks, then
+    // forwards this same options object (precondition included) to doUpdate.
+    return this.update(entity, data, options);
   }
 
   protected async doFind(
@@ -566,9 +563,7 @@ export class FirestoreRepository<
     if (!where) {
       return [{ filters: [], postFilters: [] }];
     }
-    return this.toDnf(where).map((conditions) =>
-      translateDnfBranch(conditions.filter(isWhereCondition)),
-    );
+    return translateDnf(this.toDnf(where));
   }
 
   private requireSoftDeleteField(): string {

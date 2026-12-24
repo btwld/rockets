@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import {
+  EntityAlreadyExistsException,
   getDynamicRepositoryToken,
   RepositoryModule,
   TransactionReadOnlyConflictException,
@@ -964,6 +965,8 @@ describe('Firestore transactions (P1-1)', () => {
 
     await repo.create({ id: 'a', balance: 1 });
 
+    // The base adapter's create preflight finds the existing id before the
+    // backend write would raise FirestoreDuplicateIdException.
     await expect(
       repo.transaction(async () => {
         await repo.createMany([
@@ -971,7 +974,7 @@ describe('Firestore transactions (P1-1)', () => {
           { id: 'a', balance: 3 },
         ]);
       }),
-    ).rejects.toBeInstanceOf(FirestoreDuplicateIdException);
+    ).rejects.toBeInstanceOf(EntityAlreadyExistsException);
 
     await expect(
       repo.findOne({ where: Where.eq('id', 'b') }),

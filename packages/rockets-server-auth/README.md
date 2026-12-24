@@ -79,14 +79,17 @@ still come from core (which re-exports the `@concepta/nestjs-*` motors).
 ```bash
 yarn add @concepta/rockets-auth@alpha @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
-  @concepta/nestjs-event @concepta/nestjs-authentication @concepta/nestjs-core \
-  @concepta/nestjs-role \
+  @concepta/nestjs-event@7.0.0-alpha.10 \
+  @concepta/nestjs-authentication@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.13 @concepta/nestjs-role@8.0.0-alpha.13 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger @nestjs/passport \
   reflect-metadata rxjs zod
 ```
 
-Bring the upstream `@concepta/nestjs-*` packages and a repository adapter your
-app supports (e.g. `@concepta/rockets-repository-typeorm@alpha` + `typeorm`).
+Pin the upstream `@concepta/nestjs-*` packages to the versions above: their
+`latest` tag is an older major and their `alpha` tag can move past the line
+this package is built against. Bring a repository adapter your app supports
+(e.g. `@concepta/rockets-repository-typeorm@alpha` + `typeorm`).
 `zod` — the schema engine every request/response goes through — is a
 dependency of `@concepta/rockets-core`; `class-validator` /
 `class-transformer` are not required.

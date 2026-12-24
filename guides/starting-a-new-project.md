@@ -21,6 +21,7 @@ out explicitly.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.13 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core reflect-metadata rxjs zod
 yarn add -D typescript @types/node
