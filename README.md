@@ -1200,10 +1200,10 @@ rockets/
 - **Node**: `^22.14.0 || >=24.11.0` — CommonJS build loading ESM dependencies
   through `require(esm)`. 22.14 is the first 22.x release with Node-API 10,
   which better-sqlite3 13 needs; 24.11 is the first 24.x LTS release and the
-  minimum TypeORM 1.1 accepts. Node 20 is end-of-life, and Node 23 is not
-  supported. CI runs the unit and package e2e suites on 22.14.0, 24 and 26;
-  release-readiness runs the example apps on 22.14.0 and the packed-consumer
-  contract on 22.14.0 and 26.
+  minimum TypeORM 1.1 accepts on the 24 line. Node 20 is end-of-life, and
+  Node 23 is not supported. CI runs the unit and package e2e suites on
+  22.14.0, 24 and 26; release-readiness runs the example apps on 22.14.0 and
+  the packed-consumer contract on 22.14.0 and 26.
 
 ### Common scripts (from the monorepo root)
 

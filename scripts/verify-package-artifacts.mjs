@@ -10,6 +10,9 @@ const packagesRoot = join(repositoryRoot, 'packages');
 const nodeFloor = JSON.parse(
   readFileSync(join(repositoryRoot, 'package.json'), 'utf8'),
 ).engines.node;
+if (typeof nodeFloor !== 'string') {
+  throw new Error('The root package.json must declare engines.node');
+}
 const failures = [];
 let checkedArtifacts = 0;
 

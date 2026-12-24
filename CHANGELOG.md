@@ -11,11 +11,11 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   and the repository declare the same `engines.node` (it was `>=20.19.0`, and
   `>=20.19.0 <21 || >=22.12.0` in `@concepta/rockets-storage`). Node 20 is
   end-of-life; 22.14 is the first 22.x release with Node-API 10, which
-  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts.
-  Upgrade Node before updating; no application code changes. CI runs on
-  22.14.0, 24 and 26, `build-gate` reports the result of the whole matrix as
-  one check, and `release:packages` fails when a package's floor differs from
-  the root's.
+  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts on
+  the 24 line. Upgrade Node before updating; no application code changes. CI
+  runs on 22.14.0, 24 and 26, `build-gate` reports the result of the whole
+  matrix as one check, and `release:packages` fails when a package's floor
+  differs from the root's.
 
 ### Removed
 
