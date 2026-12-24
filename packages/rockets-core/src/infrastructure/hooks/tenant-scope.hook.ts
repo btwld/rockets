@@ -5,15 +5,27 @@ import {
   Where,
 } from '@concepta/nestjs-repository';
 import type { Actor } from '../../domain/interfaces/actor.interface';
-import { getActor } from '../../utils/get-actor.helper';
+import { getActor, getRowScope } from '../../utils/get-actor.helper';
 import {
   EntityHook,
   type EntityHookContext,
   PassthroughEntityHookBase,
 } from './entity-hook';
 
+/** What a {@link TenantIdsResolver} decides from. */
+export interface TenantIdsResolverInput {
+  /**
+   * The request's row scope: what the `rowScope` module option returned for
+   * the authenticated user. Empty when the option is not set, so a resolver
+   * that finds nothing here must return `[]`.
+   */
+  readonly scope: Readonly<Record<string, unknown>>;
+  /** Who is asking, for a membership lookup by user id. */
+  readonly actor: Actor;
+}
+
 export type TenantIdsResolver = (
-  actor: Actor,
+  input: TenantIdsResolverInput,
 ) => readonly string[] | Promise<readonly string[]>;
 
 export interface TenantScopeOptions<E extends PlainLiteralObject> {
@@ -41,7 +53,7 @@ export interface TenantScopeOptions<E extends PlainLiteralObject> {
 
 /**
  * Reusable repository hook that scopes list/read to rows whose
- * `tenantKey` is in the set `resolve(actor)` returns (issue #69) —
+ * `tenantKey` is in the set `resolve` returns (issue #69) —
  * fail-closed by construction: no actor, or an empty resolved set, both
  * produce a WHERE clause matching NOTHING, never an unfiltered query.
  *
@@ -96,7 +108,8 @@ export interface TenantScopeOptions<E extends PlainLiteralObject> {
  * // write-side resolver that disagree is the bug this pairing prevents.
  * const shelterScope = {
  *   tenantKey: 'shelterId' as const,
- *   resolve: (actor: Actor) => shelterIdsFor(actor), // [] when the actor owns none
+ *   // From a token claim the `rowScope` option mapped; [] when there is none.
+ *   resolve: ({ scope }: TenantIdsResolverInput) => stringList(scope.shelterIds),
  * };
  *
  * defineResource({
@@ -190,7 +203,9 @@ export abstract class TenantScopeHook<
     // Fail-closed: no actor at all is NOT "let it through" here, unlike
     // `OwnerScopeHook` — see the class doc for why the two hooks disagree
     // on purpose.
-    const tenantIds = actor ? await this.resolveTenantIds(actor) : [];
+    const tenantIds = actor
+      ? await this.resolveTenantIds({ scope: getRowScope(ctx), actor })
+      : [];
 
     const tenantClause =
       tenantIds.length > 0

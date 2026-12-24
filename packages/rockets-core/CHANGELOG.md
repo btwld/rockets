@@ -7,6 +7,27 @@
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 
+- **Breaking:** the `rowScope` option replaces `actor: { metadata }`, and
+  tenant claims travel in upstream's `RowScopeCtx` instead of on the actor.
+  - Removed: `RocketsActorOptions` and `Actor.metadata`. The actor is
+    `{ id, type }`.
+  - Changed: `TenantIdsResolver`, the `resolve` of `TenantScopeHook` and
+    `TenantStampHook`, receives `{ scope, actor }` (`TenantIdsResolverInput`)
+    instead of the actor.
+  - Added: `getRowScope(ctx)`, the `RocketsRowScopeResolver` type, and a
+    re-export of `RowScopeCtx`.
+  - Core attaches the overlay to every request, immutable, and `{}` when
+    nobody is authenticated. `PathScopeGuard` builds the same row scope for
+    its parent lookup, so sub-resources of a tenant-scoped parent keep
+    working. No actor still means no rows.
+  - Without `rowScope` core attaches nothing, so an app may attach its own
+    `RowScopeCtx`. Setting both fails every request.
+
+  Rename the option and return the values directly:
+  `rowScope: (user) => ({ dealerIds: user.claims?.dealers })`. Change
+  `resolve: (actor) => …` to `resolve: ({ scope, actor }) => …`, and
+  `getActor(ctx)?.metadata?.x` to `getRowScope(ctx).x`.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Security

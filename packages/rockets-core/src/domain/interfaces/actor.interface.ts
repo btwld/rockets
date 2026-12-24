@@ -11,16 +11,12 @@ import type { PlainLiteralObject } from '@nestjs/common';
  *
  * For role / claim checks, consumers read the v8 `AuthUserCtx` overlay
  * (or use the `@AuthUser()` decorator). For "who did this", everything
- * else uses `Actor`.
- *
- * `metadata` is a free-form bag for callers that need to carry extra data
- * with the actor (tenant id, impersonation chain, source channel) without
- * forcing a new field into every call site.
+ * else uses `Actor`. For the values rows are scoped by (tenant ids),
+ * hooks read the row scope with `getRowScope(ctx)`.
  */
 export interface Actor {
   readonly id: string;
   readonly type: ActorType;
-  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 /**

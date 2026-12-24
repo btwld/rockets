@@ -6,7 +6,7 @@ import {
   type Type,
   UnauthorizedException,
 } from '@nestjs/common';
-import { getActor } from '../../utils/get-actor.helper';
+import { getActor, getRowScope } from '../../utils/get-actor.helper';
 import {
   EntityHook,
   type EntityHookContext,
@@ -16,7 +16,7 @@ import type { TenantScopeOptions } from './tenant-scope.hook';
 
 /**
  * Write-side complement to `TenantScopeHook` (issue #69): keeps the
- * tenant column of a row inside the set `resolve(actor)` returns, on
+ * tenant column of a row inside the set `resolve` returns, on
  * `create` AND on `update`/`replace`.
  *
  * ## Why this is a separate hook and not something `TenantScopeHook` does
@@ -103,7 +103,7 @@ export abstract class TenantStampHook<
 
   /**
    * A PUT carries a whole row: without this, the tenant column in the body
-   * would reach the row with nothing checking it against `resolve(actor)`.
+   * would reach the row with nothing checking it against `resolve`.
    */
   override async beforeReplace(
     payload: E,
@@ -114,7 +114,7 @@ export abstract class TenantStampHook<
 
   /**
    * `upsert` and `createMany` write too, so the tenant column has to stay
-   * inside `resolve(actor)` there as well.
+   * inside the resolved set there as well.
    *
    * Upsert stamps an ABSENT key, unlike update and replace. Those two act
    * on a row a scoped `findOne` already proved is inside the actor's set,
@@ -175,7 +175,10 @@ export abstract class TenantStampHook<
       );
     }
 
-    const tenantIds = await this.resolveTenantIds(actor);
+    const tenantIds = await this.resolveTenantIds({
+      scope: getRowScope(ctx),
+      actor,
+    });
 
     // Mutate in place. `@EntityHook()` now merges a returned object back
     // onto the payload, so a stamped copy would work too — in-place is

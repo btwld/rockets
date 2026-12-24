@@ -7,6 +7,11 @@
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 
+- **Breaking:** `RocketsModule` accepts `rowScope` instead of
+  `actor: { metadata }` and forwards it to core. Return the values directly:
+  `rowScope: (user) => ({ dealerIds: user.claims?.dealers })`. The resolver
+  and hook changes are in the `@concepta/rockets-core` changelog.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed

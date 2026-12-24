@@ -25,7 +25,7 @@
         "name": "Actor",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface Actor {\n    readonly id: string;\n    readonly type: ActorType;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}"
+        "signature": "export interface Actor {\n    readonly id: string;\n    readonly type: ActorType;\n}"
       },
       {
         "name": "ActorContext",
@@ -373,7 +373,7 @@
         "name": "RocketsCoreOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly actor?: RocketsActorOptions;\n}"
+        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsCoreOptionsInterface",
@@ -409,7 +409,7 @@
         "name": "RocketsOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsOptionsExtrasInterface extends Pick<DynamicModule, 'global' | 'controllers'> {\n    enableGlobalGuard?: boolean;\n    disableController?: DisableControllerOptionsInterface;\n    auth?: RocketsAuthOption;\n    userMetadata?: RocketsUserMetadataConfig;\n    repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    handlers?: {\n        upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    resources?: ReadonlyArray<ResourceInput>;\n    accessControl?: RocketsAccessControlConfig;\n    routePolicy?: RoutePolicy;\n    actor?: RocketsActorOptions;\n}"
+        "signature": "export interface RocketsOptionsExtrasInterface extends Pick<DynamicModule, 'global' | 'controllers'> {\n    enableGlobalGuard?: boolean;\n    disableController?: DisableControllerOptionsInterface;\n    auth?: RocketsAuthOption;\n    userMetadata?: RocketsUserMetadataConfig;\n    repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    handlers?: {\n        upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    resources?: ReadonlyArray<ResourceInput>;\n    accessControl?: RocketsAccessControlConfig;\n    routePolicy?: RoutePolicy;\n    rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsOptionsInterface",
@@ -2179,7 +2179,7 @@
         "name": "Actor",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface Actor {\n    readonly id: string;\n    readonly type: ActorType;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}"
+        "signature": "export interface Actor {\n    readonly id: string;\n    readonly type: ActorType;\n}"
       },
       {
         "name": "ActorContext",
@@ -2197,7 +2197,7 @@
         "name": "ActorOverlay",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class ActorOverlay extends ContextOverlayInterceptor {\n    private readonly resolveMetadata?;\n    readonly ref: OverlayRef<\"withActor\", Actor, [\n    ]>;\n    constructor(resolveMetadata?: RocketsActorOptions['metadata']);\n    attach(context: ExecutionContext): void;\n}"
+        "signature": "export declare class ActorOverlay extends ContextOverlayInterceptor {\n    readonly ref: OverlayRef<\"withActor\", Actor, [\n    ]>;\n    attach(context: ExecutionContext): void;\n}"
       },
       {
         "name": "ActorType",
@@ -2731,7 +2731,7 @@
         "name": "PathScopeGuard",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare abstract class PathScopeGuard implements CanActivate {\n    protected parentParam: string;\n    protected parentEntityKey: string;\n    protected abstract ownerColumn: string | undefined;\n    protected parentPk: string;\n    protected parentHooks: readonly Type[];\n    protected parentSelect: readonly string[] | undefined;\n    protected parentPrimaryParam: string;\n    protected parentRepo: RepositoryInterface<Record<string, unknown>>;\n    protected resolveActorMetadata: RocketsActorOptions['metadata'];\n    canActivate(context: ExecutionContext): Promise<boolean>;\n    static for(parentParam: string, parentEntityKey: string, ownerColumn: string | undefined, parentPk?: string, parentHooks?: readonly Type[], parentSelect?: readonly string[], parentPrimaryParam?: string): Type<PathScopeGuard>;\n    private parentReadContext;\n}"
+        "signature": "export declare abstract class PathScopeGuard implements CanActivate {\n    protected parentParam: string;\n    protected parentEntityKey: string;\n    protected abstract ownerColumn: string | undefined;\n    protected parentPk: string;\n    protected parentHooks: readonly Type[];\n    protected parentSelect: readonly string[] | undefined;\n    protected parentPrimaryParam: string;\n    protected parentRepo: RepositoryInterface<Record<string, unknown>>;\n    protected resolveRowScope: RocketsRowScopeResolver | undefined;\n    canActivate(context: ExecutionContext): Promise<boolean>;\n    static for(parentParam: string, parentEntityKey: string, ownerColumn: string | undefined, parentPk?: string, parentHooks?: readonly Type[], parentSelect?: readonly string[], parentPrimaryParam?: string): Type<PathScopeGuard>;\n    private parentReadContext;\n}"
       },
       {
         "name": "PathScopeHook",
@@ -2974,12 +2974,6 @@
         "signature": "export type RocketsAccessControlConfig = AccessControlOptionsInterface & {\n    readonly imports?: DynamicModule['imports'];\n    readonly queryServices?: Provider<CanAccess>[];\n    readonly enforceGrants?: boolean;\n};"
       },
       {
-        "name": "RocketsActorOptions",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface RocketsActorOptions {\n    readonly metadata?: (user: AuthorizedUser) => Readonly<Record<string, unknown>> | undefined;\n}"
-      },
-      {
         "name": "RocketsCoreExceptionsFilter",
         "kind": "class",
         "runtime": true,
@@ -2995,7 +2989,7 @@
         "name": "RocketsCoreOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly actor?: RocketsActorOptions;\n}"
+        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsCoreOptionsInterface",
@@ -3058,6 +3052,12 @@
         "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryModuleInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}"
       },
       {
+        "name": "RocketsRowScopeResolver",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type RocketsRowScopeResolver = (user: AuthorizedUser) => Readonly<Record<string, unknown>> | undefined;"
+      },
+      {
         "name": "RocketsSubResourceDefinition",
         "kind": "interface",
         "runtime": false,
@@ -3118,6 +3118,12 @@
         "signature": "export interface RoutePolicyViolation {\n    readonly routeId: string;\n    readonly rule: 'requireAuthGuard' | 'requireAuth' | 'requireAclGuard' | 'requireAcl' | 'requireAclQuery' | 'requireCsrf' | 'requireSchemaPipe' | 'requireClosedResponse' | 'staleAllow';\n    readonly detail: string;\n}"
       },
       {
+        "name": "RowScopeCtx",
+        "kind": "value",
+        "runtime": true,
+        "signature": "RowScopeCtx: OverlayRef<\"withRowScope\", PlainLiteralObject, [\n]>"
+      },
+      {
         "name": "SchemaEntityCompiler",
         "kind": "interface",
         "runtime": false,
@@ -3169,7 +3175,13 @@
         "name": "TenantIdsResolver",
         "kind": "type",
         "runtime": false,
-        "signature": "export type TenantIdsResolver = (actor: Actor) => readonly string[] | Promise<readonly string[]>;"
+        "signature": "export type TenantIdsResolver = (input: TenantIdsResolverInput) => readonly string[] | Promise<readonly string[]>;"
+      },
+      {
+        "name": "TenantIdsResolverInput",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TenantIdsResolverInput {\n    readonly scope: Readonly<Record<string, unknown>>;\n    readonly actor: Actor;\n}"
       },
       {
         "name": "TenantScopeHook",
@@ -3566,6 +3578,12 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function getErrorDetails(error: unknown): ErrorDetails;"
+      },
+      {
+        "name": "getRowScope",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function getRowScope<T extends PlainLiteralObject>(context: T | undefined): Readonly<Record<string, unknown>>;"
       },
       {
         "name": "hashIdempotentRequest",

@@ -441,26 +441,40 @@ too.
 
 `OwnerScopeHook` compares a column to `actor.id` — one owner, one id.
 `TenantScopeHook` is for the wider case: an actor who belongs to a
-RESOLVED SET of tenants (a `resolve(actor)` callback you supply, e.g. a
-shelter-membership lookup) and, critically, is **fail-closed**: no actor,
-or a `resolve` that returns `[]`, both produce zero rows — never an
-unfiltered query. It complements `acl` (issue #51): `acl` decides which
-ACTIONS an actor may perform, this decides which ROWS.
+RESOLVED SET of tenants and, critically, is **fail-closed**: no actor, or a
+`resolve` that returns `[]`, both produce zero rows — never an unfiltered
+query. It complements `acl` (issue #51): `acl` decides which ACTIONS an actor
+may perform, this decides which ROWS.
+
+You supply `resolve`; it receives `{ scope, actor }`. `scope` holds what the
+`rowScope` module option mapped from the authenticated user (token claims,
+typically), and `actor` is there for a membership lookup by user id.
 
 ```typescript
-import { TenantScopeHook, TenantStampHook } from '@concepta/rockets-core';
+import {
+  RocketsCoreModule,
+  TenantScopeHook,
+  TenantStampHook,
+  type TenantIdsResolver,
+} from '@concepta/rockets-core';
 
-const shelterScope = {
-  tenantKey: 'shelterId' as const,
-  resolve: (actor) => shelterIdsFor(actor), // [] when the actor owns none
-};
+const sheltersFor: TenantIdsResolver = ({ scope }) =>
+  Array.isArray(scope.shelterIds) ? scope.shelterIds : []; // [] → no rows
 
-defineResource({
+const shelterScope = { tenantKey: 'shelterId', resolve: sheltersFor } as const;
+
+const petResource = defineResource({
   entity: PetEntity,
   hooks: [
     TenantScopeHook.for(PetEntity, shelterScope),
     TenantStampHook.for(PetEntity, shelterScope),
   ],
+});
+
+RocketsCoreModule.forRoot({
+  // ...
+  rowScope: (user) => ({ shelterIds: user.claims?.shelters }),
+  resources: [petResource],
 });
 ```
 
@@ -1121,21 +1135,27 @@ users see every row of _their_ dealer", tenant columns, shared-access
 rules — is deliberately **opt-in, written by the consumer**. The
 pieces:
 
-1. **Carry the group id on the actor.** Map it from the authenticated
-   user with `actor.metadata` in the module options; what it returns
-   becomes `Actor.metadata` (the designated free-form bag), typically
-   from a token claim your auth adapter already put on the user:
+1. **Put the group id in the row scope.** Map it from the authenticated
+   user with `rowScope` in the module options, typically from a token claim
+   your auth adapter already put on the user:
 
    ```ts
    RocketsCoreModule.forRoot({
      // ...
-     actor: { metadata: (user) => ({ dealerId: user.claims?.dealerId }) },
+     rowScope: (user) => ({ dealerId: user.claims?.dealerId }),
    });
    ```
 
-   `RocketsModule.forRoot` accepts the same `actor` option. It fills the
-   actor on HTTP requests only; a background job or CLI entry point that
-   defines its own actor sets `metadata` there.
+   `RocketsModule.forRoot` accepts the same `rowScope` option. Core attaches
+   the result to every HTTP request as the `RowScopeCtx` overlay, immutable
+   and empty when nobody is authenticated. A background job or CLI entry
+   point has no request, so it defines `RowScopeCtx` on its own context.
+
+   Without `rowScope` core attaches nothing, and an app may attach its own
+   `RowScopeCtx` from an interceptor. Pick one: with both, every request
+   fails. Prefer `rowScope` when a scoped resource has sub-resources — the
+   parent lookup runs in a guard, before any interceptor, and only the
+   option reaches it. With your own overlay those nested routes answer `404`.
 2. **Write a scope hook** (~20 lines). `ownerScope: false` turns the
    per-user filter off; your hook takes its place:
 
@@ -1144,8 +1164,14 @@ pieces:
    @Injectable()
    export class DealerScopeHook extends PassthroughEntityHookBase<PlainLiteralObject> {
      override async beforeFindAndCount(options, ctx?) {
-       const dealerId = getActor(ctx)?.metadata?.dealerId;
-       return withAndWhere(options, Where.eq('dealerId', dealerId));
+       const { dealerId } = getRowScope(ctx);
+       // No dealer on the token matches nothing, never everything.
+       return withAndWhere(
+         options,
+         typeof dealerId === 'string'
+           ? Where.eq('dealerId', dealerId)
+           : Where.never(),
+       );
      }
      // beforeFindOne likewise — read/update/delete route through it.
    }
@@ -1164,9 +1190,9 @@ pieces:
 3. **Admin sees everything via a separate surface**, not a bypass:
    `/admin/users` behind an `AdminGuard`, backed by a service that
    injects the repository directly (no scope hook). See
-   `examples/sample-server/src/admin/`. Hooks never learn about roles —
-   the actor they receive is narrowed to `{ id, type, metadata }` on
-   purpose, so authorization stays in guards.
+   `examples/sample-server/src/admin/`. Hooks never learn about roles
+   unless `rowScope` maps them — the actor they receive is narrowed to
+   `{ id, type }` on purpose, so authorization stays in guards.
 
 A declarative version of this recipe (scope policies + ACL-possession
 bypass) is under discussion:
@@ -1435,6 +1461,7 @@ expect.
 | `resources`    | `ReadonlyArray<ResourceInput>`                       | optional  | Mix of `defineResource`, `defineModuleResource`, and manual `RocketsResourceConfig`.                                                                                                                                                 |
 | `handlers`     | `{ upsertUserMetadata?, getUserMetadata? }`          | optional  | Override default metadata CQRS handlers.                                                                                                                                                                                             |
 | `accessControl` | `RocketsAccessControlConfig`                        | optional  | Opt-in ACL: `{ service, settings: { rules }, appGuard?, appFilter?, imports?, queryServices? }` forwarded to upstream `AccessControlModule.forRoot`. Omitted → no ACL wiring.                                                        |
+| `rowScope`     | `RocketsRowScopeResolver`                            | optional  | Maps the authenticated user to the values rows are scoped by (tenant ids from token claims). Attached to every request as the immutable `RowScopeCtx`; omitted → core attaches none. |
 | `providers`    | `Provider[]`                                         | optional  | Extra providers registered on the module.                                                                                                                                                                                            |
 | `global`       | `boolean` (default `true`)                           | optional  | Module is global — exports visible app-wide.                                                                                                                                                                                         |
 | `swagger`      | `SwaggerUiOptionsInterface`                          | optional  | Swagger UI customization (`settings`, `documentBuilder`). Core always registers Swagger UI; this only tunes it.                                                                                                                      |
@@ -1479,6 +1506,7 @@ stop, throw.
 | `relation(target, prop, opts?)`                         | Type-safe cross-resource relation.                                     |
 | `extractBearerToken(request)`                           | RFC 7235 Bearer parser for adapter implementations.                    |
 | `getActor(ctx)`                                         | Read authenticated user from a CRUD context.                           |
+| `getRowScope(ctx)`                                      | Read the values the `rowScope` option mapped; `{}` when there are none. |
 | `getCrudContext(ctx)`                                   | Read the full CRUD context (request, params, …).                       |
 | `OwnerStampHook.for(Entity, column?)`                   | Stamp `userId` on create/update.                                       |
 | `defineHook(Entity, fns)`                               | Functional entity hook (lifecycle fns + `tools.repo` / `tools.actor`). |

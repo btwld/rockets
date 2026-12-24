@@ -6,6 +6,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { OverlayRef } from '@concepta/nestjs-core';
+import { RowScopeCtx } from '@concepta/nestjs-repository';
+import type { TenantIdsResolver } from './tenant-scope.hook';
 import { TenantStampHook } from './tenant-stamp.hook';
 import { getEntityHookBinding } from './entity-hook';
 import { ActorCtx } from '../interceptors/actor.overlay';
@@ -24,7 +26,10 @@ class PetEntity {
 }
 
 function fakeCtx(
-  args: { actor?: { id: string; type: 'user' } } = {},
+  args: {
+    actor?: { id: string; type: 'user' };
+    scope?: Record<string, unknown>;
+  } = {},
 ): EntityHookContext {
   const ctx = {
     entity: 'pet',
@@ -34,9 +39,10 @@ function fakeCtx(
     operation: 'create',
     action: 'create',
     supports: (ref: OverlayRef<string, PlainLiteralObject, unknown[]>) =>
-      ref === ActorCtx,
+      ref === ActorCtx || (ref === RowScopeCtx && args.scope !== undefined),
     with: (ref: OverlayRef<string, PlainLiteralObject, unknown[]>) => {
       if (ref === ActorCtx) return args.actor;
+      if (ref === RowScopeCtx) return args.scope;
       return undefined;
     },
   };
@@ -45,7 +51,7 @@ function fakeCtx(
 
 const u1 = fakeCtx({ actor: { id: 'u1', type: 'user' } });
 
-function hookFor(resolve: () => readonly string[]) {
+function hookFor(resolve: TenantIdsResolver) {
   const Hook = TenantStampHook.for<Pet>(PetEntity, {
     tenantKey: 'shelterId',
     resolve,
@@ -127,6 +133,26 @@ describe('TenantStampHook — create', () => {
   it('requires an authenticated actor', async () => {
     await expect(
       hookFor(() => ['s1']).beforeCreate(payload(), fakeCtx()),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('hands resolve() the row scope and the actor', async () => {
+    const hook = hookFor(({ scope, actor }) => [
+      `${String(scope.region)}-${actor.id}`,
+    ]);
+    const result = await hook.beforeCreate(
+      payload(),
+      fakeCtx({ actor: { id: 'u1', type: 'user' }, scope: { region: 'eu' } }),
+    );
+    expect(result.shelterId).toBe('eu-u1');
+  });
+
+  it('requires an authenticated actor even when a row scope is present', async () => {
+    await expect(
+      hookFor(() => ['s1']).beforeCreate(
+        payload(),
+        fakeCtx({ scope: { shelterIds: ['s1'] } }),
+      ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 

@@ -38,13 +38,15 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { Actor } from '../domain/interfaces/actor.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { defineResource } from '../infrastructure/resource/define-resource';
-import { TenantScopeHook } from '../infrastructure/hooks/tenant-scope.hook';
+import {
+  TenantScopeHook,
+  type TenantIdsResolver,
+} from '../infrastructure/hooks/tenant-scope.hook';
 
 /** Derived key `pet`, deliberately registered under `pets`. */
 @Entity('hook_binding_pets')
@@ -88,7 +90,7 @@ const SHELTER_MEMBERSHIP: Readonly<Record<string, readonly string[]>> = {
   u2: ['shelter-2'],
 };
 
-const resolve = (actor: Actor): readonly string[] =>
+const resolve: TenantIdsResolver = ({ actor }) =>
   SHELTER_MEMBERSHIP[actor.id] ?? [];
 
 describe('entity-hook key binding (issue #69 review, M1)', () => {
