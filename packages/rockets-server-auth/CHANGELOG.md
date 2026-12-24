@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-alpha.4 - 2026-12-10
+
+### Security
+
+- **`defineRocketsAuth` contributes a custom `accessControl.appGuard`.**
+  Its runtime class is reported to core's authorization-guard audit, so
+  the app still boots under core's `requireAclGuard` check. Setting
+  `appGuard: false` while routes carry grant metadata now fails the boot
+  unless a separately registered global replacement is listed in
+  `routePolicy.aclGuards`.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Release preparation

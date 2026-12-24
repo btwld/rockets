@@ -12,7 +12,7 @@
 > auth, dynamic repositories, generated CRUD controllers, hooks, swagger.
 
 **Status:** pre-1.0. The line is published on npm under the `alpha`
-dist-tag at `0.1.0-alpha.3`, and the release gates run on every change.
+dist-tag at `0.1.0-alpha.4`, and the release gates run on every change.
 The public
 surface (`AuthAdapterInterface`, `defineResource`, `defineModuleResource`,
 `defineOperationResource` / `operationResource`,
@@ -281,12 +281,13 @@ Rockets publishes to npm under the `alpha` dist-tag:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core \
   reflect-metadata rxjs zod jsonwebtoken
 ```
 
-Pin the exact version (`0.1.0-alpha.3`) in an application you deploy:
+Pin the exact version (`0.1.0-alpha.4`) in an application you deploy:
 breaking changes land between alphas, and the `alpha` tag moves.
 
 #### Consuming a branch instead of the registry
@@ -1176,13 +1177,16 @@ rockets/
 
 ### Versions
 
-- **Rockets packages**: published at `0.1.0-alpha.3` on the `alpha`
+- **Rockets packages**: published at `0.1.0-alpha.4` on the `alpha`
   dist-tag. Install the line with `yarn add @concepta/rockets@alpha`, or pin
-  `0.1.0-alpha.3` in anything you deploy. The line is
+  `0.1.0-alpha.4` in anything you deploy. The line is
   `0.x` on purpose: breaking changes still land between alphas, which is
   what `0.x` allows and `1.0.0-alpha` would misreport. Monorepo packages
   keep `workspace:^` for local development.
 - **Upstream Concepta packages**: v8 modules are pinned to `8.0.0-alpha.12`.
+  Install `@concepta/nestjs-core@8.0.0-alpha.12` alongside
+  `@concepta/rockets-core`. This exact peer keeps the application and
+  the upstream modules on one copy of Concepta core.
   Two modules remain on v7 (`@concepta/nestjs-email`,
   `@concepta/nestjs-event`) pending the v8 port.
   Swagger UI ships from `@concepta/rockets-core`. Auth persistence entities are
