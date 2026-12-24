@@ -5,6 +5,16 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Generated CRUD routes documented `200` for every success.** Upstream
+  `@concepta/nestjs-crud` documents each CRUD route as `200`, while create
+  answers `201` and delete, soft delete and restore answer `204` unless
+  they return the row. Generated resources and the built-in role/user
+  admin routes now document the status they answer. Runtime statuses and
+  bodies are unchanged; a custom `HttpCode` passed through per-operation
+  `decorators` is still not reflected in the document.
+
 ### Documentation
 
 - READMEs, guides and `SECURITY.md` name `0.1.0-alpha.3`; the published

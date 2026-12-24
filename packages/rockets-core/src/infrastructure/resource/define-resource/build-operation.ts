@@ -1,5 +1,5 @@
 import type { PlainLiteralObject, Provider } from '@nestjs/common';
-import { applyDecorators, UseInterceptors } from '@nestjs/common';
+import { applyDecorators, HttpStatus, UseInterceptors } from '@nestjs/common';
 import { Operation, UseHooks } from '@concepta/nestjs-core';
 import {
   CrudResponsePaginated,
@@ -21,6 +21,7 @@ import {
   type CrudResponseConfig,
 } from '@concepta/nestjs-crud';
 import type { JoinClause } from '@concepta/nestjs-repository';
+import type { RocketsResourceConfig } from '../../../domain/interfaces/rockets-resource.interface';
 import type {
   ResourceDtoConfig,
   ResourceHandlerOverrides,
@@ -68,7 +69,7 @@ export function buildOperation(
     case Operation.List:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         query: override.query ?? CrudListQuery,
         ...(handlers.list ? { queryHandler: handlers.list } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -76,7 +77,7 @@ export function buildOperation(
     case Operation.Read:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         query: override.query ?? CrudReadQuery,
         ...(handlers.read ? { queryHandler: handlers.read } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -84,7 +85,7 @@ export function buildOperation(
     case Operation.Create:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         ...(override.request === undefined && dto.create
           ? { request: { body: dto.create } }
           : {}),
@@ -95,7 +96,7 @@ export function buildOperation(
     case Operation.Update:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         ...(override.request === undefined && dto.update
           ? { request: { body: dto.update } }
           : {}),
@@ -106,7 +107,7 @@ export function buildOperation(
     case Operation.Replace:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         ...(override.request === undefined && dto.replace
           ? { request: { body: dto.replace } }
           : {}),
@@ -117,7 +118,7 @@ export function buildOperation(
     case Operation.Delete:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         command: override.command ?? CrudDeleteCommand,
         ...(handlers.delete ? { commandHandler: handlers.delete } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -125,7 +126,7 @@ export function buildOperation(
     case Operation.SoftDelete:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         command: override.command ?? CrudSoftDeleteCommand,
         ...(handlers.softDelete ? { commandHandler: handlers.softDelete } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
@@ -133,14 +134,64 @@ export function buildOperation(
     case Operation.Restore:
       return {
         operation: op,
-        ...optionalEnvelope(override, extraDecorators),
+        ...optionalEnvelope(op, override, extraDecorators),
         command: override.command ?? CrudRestoreCommand,
         ...(handlers.restore ? { commandHandler: handlers.restore } : {}),
       } satisfies CrudOperationOptions<PlainLiteralObject>;
   }
 }
 
+/**
+ * Hand-built RocketsResourceConfig entries bypass buildOperation. Supply
+ * the same defaults at registration without changing the caller's config
+ * or overwriting explicit OpenAPI responses.
+ */
+export function withCrudSuccessStatuses(
+  resource: RocketsResourceConfig,
+): RocketsResourceConfig {
+  const { crud } = resource;
+  if (!('operations' in crud)) return resource;
+
+  const operations = crud.operations.map((op) => {
+    const { api } = op;
+    if (api?.response?.status !== undefined) return op;
+    const status = crudSuccessStatus(op.operation, op.response);
+    if (status === undefined) return op;
+    return { ...op, api: { ...api, response: { ...api?.response, status } } };
+  });
+  return { ...resource, crud: { ...crud, operations } };
+}
+
+/**
+ * `@concepta/nestjs-crud` (8.0.0-alpha.12) defaults ApiResponse to 200.
+ * Create and batch create use Nest's Post() default of 201. Delete,
+ * soft delete and restore set HttpCode from the operation's response
+ * flags, returning 204 unless the route returns a row.
+ */
+function crudSuccessStatus(
+  op: Operation,
+  response: CrudResponseConfig | undefined,
+): HttpStatus | undefined {
+  switch (op) {
+    case Operation.Create:
+    case Operation.CreateBatch:
+      return HttpStatus.CREATED;
+    case Operation.Delete:
+    case Operation.SoftDelete:
+      return response?.returnDeleted === true
+        ? HttpStatus.OK
+        : HttpStatus.NO_CONTENT;
+    case Operation.Restore:
+      return response?.returnRestored === true
+        ? HttpStatus.OK
+        : HttpStatus.NO_CONTENT;
+    default:
+      return undefined;
+  }
+}
+
 function optionalEnvelope(
+  op: ResourceOperationName,
   override: InternalOperationOverride,
   extraDecorators: CrudDecorator[],
 ): {
@@ -149,8 +200,10 @@ function optionalEnvelope(
   transactional?: boolean;
   request?: CrudRequestConfig<PlainLiteralObject>;
   response?: CrudResponseConfig;
+  api?: { response: { status: HttpStatus } };
   extraDecorators?: CrudDecorator[];
 } {
+  const status = crudSuccessStatus(op, override.response);
   return {
     ...(override.path !== undefined && { path: override.path }),
     ...(override.methodName !== undefined && {
@@ -161,6 +214,7 @@ function optionalEnvelope(
     }),
     ...(override.request !== undefined && { request: override.request }),
     ...(override.response !== undefined && { response: override.response }),
+    ...(status !== undefined && { api: { response: { status } } }),
     ...(extraDecorators.length && { extraDecorators }),
   };
 }
