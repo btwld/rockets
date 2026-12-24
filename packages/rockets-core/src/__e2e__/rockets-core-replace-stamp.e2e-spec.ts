@@ -103,7 +103,7 @@ describe('replace must not reassign an owner or a tenant (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [PetEntity, DocEntity],
           synchronize: true,

@@ -78,7 +78,7 @@ still come from core (which re-exports the `@concepta/nestjs-*` motors).
 
 ```bash
 yarn add @concepta/rockets-auth@alpha @concepta/rockets@alpha @concepta/rockets-core@alpha \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @concepta/nestjs-event@7.0.0-alpha.10 \
   @concepta/nestjs-authentication@8.0.0-alpha.13 \
   @concepta/nestjs-core@8.0.0-alpha.13 @concepta/nestjs-role@8.0.0-alpha.13 \
@@ -438,7 +438,7 @@ import {
 import { userMetadataConfig } from './user/metadata';
 
 const repository = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   synchronize: true,
 });

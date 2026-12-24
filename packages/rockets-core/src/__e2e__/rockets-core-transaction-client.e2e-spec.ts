@@ -48,7 +48,7 @@ describe('reaching the transaction client (e2e, CONFIGURATION §8a)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [RowEntity],
           synchronize: true,

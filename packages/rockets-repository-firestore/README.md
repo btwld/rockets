@@ -166,7 +166,7 @@ app's `firestore.indexes.json` and replace collection / field paths.
 ```bash
 yarn add @concepta/rockets-repository-firestore@alpha @concepta/rockets-core@alpha \
   @concepta/nestjs-core@8.0.0-alpha.13 \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core firebase-admin reflect-metadata rxjs
 ```
 
@@ -243,7 +243,7 @@ ensureFirebaseAdminApp(join(__dirname, '..'));
   imports: [
     RocketsCoreModule.forRoot({
       repository: defineTypeOrmRepository({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         synchronize: true,
       }),

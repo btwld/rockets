@@ -53,7 +53,7 @@ import { RoleEntity } from './modules/role';
 // `defineRocketsAuth` contributes this same bootstrap to Rockets, so the host
 // does not need to repeat it in `RocketsModule.forRoot`.
 const repo = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   // `:memory:` is rebuilt on every boot, so `synchronize` is what
   // creates the tables here. Against a database you keep, it ALTERS

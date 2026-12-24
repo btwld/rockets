@@ -186,7 +186,7 @@ describe('repository channels are scoped and stamped (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [NoteEntity],
           synchronize: true,

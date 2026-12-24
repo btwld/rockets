@@ -75,6 +75,7 @@
     "@nestjs/typeorm": "12.0.1",
     "@types/pluralize": "^0.0.33",
     "accesscontrol": "^2.2.1",
+    "better-sqlite3": "^12.11.1",
     "supertest": "^6.3.4",
     "typeorm": "^0.3.31",
     "vitest": "^4.1.10"

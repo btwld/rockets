@@ -1231,14 +1231,20 @@ Two things the generated contract does not say, and clients need told:
   is a `400`. Set the flag only on a resource whose schema declares a
   version.
 
-**SQLite:** two overlapping writes to versioned entities answer `500`
-(`REPOSITORY_QUERY_ERROR`), not `409` — on the same row **or on different
-rows**. Each guarded write runs inside its own transaction and TypeORM's
-SQLite driver shares one connection, so the second write fails on the
-transaction before any version check runs. It is not a conflict, so nothing
-downstream should translate it into a `409`. Nothing is lost, but the status
-is wrong — see Known limitations in `CHANGELOG.md` and the upstream
-discussion, conceptadev/nestjs-modules#476.
+**SQLite:** when two writes to one versioned row have both read it before
+either commits, one answers `200` and the other `409`
+(`OPTIMISTIC_LOCK_CONFLICT`); on two different rows both answer `200`.
+TypeORM's SQLite drivers share one connection, and Concepta
+queues the guarded transactions on it (since `8.0.0-alpha.13`; before that
+the second write was a `500`). Measured on `examples/sample-server` with
+`better-sqlite3` 12.11.1: 60 of 60 overlapping pairs on one row, with and
+without `If-Match`, and 30 of 30 on two rows. The version rose once per
+`200`, so no write was lost.
+
+`better-sqlite3` runs each query synchronously, so two requests sent together
+normally run one after the other instead of overlapping. Without `If-Match`
+both then answer `200`, because the second read the first one's commit. Send
+the header when a client must not overwrite a version it has not seen.
 
 Pinned end to end in
 `packages/rockets-core/src/__e2e__/rockets-core-if-match.e2e-spec.ts`.
@@ -1872,7 +1878,7 @@ export function defineSampleAuth(): AuthBootstrap<SampleAuthAdapter> {
 RocketsModule.forRoot({
   auth: defineSampleAuth(),
   userMetadata: userMetadataConfig, // defineUserMetadata(userMetadataSchema) → { entity, updateSchema, responseSchema }
-  repository: defineTypeOrmRepository({ type: 'sqlite', database: ':memory:', synchronize: true }),
+  repository: defineTypeOrmRepository({ type: 'better-sqlite3', database: ':memory:', synchronize: true }),
   resources: [ sampleAuthUserResource, petResource, /* … */ ],
 });
 ```
@@ -1912,7 +1918,7 @@ Concept → field map:
 Complete (`examples/sample-server-auth/src/app.module.ts`):
 
 ```ts
-const repo = defineTypeOrmRepository({ type: 'sqlite', database: ':memory:', synchronize: true, dropSchema: true });
+const repo = defineTypeOrmRepository({ type: 'better-sqlite3', database: ':memory:', synchronize: true, dropSchema: true });
 
 const rocketsAuthInput: DefineRocketsAuthInput = {
   persistence: { module: repo, entities: { user: UserEntity, userCredentials: UserCredentialEntity,
@@ -2448,8 +2454,8 @@ work. Two concurrent requests both read the same pre-increment count and
 one of the two increments is lost, so the limiter under-counts exactly
 when it matters; wrapping the read-and-write in a transaction per
 request does not fix it either — it serialises the limiter into the
-request path and, on a single-writer store, overlapping transactions
-collide outright. The base contract cannot express the alternative:
+request path and, on SQLite, every such transaction queues behind the
+others. The base contract cannot express the alternative:
 `RepositoryInterface` has no atomic increment, `upsert()` only conflicts
 on the primary key and overwrites with literal values, and `findOne()`
 has no pessimistic-lock option.
@@ -2626,7 +2632,7 @@ interface RepositoryBootstrap extends RepositoryModuleInterface {
 Minimum:
 
 ```ts
-repository: defineTypeOrmRepository({ type: 'sqlite', database: ':memory:', synchronize: true })
+repository: defineTypeOrmRepository({ type: 'better-sqlite3', database: ':memory:', synchronize: true })
 ```
 
 Selecting TypeORM:
@@ -2635,7 +2641,7 @@ Selecting TypeORM:
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 
 const repository = defineTypeOrmRepository({
-  type: 'sqlite',
+  type: 'better-sqlite3',
   database: ':memory:',
   synchronize: true,
 });

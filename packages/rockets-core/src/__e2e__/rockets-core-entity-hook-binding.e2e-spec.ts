@@ -236,7 +236,7 @@ describe('@EntityHook({ entity }) — runtime binding (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [WidgetEntity, GadgetEntity, WidgetLogEntity],
           synchronize: true,
