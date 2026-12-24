@@ -639,7 +639,7 @@ Task walkthroughs, each one compiled and booted by `yarn docs:check`:
 
 | Guide | Build this when |
 | --- | --- |
-| [Starting a new project](guides/starting-a-new-project.md) | You have an empty directory and want a CRUD API with OpenAPI. |
+| [Starting a new project](guides/starting-a-new-project.md) | Build a private Tasks API with SQLite and OpenAPI from an empty directory. |
 | [JWKS / OIDC adapter](guides/jwks-oidc-adapter.md) | Your tokens come from Entra ID, Auth0, Keycloak or any OIDC provider. |
 | [Multi-tenant end to end](guides/multi-tenant.md) | One API serves many tenants and a caller must never see another's rows. |
 | [Unrestricted admin access](guides/admin-unrestricted-access.md) | The same route returns own rows to a user and every row to an administrator. |
