@@ -17,6 +17,8 @@
 
 - `updateWithPrecondition` now applies the same write scope, key check and
   soft-delete guard as `update`.
+- **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
+  (was `>=20.19.0`). Upgrade Node before updating.
 
 ## 0.1.0-alpha.4 - 2026-12-29
 

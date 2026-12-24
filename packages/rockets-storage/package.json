@@ -81,7 +81,7 @@
     "url": "https://github.com/btwld/rockets/issues"
   },
   "engines": {
-    "node": ">=20.19.0 <21 || >=22.12.0"
+    "node": "^22.14.0 || >=24.11.0"
   },
   "files": [
     "dist/**/!(*.spec|*.e2e-spec|*.fixture).{js,d.ts}",

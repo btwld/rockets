@@ -24,8 +24,8 @@ jobs:
       - name: Process Test Results
         uses: dorny/test-reporter@3eeb9fc888e82e8be2fb356bbeec2750231672bc # v1
         with:
-          # The Node 22 leg's results: both matrix legs upload, one report.
-          artifact: test-results-22.x
+          # The Node 24 leg's results: every matrix leg uploads, one report.
+          artifact: test-results-24.x
           name: Tests
           path: 'junit.xml'
           reporter: java-junit
@@ -38,7 +38,7 @@ jobs:
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
-          name: test-results-22.x
+          name: test-results-24.x
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Get PR Number

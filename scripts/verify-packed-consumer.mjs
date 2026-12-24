@@ -43,8 +43,8 @@ const consumerDependencies = [
   '@nestjs/core@12.0.1',
   '@nestjs/platform-express@12.0.1',
   '@nestjs/typeorm@12.0.1',
-  '@types/node@20.19.43',
   'accesscontrol@2.2.1',
+  '@types/node@22.20.8',
   'firebase-admin@13.10.0',
   // Renders the default auth email templates; the package ships no engine.
   'handlebars@4.7.10',
@@ -745,7 +745,7 @@ void legacyDriverSurface;
       '--no-fund',
       '--loglevel=error',
       storageTarball,
-      '@types/node@20.19.43',
+      '@types/node@22.20.8',
       'typescript@5.9.3',
     ],
     storageProviderConsumerRoot,

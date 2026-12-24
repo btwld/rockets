@@ -23,6 +23,21 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 - `FirestoreRepository.updateWithPrecondition` now applies the same write
   scope, key check and soft-delete guard as `update`.
+- **Breaking: Node `^22.14.0 || >=24.11.0` is the minimum.** Every package
+  and the repository declare the same `engines.node` (it was `>=20.19.0`, and
+  `>=20.19.0 <21 || >=22.12.0` in `@concepta/rockets-storage`). Node 20 is
+  end-of-life; 22.14 is the first 22.x release with Node-API 10, which
+  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts on
+  the 24 line. Upgrade Node before updating; no application code changes. CI
+  runs on 22.14.0, 24 and 26, `build-gate` reports the result of the whole
+  matrix as one check, and `release:packages` fails when a package's floor
+  differs from the root's.
+
+### Removed
+
+- `vitest.setup.preload-nest-core.mts`. It worked around
+  `ERR_REQUIRE_CYCLE_MODULE` from a CommonJS `@nestjs/cqrs`; the pinned
+  `12.0.0` is ESM, and the suites pass on 22.14.0 without the preload.
 
 ## [0.1.0-alpha.4] - 2026-12-29
 
