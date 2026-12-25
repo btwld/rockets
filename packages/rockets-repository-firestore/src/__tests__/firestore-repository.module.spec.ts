@@ -12,7 +12,10 @@ import type { RepositoryInterface } from '@concepta/nestjs-repository';
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { backfillSoftDeleteNull } from '../utils/backfill-soft-delete-null';
-import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
+import {
+  defineFirestoreEntity,
+  registerFirestoreEntityColumns,
+} from '../repository/firestore-entity-columns';
 
 class WidgetEntity {
   id!: string;
@@ -51,6 +54,16 @@ class OrderedWidgetEntity {
 }
 defineFirestoreEntity(OrderedWidgetEntity, {
   columns: ['id', 'group', 'rank', 'nested'],
+});
+
+class TaggedWidgetEntity {
+  id!: string;
+  tags!: string[];
+}
+// What `firestoreZodEntityCompiler` records for `tags: z.array(...).default([])`.
+registerFirestoreEntityColumns(TaggedWidgetEntity, {
+  columns: ['id', 'tags'],
+  defaults: { tags: [] },
 });
 
 describe(FirestoreRepositoryModule.name, () => {
@@ -148,6 +161,36 @@ describe(FirestoreRepositoryModule.name, () => {
     expect(await repo.find({ select: ['id', 'title'] })).toEqual([
       { id: 'w1', title: 'Alpha' },
     ]);
+  });
+
+  it('gives each row its own copy of an object or array default', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'tagged',
+              entity: TaggedWidgetEntity,
+              collection: 'widgets-tagged',
+            },
+          ],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<TaggedWidgetEntity>>(
+      getDynamicRepositoryToken('tagged'),
+    );
+    await backend.set('widgets-tagged', 't1', { id: 't1' });
+
+    const first = await repo.findOne({ where: Where.eq('id', 't1') });
+    first?.tags.push('mutated');
+
+    expect(await repo.findOne({ where: Where.eq('id', 't1') })).toEqual({
+      id: 't1',
+      tags: [],
+    });
   });
 
   it('never invents the fields a merge write was not given', async () => {

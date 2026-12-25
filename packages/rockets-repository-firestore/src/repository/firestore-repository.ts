@@ -740,7 +740,10 @@ export class FirestoreRepository<
       if (name in row) {
         entity[name] = row[name];
       } else if (options.fill) {
-        entity[name] = name in defaults ? defaults[name] : null;
+        // A copy per row: an array or object default handed out by
+        // reference would carry one row's mutation into every later read.
+        entity[name] =
+          name in defaults ? structuredClone(defaults[name]) : null;
       }
     }
     // Sanctioned boundary assertion: the keys are the entity's declared
