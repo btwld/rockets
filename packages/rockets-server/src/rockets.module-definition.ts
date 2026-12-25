@@ -14,6 +14,7 @@ import type {
   AuthBootstrapIdentity,
   RepositoryAdapterInterface,
   ResourceInput,
+  RocketsAccessControlConfig,
   RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
 import {
@@ -58,6 +59,7 @@ export interface ResolvedRocketsComposition {
   readonly userMetadata?: RocketsUserMetadataConfig;
   readonly repository?: RepositoryAdapterInterface;
   readonly enableGlobalGuard?: boolean;
+  readonly accessControl?: RocketsAccessControlConfig;
 }
 
 function resolveSingleContribution<
@@ -244,6 +246,23 @@ export function resolveRocketsComposition(
     );
   }
 
+  // One access control per app: core registers `AccessControlModule` once
+  // and applies its defaults to whichever configuration arrives. Picking
+  // one of two silently would drop the other's grants.
+  const contributedAccessControl = resolveSingleContribution(
+    auth,
+    'accessControl',
+  );
+  if (
+    extras.accessControl !== undefined &&
+    contributedAccessControl !== undefined
+  ) {
+    throw new Error(
+      'RocketsModule: access control is configured on the module options ' +
+        'and on an auth integration. Configure it in one place.',
+    );
+  }
+
   const appResources = extras.resources ?? [];
   return {
     auth,
@@ -254,6 +273,7 @@ export function resolveRocketsComposition(
     userMetadata: extras.userMetadata ?? identity?.userMetadata,
     repository: extras.repository ?? identity?.repository,
     enableGlobalGuard,
+    accessControl: extras.accessControl ?? contributedAccessControl,
   };
 }
 
@@ -322,7 +342,7 @@ export function createRocketsImports(options: {
       repository: composition.repository,
       resources: composition.resources,
       handlers: options.extras?.handlers,
-      accessControl: options.extras?.accessControl,
+      accessControl: composition.accessControl,
       rowScope: options.extras?.rowScope,
       routePolicy: mergeContributedGuards(
         options.extras?.routePolicy,

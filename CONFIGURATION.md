@@ -640,7 +640,8 @@ explicit.
 
 A resource-level `query` is consulted on **every** route of the
 resource, including collection routes that have no row to own. Read the
-request with `context.getQuery()` and return early there.
+route params from `context.getExecutionContext()` and return early when
+there is no id.
 
 ### Sub-resources
 
@@ -666,14 +667,15 @@ Declaring both on the same operation throws at definition time. Opt the
 operation out with `acl: false` if a public resource needs one ungranted
 route.
 
-### `rockets-server-auth` registers its own `AccessControlModule`
+### Access control on `defineRocketsAuth`
 
-`defineRocketsAuth` wires access control through its own
-`buildAccessControlImport` call, which does not receive the collected
-query services. In an app composing auth **and** `RocketsCoreModule` with
-`accessControl` on both, `acl.query` auto-registration applies to the
-core registration only — list auth-side services in that module's
-`queryServices` explicitly.
+`defineRocketsAuth({ accessControl })` hands its configuration to core
+through the composition, so core registers `AccessControlModule` once and
+everything above applies: `requireAcl`, the CRUD field policy, `acl`
+validation and the collected `acl.query` services. Configure access
+control in one place: setting it on `RocketsModule` as well fails
+composition. `RocketsAuthModule` used on its own, without
+`defineRocketsAuth`, still registers its own `AccessControlModule`.
 
 ## 5b. `TenantScopeHook` — fail-closed tenant row scoping (issue #69)
 

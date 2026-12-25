@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **Breaking:** Concepta `8.0.0-alpha.16`. `defineTypeOrmRepository`
+  returns an adapter with `register(entities)`; the re-exported
+  `TypeOrmRepositoryModule` is gone. It accepts `postgres`, `mysql`,
+  `mariadb`, `oracle`, `mssql` and `better-sqlite3`. Base entities
+  (`AuditSqliteEntity`, `CommonPostgresEntity`, …) move to the new dialect
+  subpaths (`/sqlite`, `/postgres`, `/mysql`, `/mariadb`, `/oracle`,
+  `/sqlserver`). Transaction keys are `typeorm-<family>:<data source>`.
+
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 - **Breaking:** `typeOrmZodEntityCompiler` no longer marks relations

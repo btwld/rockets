@@ -12,15 +12,20 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   - Repository adapters implement `register(entities)`;
     `RepositoryBootstrap` and the re-exported `TypeOrmRepositoryModule` are
     gone. `defineTypeOrmRepository` and `defineFirestoreRepository` keep their
-    call shape. TypeORM transaction keys become `typeorm-<family>:<data
-    source>` (`typeorm-sqlite:default`, `typeorm-postgres:default`).
+    call shape; `defineTypeOrmRepository` accepts `postgres`, `mysql`,
+    `mariadb`, `oracle`, `mssql` and `better-sqlite3` (move `type: 'sqlite'`
+    to `better-sqlite3`), and base entities move to the dialect subpaths
+    (`@concepta/rockets-repository-typeorm/sqlite`, …). TypeORM transaction
+    keys become `typeorm-<family>:<data source>` (`typeorm-sqlite:default`,
+    `typeorm-postgres:default`).
   - Access control uses CASL grants. Replace `service` and
     `settings: { rules }` with `settings: { grants }` keyed `role:<name>`
     (CONFIGURATION §5a). Each grant decorator carries its own guard, so
     `aclGuards` and `requireAclGuard` are gone, and `requireAcl` is on
-    whenever `accessControl` is set: an authenticated route needs a grant or
-    `@AccessControlExempt`. `acl: false` writes the exemption, and `/me` and
-    the built-in auth and admin controllers carry it. Soft delete and restore
+    whenever `accessControl` is set, on `RocketsModule` or on
+    `defineRocketsAuth` (setting both fails): an authenticated route needs a
+    grant or `@AccessControlExempt`. `acl: false` writes the exemption, and
+    `/me` and the built-in auth and admin controllers carry it. Soft delete and restore
     grant their own actions. Field-level grants filter responses and refuse
     sorts, filters and writes on hidden fields with `403`. A sub-resource
     grant now answers `403` before the parent is read.

@@ -108,6 +108,9 @@ function buildAsyncOptionsForAuthModule(
     invitationEntity: _invitationEntity,
     rocketsDefaults: _rocketsDefaults,
     authAdapter: _authAdapter,
+    // Contributed to the composition instead (see `defineRocketsAuth`), so
+    // core registers access control once and applies its defaults.
+    accessControl: _accessControl,
     userCrud,
     ...rest
   } = input;
@@ -182,6 +185,9 @@ export function defineRocketsAuth(
       repository: input.persistence.module,
     },
     contributes: {
+      // Core registers access control from this, once, so `requireAcl`,
+      // the CRUD field policy and `acl` validation apply to the whole app.
+      ...(input.accessControl ? { accessControl: input.accessControl } : {}),
       // AuthenticationModule installs its own JwtGuard by default. Avoid two
       // global authentication guards unless a mixed-auth host explicitly asks
       // Rockets to own the ordered adapter chain.

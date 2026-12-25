@@ -115,8 +115,8 @@ export interface RocketsSubResourceInput<E extends PlainLiteralObject>
  * //  • A peer CrudResource with:
  * //    – path: 'pets/:petId/tags' (composed)
  * //    – request.params: { id, petId } (composed)
- * //    – class decorators: ApiTags, ApiParam(:petId), UseHooks(PathScopeHook),
- * //                        UseGuards(PathScopeGuard)
+ * //    – class decorators: ApiTags, ApiParam(:petId), UseHooks(PathScopeHook)
+ * //    – UseGuards(PathScopeGuard) on each route, after its grant
  * //    – providers: PathScopeGuard subclass + AfterCreateReloadHook subclass
  * //  • One additional repository row { key: 'petTag', entity: PetTagEntity }
  * ```

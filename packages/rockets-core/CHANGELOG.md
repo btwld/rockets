@@ -4,13 +4,29 @@
 
 ### Changed
 
+- **Breaking:** Concepta `8.0.0-alpha.16`. See the root `CHANGELOG.md` and
+  `api/public-api-policy.md` for every step.
+  - Repository adapters implement `register(entities)`;
+    `RepositoryBootstrap`, `isRepositoryBootstrap` and
+    `RepositoryModuleInterface` are removed.
+  - Access control takes CASL grants (`settings: { grants }`).
+    `requireAclGuard`, `RoutePolicy.aclGuards`, `RouteAuditReport.aclGuards`
+    and `ResourceAclPlan.hasGrants` are removed; `requireAcl` is on whenever
+    `accessControl` is set. Added: `AccessControlExempt`,
+    `RouteAuditEntry.aclExempt`, and `AuthBootstrapContributions.accessControl`
+    for an integration's access control. Soft delete and restore grant their
+    own actions, and a sub-resource grant runs before the parent lookup.
+  - The actor is upstream's `{ kind: 'role', roles, userId }`. Removed:
+    `ActorType`, `WithActor`, `ActorContext`, `ActorOverlay`. Added:
+    `getActorUserId`, `userToActor`, `rocketsActorResolver`.
+  - Versioned writes are transactional by default.
+
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 
 - **Breaking:** the `rowScope` option replaces `actor: { metadata }`, and
   tenant claims travel in upstream's `RowScopeCtx` instead of on the actor.
-  - Removed: `RocketsActorOptions` and `Actor.metadata`. The actor is
-    `{ id, type }`.
+  - Removed: `RocketsActorOptions` and `Actor.metadata`.
   - Changed: `TenantIdsResolver`, the `resolve` of `TenantScopeHook` and
     `TenantStampHook`, receives `{ scope, actor }` (`TenantIdsResolverInput`)
     instead of the actor.

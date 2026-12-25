@@ -2251,7 +2251,7 @@
         "name": "AuthBootstrapContributions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AuthBootstrapContributions {\n    readonly enableGlobalGuard?: boolean;\n    readonly providesAppGuard?: boolean;\n    readonly authGuards?: readonly Type<unknown>[];\n}"
+        "signature": "export interface AuthBootstrapContributions {\n    readonly enableGlobalGuard?: boolean;\n    readonly providesAppGuard?: boolean;\n    readonly authGuards?: readonly Type<unknown>[];\n    readonly accessControl?: RocketsAccessControlConfig;\n}"
       },
       {
         "name": "AuthBootstrapIdentity",

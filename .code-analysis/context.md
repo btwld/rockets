@@ -77,9 +77,9 @@ read implies a public route that should not be scoped. The consequence is that
 public returns every row rather than erroring. Report that only with a concrete
 route that actually reaches it — the branch existing is not itself the bug.
 
-Third, the actor overlay **narrows `AuthorizedUser` to `{ id, type }`** before
-hooks see it; roles and claims are intentionally dropped so hooks compile
-outside HTTP. Full chain: `AuthServerGuard` sets `request.user` → `AccessContextOverlay`
+Third, the actor overlay **narrows `AuthorizedUser` to
+`{ kind: 'role', roles, userId }`** before hooks see it; claims are
+intentionally dropped so hooks compile outside HTTP. Full chain: `AuthServerGuard` sets `request.user` → `AccessContextOverlay`
 derives the `Actor` → `getActor(ctx)` in the hook → `Where` clause.
 
 Zod resources auto-wire **both** owner hooks from field metadata
@@ -176,7 +176,7 @@ so a feature added to one runs identically on the other.
 | **Auth adapter** | `AuthAdapterInterface.authenticate()` → `{matched:false}` (try next) \| `{matched:true,user}` (stop) \| `{matched:true,error}` (stop + throw). |
 | **Auth chain** | `AuthServerGuard` iterating `auth: [...]`. No silent credential passthrough. |
 | **AuthorizedUser** | `{ id, sub, email?, userRoles?, claims? }`. Read via `@AuthUser()` or `getActor(ctx)` in CQRS handlers. |
-| **Actor** | Transport-agnostic "who did this" — `{ id, type: 'user'\|'system'\|'service', metadata? }`. Deliberately omits HTTP concerns so hooks compile in jobs/CLI. |
+| **Actor** | Upstream's transport-agnostic "who did this" — `{ kind: 'role', roles, userId }` or `{ kind: 'system', name }`. Deliberately omits HTTP concerns so hooks compile in jobs/CLI. |
 | **Dynamic repository** | `@InjectDynamicRepository(KEY)` + `RepositoryInterface<T>`. **Never `@InjectRepository`.** |
 | **Repository adapter** | Concrete backend (TypeORM / Firestore) selected in module options. One root `repository`, per-entity override allowed. |
 | **User metadata** | `userMetadata` config — profile row keyed by auth id, exposed on `/me`. |

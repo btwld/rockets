@@ -14,11 +14,11 @@ import { PetEntity } from './pet.entity';
 import { InjectCrudAdapter } from '@concepta/rockets-core';
 
 /**
- * List handler: filters pets by the authenticated actor's id so users only
- * see pets they own. Role-based broadening (admins/managers seeing all
- * pets) is no longer enforced here — the v8 `Actor` overlay only carries
- * `{id, type}` and not roles. `AccessControlGuard` continues to gate the
- * route, so callers without the right grant never reach this handler.
+ * List handler: filters pets by the authenticated actor's user id so
+ * callers see the pets they own, whatever their role. The actor carries
+ * roles, so an app wanting admins to list every pet would branch on
+ * `actor.roles` here. `AccessControlGuard` gates the route, so callers
+ * without the right grant never reach this handler.
  */
 @Injectable()
 export class PetListHandler extends CrudQueryHandlerBase<PetEntity> {

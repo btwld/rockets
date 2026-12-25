@@ -29,9 +29,8 @@ import { PetAccessQueryService } from './pet-access-query.service';
  * - `AccessControlQuery` resolves the per-route `CanAccess` service
  * - Swagger tag + bearer auth for documentation
  *
- * Global guard is wired in `app.module.ts` (accessControl block). Do NOT
- * add `@UseGuards(AccessControlGuard)` here — see
- * `rockets-auth.module-definition.ts` for why (strict-resolve scope).
+ * Each grant decorator attaches upstream's `AccessControlGuard` to its own
+ * route, so no guard is added here. The grants live in `app.acl.ts`.
  */
 const petControllerDecorators = applyDecorators(
   AccessControlQuery({ service: PetAccessQueryService }),

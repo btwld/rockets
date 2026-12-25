@@ -77,7 +77,9 @@ export class PetOwnerOrSharedHook extends PassthroughEntityHookBase<PlainLiteral
     flags: { writeOnly: boolean },
   ): Promise<T> {
     const userId = getActorUserId(ctx);
-    if (!userId) return options;
+    // No user (a system actor, or no actor at all) owns no pets: match
+    // nothing rather than every row, like core's `OwnerScopeHook`.
+    if (!userId) return { ...options, where: Where.never() };
 
     const ownerClause = Where.eq<PlainLiteralObject>('userId', userId);
     let clause: WhereClause = ownerClause;

@@ -230,7 +230,7 @@ export function defineResource<E extends PlainLiteralObject>(
   // Access control is materialised here rather than inside
   // `buildOperation` so the collected `CanAccess` services can travel on
   // the bundle: the planner registers them with `AccessControlModule`,
-  // which is the DI scope the upstream guard strict-resolves from.
+  // where the upstream guard resolves them.
   const operationQueries: Type<CanAccess>[] = [];
   const aclDecorators: Partial<
     Record<ResourceOperationName, readonly MethodDecorator[]>

@@ -14,6 +14,13 @@
 
 ### Changed
 
+- **Breaking:** Concepta `8.0.0-alpha.16`. `defineFirestoreRepository`
+  returns an adapter with `register(entities)`, and
+  `FirestoreRepositoryModule.register` replaces `forRoot` / `forFeature`.
+  Relations are declared with `defineFirestoreEntity({ relations })`.
+  Ordering by a nested path, writes of hand-built soft-deleted rows, and
+  mutating a soft-deleted row before restoring it are refused.
+
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 - **Breaking:** entities declare their stored fields. The adapter used to

@@ -321,6 +321,13 @@ describe('Role-Based Access Control (e2e)', () => {
         .set('Authorization', `Bearer ${regularUserToken}`)
         .expect(403);
 
+      // The `user` grant includes delete; the record check refuses it on
+      // someone else's pet.
+      await request(app.getHttpServer())
+        .delete(`/pets/${adminOnlyPetId}`)
+        .set('Authorization', `Bearer ${regularUserToken}`)
+        .expect(403);
+
       // Cleanup
       await request(app.getHttpServer())
         .delete(`/pets/${adminOnlyPetId}`)

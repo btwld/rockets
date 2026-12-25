@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import 'reflect-metadata';
 
-import { Controller, Get, INestApplication } from '@nestjs/common';
+import { Controller, Get, INestApplication, Type } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import request from 'supertest';
 import type { AccessGrants } from '@concepta/nestjs-access-control';
@@ -17,9 +17,10 @@ import {
 } from './helpers/rockets-auth-e2e-app.factory';
 
 /**
- * A built-in-auth app owns `AccessControlModule` inside `RocketsAuthModule`.
- * The grant decorator puts upstream's `AccessControlGuard` on the route
- * itself, so the grants decide each request with no global guard to wire.
+ * Access control set on `defineRocketsAuth` is the app's: core registers
+ * `AccessControlModule` from it once and applies its defaults. The grant
+ * decorator puts upstream's `AccessControlGuard` on the route itself, so
+ * the grants decide each request with no global guard to wire.
  */
 @Controller('acl-widgets')
 @ApiTags('Test')
@@ -32,10 +33,24 @@ class GrantedWidgetController {
   }
 }
 
-async function boot(grants: AccessGrants): Promise<INestApplication> {
+/** Authenticated, but carries neither a grant nor an exemption. */
+@Controller('ungranted-widgets')
+@ApiTags('Test')
+class UngrantedWidgetController {
+  @Get()
+  @ApiOkResponse({ description: 'Ungranted test route' })
+  list(): { ok: true } {
+    return { ok: true };
+  }
+}
+
+async function boot(
+  grants: AccessGrants,
+  extraControllers: Type[] = [GrantedWidgetController],
+): Promise<INestApplication> {
   const module = await createRocketsAuthStandardE2eTestingModule({
     mockEmailService: { sendMail: async () => undefined },
-    extraControllers: [GrantedWidgetController],
+    extraControllers,
     rocketsAuthOverrides: {
       accessControl: { settings: { grants }, appFilter: false },
     },
@@ -88,6 +103,14 @@ describe('built-in auth — access control grants (e2e)', () => {
 
   afterAll(async () => {
     await Promise.all(apps.map((app) => app.close()));
+  });
+
+  it('fails the boot on a route with no grant (requireAcl is on)', async () => {
+    await expect(
+      boot({}, [GrantedWidgetController, UngrantedWidgetController]),
+    ).rejects.toThrow(
+      /\[requireAcl\] GET \/ungranted-widgets[\s\S]*no AccessControlGrant/,
+    );
   });
 
   it('records the grant the route declares', async () => {

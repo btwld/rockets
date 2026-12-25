@@ -3,6 +3,7 @@ import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import type { AuthAdapterInterface } from './auth-adapter.interface';
 import type { RocketsUserMetadataConfig } from './rockets-user-metadata-config.interface';
 import type { ResourceInput } from '../../infrastructure/resource/planner/app-registration-plan.types';
+import type { RocketsAccessControlConfig } from '../../infrastructure/config/interfaces/rockets-core-options-extras.interface';
 
 /**
  * Identity ownership an auth integration claims over the surrounding app:
@@ -59,6 +60,15 @@ export interface AuthBootstrapContributions {
    * identity.
    */
   readonly authGuards?: readonly Type<unknown>[];
+  /**
+   * Access control the integration was configured with. Composition hands
+   * it to core as the app's one `accessControl`, so core registers
+   * `AccessControlModule` once and its defaults (`requireAcl`, the CRUD
+   * field policy, `acl` validation) apply. Setting it on the module
+   * options as well fails composition: two configurations cannot both be
+   * the app's.
+   */
+  readonly accessControl?: RocketsAccessControlConfig;
 }
 
 /**

@@ -1209,7 +1209,7 @@ pieces:
    unless `rowScope` maps them — the actor they receive is
    `{ kind: 'role', roles, userId }`; keep authorization in guards.
 
-A declarative version of this recipe (scope policies + ACL-possession
+A declarative version of this recipe (scope policies + an admin
 bypass) is under discussion:
 <https://github.com/btwld/rockets/discussions/32>.
 
@@ -1461,7 +1461,7 @@ Two things to get right when registering it:
 
 | Motor (`@concepta/nestjs-*`)                     | Import path                                    | What core does with it                                                                            |
 | ------------------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `repository`                                     | `@concepta/rockets-core` (re-export)            | `buildAppRegistrationPlan` calls `repository.forRoot(entities)` and `forFeature` per resource row |
+| `repository`                                     | `@concepta/rockets-core` (re-export)            | `RepositoryModule.forRoot({ adapters })` calls each adapter's `register(rows)`; one `forFeature(keys)` exposes the tokens |
 | `crud`                                           | `@concepta/rockets-core` (re-export)            | Each `defineResource` becomes a `CrudModule.forFeature` import                                    |
 | `core`, `authentication`                         | `@concepta/rockets-core` (re-export)            | `CoreModule.forRoot` (hook resolution) in `createCoreImports`; swagger UI is core's own module    |
 | `access-control`                                 | `@concepta/nestjs-access-control` (direct)     | Opt-in: the `accessControl` option registers `AccessControlModule`; omitted → no ACL wiring       |

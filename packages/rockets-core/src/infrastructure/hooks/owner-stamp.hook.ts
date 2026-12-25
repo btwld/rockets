@@ -30,9 +30,9 @@ import { DEFAULT_OWNER_COLUMN } from './owner-scope.hook';
  *
  * | Incoming `userId` field | Result                                    |
  * | ----------------------- | ----------------------------------------- |
- * | absent / empty          | stamped with `actor.userId`                   |
- * | equals `actor.userId`       | passes through unchanged                  |
- * | any other value         | overwritten with `actor.userId`               |
+ * | absent / empty          | stamped with `actor.userId`               |
+ * | equals `actor.userId`   | passes through unchanged                  |
+ * | any other value         | overwritten with `actor.userId`           |
  * | no actor in context     | `401 Unauthorized` (write requires actor) |
  *
  * ## Why this is not optional like `OwnerScopeHook`

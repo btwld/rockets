@@ -318,8 +318,8 @@ function createCoreProviders(options: {
     { provide: APP_INTERCEPTOR, useClass: AuthUserContextOverlay },
     // Defines upstream's `ActorCtx` ("who is acting") for hooks and audit.
     // With access control on, `AccessControlModule` registers this same
-    // overlay from its `actorResolver`; registering it twice would define
-    // the overlay twice and fail the request.
+    // overlay from its `actorResolver`, so a second one would only repeat
+    // the work.
     ...(options.extras?.accessControl
       ? []
       : [
@@ -367,9 +367,9 @@ function createCoreExports(options: {
     COOKIE_CSRF_WIRING_TOKEN,
     ROCKETS_CORE_SETTINGS_TOKEN,
     AuthServerGuard,
-    // `RepositoryModule.forRoot` is not global; re-exporting it from this
-    // (global) module is what lets bundles and `rockets-auth` inject
-    // `TransactionScope` without registering the repository layer a second time.
+    // Re-exported so `TransactionScope` and the repository layer's other
+    // providers are injectable through this (global) module from bundles
+    // and `rockets-auth` without a second registration.
     RepositoryModule,
   ];
 

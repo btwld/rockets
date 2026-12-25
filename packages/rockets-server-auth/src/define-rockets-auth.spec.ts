@@ -26,10 +26,10 @@ const userMetadataResponseSchema = withOpenApi(
   'SpecUserMetadataResponseDto',
 );
 
-const repository = {
+const repository: RepositoryAdapterInterface = {
   name: 'test-repository',
-  forFeature: vi.fn(),
-} as unknown as RepositoryAdapterInterface;
+  register: vi.fn(),
+};
 
 /** Minimal but complete options: the module is never booted here. */
 function minimalOptions(): RocketsAuthOptionsInterface {

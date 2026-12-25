@@ -300,12 +300,18 @@ entry, or a pnpm `resolutions` entry.
 | ------------------------------------------- | ------------------------------------------------------------------------------- |
 | `@concepta/rockets-repository-typeorm`      | `defineTypeOrmRepository`, the single-instance helpers, and every upstream export |
 | `@concepta/rockets-repository-typeorm/zod`  | `typeOrmZodEntityCompiler`, `compileEntity`, `CompileEntityOptions`            |
+| `@concepta/rockets-repository-typeorm/sqlite`, `/postgres`, `/mysql`, `/mariadb`, `/oracle`, `/sqlserver` | upstream's per-database repository, transaction and base-entity classes (`AuditSqliteEntity`, `CommonPostgresEntity`, …) |
 
 ### `defineTypeOrmRepository(connection)`
 
 | Argument     | Type                   | Notes                                                             |
 | ------------ | ---------------------- | ------------------------------------------------------------------- |
 | `connection` | `TypeOrmModuleOptions` | Passed through to `TypeOrmModule.forRoot`, minus `entities`.      |
+
+`connection.type` must be one upstream has a repository for: `postgres`,
+`mysql`, `mariadb`, `oracle`, `mssql` or `better-sqlite3`. Any other type
+(`sqlite`, `sqljs`, `cockroachdb`, …) fails when the adapter registers. Move
+SQLite apps from `type: 'sqlite'` to `type: 'better-sqlite3'`.
 
 Returns a repository adapter — pass it as `repository` to
 `RocketsCoreModule.forRoot`, `RocketsModule.forRoot`, or `createServer`.
