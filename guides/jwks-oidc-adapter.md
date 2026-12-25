@@ -202,12 +202,10 @@ import { petCreateSchema, petResponseSchema } from './pet.schemas';
       }),
       // The provider's claims are the app's to interpret; keep the mapping
       // pure and cheap — it runs on every authenticated request.
-      actor: {
-        metadata: (user) => ({
-          roles: user.claims?.roles ?? [],
-          tenant: user.claims?.tenant,
-        }),
-      },
+      rowScope: (user) => ({
+        roles: user.claims?.roles,
+        tenant: user.claims?.tenant,
+      }),
       resources: [
         defineResource({
           entity: PetEntity,
@@ -269,7 +267,7 @@ provider issued for any of its applications opens this API.
 
 ## 6. Where this stops
 
-- Nothing here authorizes. Roles arrive on `Actor.metadata`; deciding what
+- Nothing here authorizes. Roles arrive in the row scope; deciding what
   they may do is [access control](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md#5a-acl--access-control-on-resources-and-operations-issue-51)
   plus, for rows, a scope hook —
   see [unrestricted admin access](admin-unrestricted-access.md).

@@ -9,13 +9,23 @@ import {
 import {
   getDynamicRepositoryToken,
   RepoHook,
+  RowScopeCtx,
 } from '@concepta/nestjs-repository';
-import { AppContextHost, HooksCtx, Operation } from '@concepta/nestjs-core';
+import {
+  AppContextHost,
+  HooksCtx,
+  Operation,
+  OverlayImmutableException,
+} from '@concepta/nestjs-core';
 import { Test } from '@nestjs/testing';
 import { PathScopeGuard } from './path-scope.guard';
 import { EntityHook, PassthroughEntityHookBase } from '../hooks/entity-hook';
 import { ActorCtx } from '../interceptors/actor.overlay';
-import { getCrudContext } from '../../utils/get-actor.helper';
+import {
+  ROCKETS_ROW_SCOPE_TOKEN,
+  type RocketsRowScopeResolver,
+} from '../interceptors/row-scope.overlay';
+import { getCrudContext, getRowScope } from '../../utils/get-actor.helper';
 
 interface FakeParent {
   id: string;
@@ -114,11 +124,13 @@ describe('PathScopeGuard.canActivate', () => {
   async function buildGuard(
     parentHooks: readonly Type[] = [],
     parentSelect?: readonly string[],
+    rowScope?: RocketsRowScopeResolver,
+    { owner }: { readonly owner: boolean } = { owner: true },
   ): Promise<{ guard: PathScopeGuard; repo: FakeParentRepo }> {
     const Sub = PathScopeGuard.for(
       'petId',
       'pet',
-      'userId',
+      owner ? 'userId' : undefined,
       'id',
       parentHooks,
       parentSelect,
@@ -129,6 +141,9 @@ describe('PathScopeGuard.canActivate', () => {
       providers: [
         { provide: repoToken, useValue: repo },
         ...(parentHooks as Type[]),
+        ...(rowScope
+          ? [{ provide: ROCKETS_ROW_SCOPE_TOKEN, useValue: rowScope }]
+          : []),
         Sub,
       ],
     }).compile();
@@ -201,6 +216,59 @@ describe('PathScopeGuard.canActivate', () => {
     expect(forwarded?.with(ActorCtx)).toEqual({ id: 'u1', type: 'user' });
     // Hooks may inspect columns the pk-only projection would omit.
     expect(repo.lastOptions?.select).toBeUndefined();
+  });
+
+  // The guard runs before interceptors, so nothing else can put the row
+  // scope on the context it builds. Without it a tenant-scoped parent
+  // resolves to no tenant and every nested route answers 404.
+  it('forwards the row scope mapped from the user, immutable', async () => {
+    const { guard, repo } = await buildGuard(
+      [FakeParentHook],
+      undefined,
+      (user) => ({ dealerIds: user.claims?.dealers }),
+    );
+    const ctx = buildExecutionContext({
+      user: { id: 'u1', claims: { dealers: ['d1'] } },
+      params: { petId: 'p1' },
+    });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+
+    const forwarded = repo.lastOptions?.ctx as AppContextHost;
+    expect(getRowScope(forwarded)).toEqual({ dealerIds: ['d1'] });
+    expect(() =>
+      forwarded.defineOverlay(RowScopeCtx, { dealerIds: ['d2'] }),
+    ).toThrow(OverlayImmutableException);
+  });
+
+  it('forwards an empty row scope, not a missing one, without a user', async () => {
+    const { guard, repo } = await buildGuard(
+      [FakeParentHook],
+      undefined,
+      () => ({ dealerIds: ['d1'] }),
+      // With an owner check the guard would answer 401 first.
+      { owner: false },
+    );
+    const ctx = buildExecutionContext({ params: { petId: 'p1' } });
+    // The fake repository matches on the owner too, so it finds nothing.
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+
+    const forwarded = repo.lastOptions?.ctx as AppContextHost;
+    expect(forwarded.supports(RowScopeCtx)).toBe(true);
+    expect(getRowScope(forwarded)).toEqual({});
+  });
+
+  it('forwards no row scope when the app does not set `rowScope`', async () => {
+    const { guard, repo } = await buildGuard([FakeParentHook]);
+    const ctx = buildExecutionContext({
+      user: { id: 'u1' },
+      params: { petId: 'p1' },
+    });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+
+    const forwarded = repo.lastOptions?.ctx as AppContextHost;
+    expect(forwarded.supports(RowScopeCtx)).toBe(false);
   });
 
   // Without these own properties `getCrudContext(ctx)` returns undefined

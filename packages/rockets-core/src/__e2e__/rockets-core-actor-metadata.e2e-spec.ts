@@ -1,37 +1,49 @@
 /**
- * Token claims reaching a tenant resolver through `actor.metadata` (#119).
+ * Token claims reaching a tenant resolver through `rowScope` (#119).
  *
  * The auth adapter already puts the token's claims on the authenticated
- * user, but the actor overlay used to copy only the user id, so a
- * `TenantScopeHook` resolving tenants from `Actor.metadata` never saw
- * them and every scoped list came back empty. `actor.metadata` on the
- * module maps the user into the actor once per request.
+ * user, but a hook never sees the user, so a `TenantScopeHook` resolving
+ * tenants from a claim had nothing to read and every scoped list came back
+ * empty. `rowScope` on the module maps the user into the request's
+ * `RowScopeCtx`, which the resolver receives as `scope`.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
+  ExecutionContext,
   INestApplication,
   Injectable,
+  Provider,
   UnauthorizedException,
 } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, DataSource, Entity, PrimaryGeneratedColumn } from 'typeorm';
 import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
-import { withOpenApi } from '@concepta/nestjs-core';
+import {
+  ContextOverlayInterceptor,
+  getAppContext,
+  withOpenApi,
+} from '@concepta/nestjs-core';
+import { RowScopeCtx } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import { z } from 'zod';
-import type { Actor } from '../domain/interfaces/actor.interface';
+import type { AuthorizedUser } from '../domain/interfaces/auth-user.interface';
 import type {
   AuthAdapterInterface,
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { RocketsActorOptions } from '../infrastructure/config/interfaces/rockets-actor-options.interface';
+import { AuthPublic } from '../decorators/auth-public.decorator';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
-import { TenantScopeHook } from '../infrastructure/hooks/tenant-scope.hook';
+import {
+  TenantScopeHook,
+  type TenantIdsResolver,
+} from '../infrastructure/hooks/tenant-scope.hook';
+import { TenantStampHook } from '../infrastructure/hooks/tenant-stamp.hook';
+import type { RocketsRowScopeResolver } from '../infrastructure/interceptors/row-scope.overlay';
 import { defineResource } from '../infrastructure/resource/define-resource';
 import { defineSubResource } from '../infrastructure/resource/define-sub-resource';
 import { RocketsCoreModule } from '../rockets-core.module';
@@ -61,7 +73,7 @@ class ClaimsAuthAdapter implements AuthAdapterInterface {
   }
 }
 
-@Entity('actor_metadata_cars')
+@Entity('row_scope_cars')
 class CarEntity {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ type: 'varchar' }) name!: string;
@@ -84,9 +96,12 @@ function stringList(value: unknown): readonly string[] {
     : [];
 }
 
+const dealersFromScope: TenantIdsResolver = ({ scope }) =>
+  stringList(scope.dealerIds);
+
 const DealerScope = TenantScopeHook.for<CarEntity>(CarEntity, {
   tenantKey: 'dealerId',
-  resolve: (actor: Actor) => stringList(actor.metadata?.dealerIds),
+  resolve: dealersFromScope,
 });
 
 const carResource = defineResource<CarEntity>({
@@ -101,25 +116,68 @@ const carResource = defineResource<CarEntity>({
 });
 
 /**
- * Sub-resource case: the parent is tenant-scoped from `Actor.metadata`, and
- * `/dealers/:dealerId/cars` looks the parent up in a guard that runs before
- * the actor overlay. That guard has to build the actor the same way, or
- * the parent lookup never sees the claim.
+ * A public route over a tenant-scoped entity, with a resolver that would
+ * grant everyone `d1`. Only the hook's own "no actor, no rows" stands
+ * between an anonymous caller and the table.
  */
-@Entity('actor_metadata_dealers')
+@Entity('row_scope_listings')
+class ListingEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) name!: string;
+  @Column({ type: 'varchar' }) dealerId!: string;
+}
+
+const listingResponseSchema = withOpenApi(
+  z.object({ id: z.uuid(), name: z.string(), dealerId: z.string() }),
+  'ListingResponseDto',
+);
+
+const listingResource = defineResource<ListingEntity>({
+  key: 'listing',
+  entity: ListingEntity,
+  path: 'listings',
+  hooks: [
+    TenantScopeHook.for<ListingEntity>(ListingEntity, {
+      tenantKey: 'dealerId',
+      resolve: () => ['d1'],
+    }),
+  ],
+  operations: {
+    list: { output: listingResponseSchema, decorators: [AuthPublic()] },
+    read: { output: listingResponseSchema },
+  },
+});
+
+/**
+ * Sub-resource case: the parent is tenant-scoped from a claim, and
+ * `/dealers/:dealerId/cars` looks the parent up in a guard that runs before
+ * the row-scope overlay. That guard has to build the row scope the same way,
+ * or the parent lookup never sees the claim.
+ */
+@Entity('row_scope_dealers')
 class DealerEntity {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ type: 'varchar' }) name!: string;
   @Column({ type: 'varchar' }) tenantId!: string;
   // Typed only: `subResources` keys must name a property of the parent.
   cars?: DealerCarEntity[];
+  visits?: DealerVisitEntity[];
 }
 
-@Entity('actor_metadata_dealer_cars')
+@Entity('row_scope_dealer_cars')
 class DealerCarEntity {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ type: 'varchar' }) name!: string;
   @Column({ type: 'varchar' }) dealerId!: string;
+}
+
+/** Tenant-scoped itself, unlike `DealerCarEntity`, on top of its parent. */
+@Entity('row_scope_dealer_visits')
+class DealerVisitEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) note!: string;
+  @Column({ type: 'varchar' }) dealerId!: string;
+  @Column({ type: 'varchar' }) tenantId!: string;
 }
 
 const dealerCreateSchema = withOpenApi(
@@ -139,10 +197,24 @@ const dealerCarResponseSchema = withOpenApi(
   'DealerCarResponseDto',
 );
 
+const dealerVisitCreateSchema = withOpenApi(
+  z.object({ note: z.string() }),
+  'DealerVisitCreateDto',
+);
+const dealerVisitResponseSchema = withOpenApi(
+  z.object({ id: z.uuid(), note: z.string(), tenantId: z.string() }),
+  'DealerVisitResponseDto',
+);
+
 const TenantDealerScope = TenantScopeHook.for<DealerEntity>(DealerEntity, {
   tenantKey: 'tenantId',
-  resolve: (actor: Actor) => stringList(actor.metadata?.dealerIds),
+  resolve: dealersFromScope,
 });
+
+const visitScope = {
+  tenantKey: 'tenantId',
+  resolve: dealersFromScope,
+} as const;
 
 const dealerResource = defineResource<DealerEntity>({
   key: 'dealer',
@@ -150,6 +222,7 @@ const dealerResource = defineResource<DealerEntity>({
   path: 'dealers',
   hooks: [TenantDealerScope],
   operations: {
+    list: { output: dealerResponseSchema },
     read: { output: dealerResponseSchema },
     create: { input: dealerCreateSchema, output: dealerResponseSchema },
   },
@@ -167,21 +240,54 @@ const dealerResource = defineResource<DealerEntity>({
         },
       },
     }),
+    visits: defineSubResource<DealerVisitEntity>({
+      key: 'dealerVisit',
+      entity: DealerVisitEntity,
+      parentKey: 'dealerId',
+      owner: false,
+      hooks: [
+        TenantScopeHook.for<DealerVisitEntity>(DealerVisitEntity, visitScope),
+        TenantStampHook.for<DealerVisitEntity>(DealerVisitEntity, visitScope),
+      ],
+      operations: {
+        list: { output: dealerVisitResponseSchema },
+        create: {
+          input: dealerVisitCreateSchema,
+          output: dealerVisitResponseSchema,
+        },
+      },
+    }),
   },
 });
 
-const dealerMetadata: RocketsActorOptions = {
-  metadata: (user) =>
-    user.claims ? { dealerIds: user.claims.dealers } : undefined,
-};
+const dealerScope: RocketsRowScopeResolver = (user) =>
+  user.claims ? { dealerIds: user.claims.dealers } : undefined;
 
-async function bootApp(actor?: RocketsActorOptions): Promise<INestApplication> {
+/** An app that already attaches the overlay itself, as upstream documents. */
+@Injectable()
+class AppOwnedRowScopeOverlay extends ContextOverlayInterceptor {
+  readonly ref = RowScopeCtx;
+
+  attach(context: ExecutionContext): void {
+    const req = context.switchToHttp().getRequest<{ user?: AuthorizedUser }>();
+    getAppContext(req).defineOverlay(
+      this.ref,
+      { dealerIds: req.user?.claims?.dealers },
+      { immutable: true },
+    );
+  }
+}
+
+async function bootApp(
+  rowScope?: RocketsRowScopeResolver,
+  appProviders: Provider[] = [],
+): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [
       TypeOrmModule.forRoot({
         type: 'better-sqlite3',
         database: ':memory:',
-        entities: [CarEntity],
+        entities: [CarEntity, ListingEntity],
         synchronize: true,
         dropSchema: true,
       }),
@@ -189,12 +295,15 @@ async function bootApp(actor?: RocketsActorOptions): Promise<INestApplication> {
         auth: defineAuthAdapter(ClaimsAuthAdapter),
         providers: [ClaimsAuthAdapter],
         repository: TypeOrmRepositoryModule,
-        resources: [carResource],
-        ...(actor ? { actor } : {}),
+        resources: [carResource, listingResource],
+        ...(rowScope ? { rowScope } : {}),
         global: true,
       }),
     ],
-    providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
+    providers: [
+      { provide: APP_GUARD, useClass: AuthServerGuard },
+      ...appProviders,
+    ],
   }).compile();
   const app = moduleRef.createNestApplication();
   await app.init();
@@ -218,12 +327,12 @@ function dealersIn(body: { data: { dealerId: string }[] }): string[] {
   return body.data.map((row) => row.dealerId);
 }
 
-describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)', () => {
-  describe('with actor.metadata', () => {
+describe('rowScope carries token claims to the tenant resolver (e2e, #119)', () => {
+  describe('with rowScope', () => {
     let app: INestApplication;
 
     beforeAll(async () => {
-      app = await bootApp(dealerMetadata);
+      app = await bootApp(dealerScope);
       await seed(app);
     }, 30000);
 
@@ -252,9 +361,27 @@ describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)
         .expect(200);
       expect(u3.body.data).toEqual([]);
     });
+
+    it('returns no rows to an anonymous caller, whatever the resolver grants', async () => {
+      const listing = await app
+        .get(DataSource)
+        .getRepository(ListingEntity)
+        .save({ name: 'listed', dealerId: 'd1' });
+
+      // The row is there, and the resolver grants it to anyone with an actor.
+      await request(app.getHttpServer())
+        .get(`/listings/${listing.id}`)
+        .set('Authorization', 'Bearer u3')
+        .expect(200);
+
+      const anonymous = await request(app.getHttpServer())
+        .get('/listings')
+        .expect(200);
+      expect(anonymous.body.data).toEqual([]);
+    });
   });
 
-  describe('without actor.metadata', () => {
+  describe('without rowScope', () => {
     let app: INestApplication;
 
     beforeAll(async () => {
@@ -267,13 +394,44 @@ describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)
     });
 
     // The gap the option closes: the claim is on the user, but nothing
-    // copies it to the actor, so the resolver sees no dealers.
+    // copies it to the row scope, so the resolver sees no dealers.
     it('never shows the resolver the claim', async () => {
       const u1 = await request(app.getHttpServer())
         .get('/cars')
         .set('Authorization', 'Bearer u1')
         .expect(200);
       expect(u1.body.data).toEqual([]);
+    });
+  });
+
+  // `RowScopeCtx` belongs to upstream, so an app may attach it itself. Core
+  // must not register a second, competing overlay unless `rowScope` asks.
+  describe('without rowScope, in an app that attaches its own RowScopeCtx', () => {
+    let app: INestApplication;
+
+    beforeAll(async () => {
+      app = await bootApp(undefined, [
+        { provide: APP_INTERCEPTOR, useClass: AppOwnedRowScopeOverlay },
+      ]);
+      await seed(app);
+    }, 30000);
+
+    afterAll(async () => {
+      if (app) await app.close();
+    });
+
+    it('boots, serves requests and scopes rows by the overlay of the app', async () => {
+      const u1 = await request(app.getHttpServer())
+        .get('/cars')
+        .set('Authorization', 'Bearer u1')
+        .expect(200);
+      expect(dealersIn(u1.body)).toEqual(['d1']);
+
+      const u3 = await request(app.getHttpServer())
+        .get('/cars')
+        .set('Authorization', 'Bearer u3')
+        .expect(200);
+      expect(u3.body.data).toEqual([]);
     });
   });
 
@@ -288,7 +446,7 @@ describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)
           TypeOrmModule.forRoot({
             type: 'better-sqlite3',
             database: ':memory:',
-            entities: [DealerEntity, DealerCarEntity],
+            entities: [DealerEntity, DealerCarEntity, DealerVisitEntity],
             synchronize: true,
             dropSchema: true,
           }),
@@ -297,7 +455,7 @@ describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)
             providers: [ClaimsAuthAdapter],
             repository: TypeOrmRepositoryModule,
             resources: [dealerResource],
-            actor: dealerMetadata,
+            rowScope: dealerScope,
             global: true,
           }),
         ],
@@ -348,6 +506,47 @@ describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)
         .get(`/dealers/${otherDealer}/cars`)
         .set('Authorization', 'Bearer u1')
         .expect(404);
+    });
+
+    // An empty list is a 200, so losing the claims anywhere on the way to
+    // the resolver looks like a working request with nothing to show. These
+    // assert that the rows are THERE, on the two routes that build the row
+    // scope separately: the interceptor's and, for the parent, the guard's.
+    it('returns rows from a tenant-scoped list for a user with claims', async () => {
+      const dealers = await request(app.getHttpServer())
+        .get('/dealers')
+        .set('Authorization', 'Bearer u1')
+        .expect(200);
+      expect(dealers.body.data).not.toHaveLength(0);
+      expect(dealers.body.data).toEqual([
+        { id: ownDealer, name: 'own', tenantId: 'd1' },
+      ]);
+    });
+
+    it('returns rows from a tenant-scoped list through a parent route', async () => {
+      await request(app.getHttpServer())
+        .post(`/dealers/${ownDealer}/visits`)
+        .set('Authorization', 'Bearer u1')
+        .send({ note: 'mine' })
+        .expect(201);
+      // Under the same parent, for another tenant. Without it an unscoped
+      // nested list would pass too.
+      await app
+        .get(DataSource)
+        .getRepository(DealerVisitEntity)
+        .save({ note: 'theirs', dealerId: ownDealer, tenantId: 'd2' });
+
+      const visits = await request(app.getHttpServer())
+        .get(`/dealers/${ownDealer}/visits`)
+        .set('Authorization', 'Bearer u1')
+        .expect(200);
+      expect(visits.body.data).not.toHaveLength(0);
+      expect(
+        visits.body.data.map((row: { note: string; tenantId: string }) => [
+          row.note,
+          row.tenantId,
+        ]),
+      ).toEqual([['mine', 'd1']]);
     });
   });
 });

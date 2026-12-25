@@ -130,10 +130,10 @@ Firebase adapter differs by design: roles come from a token custom claim with no
 DB round-trip.
 
 Where a real deployment needs a tenant, it attaches one as **application-level
-data**: `Actor.metadata` is an explicit free-form bag documented to carry
-"tenant id, impersonation chain, source channel" without forcing a new field
-into every call site. Tenancy is a *consumer* concern that Rockets accommodates
-but does not implement.
+data**: the `rowScope` module option maps the authenticated user to the values
+rows are scoped by, and core attaches them to the request as the immutable
+`RowScopeCtx`. Tenancy is a *consumer* concern that Rockets accommodates but
+does not implement.
 
 **Shared identity across micro apps.** The enterprise shape is **Stargate**, a
 workflow/orchestration platform (n8n-like) that provisions micro apps. The
@@ -395,7 +395,8 @@ correct.
    depend on route config. I've told auditors to require a concrete reachable
    route before filing it; say the word and I'll invert that.
 
-7. **Tenancy is a seam, not a feature.** `Actor.metadata` is the documented
-   place for a tenant id, but nothing populates or reads it. If tenancy is on
+7. **Tenancy is a seam, not a feature.** The `rowScope` option is the
+   documented place for a tenant id, and only `TenantScopeHook` and
+   `TenantStampHook` read it, when an app declares them. If tenancy is on
    the roadmap this doc should say so; today it tells auditors tenancy is out
    of scope.

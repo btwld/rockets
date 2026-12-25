@@ -63,10 +63,11 @@ export const petResponseSchema = withOpenApi(
 );
 ```
 
-## 3. Roles reach the actor
+## 3. Roles reach the hook
 
-A hook sees an `Actor`, not the request — so the roles have to be mapped
-across explicitly. Nothing does it for you.
+A hook sees who is asking (`Actor`, an id and a type), not the user or the
+request — so the roles have to be mapped into the row scope explicitly.
+Nothing does it for you.
 
 ```typescript
 // src/auth/jwt.adapter.ts
@@ -129,6 +130,7 @@ import {
   Where,
   defineHook,
   getActor,
+  getRowScope,
   type EntityHookContext,
 } from '@concepta/rockets-core';
 import { PetEntity } from './pet.entity';
@@ -136,11 +138,11 @@ import { PetEntity } from './pet.entity';
 /** App policy, in app code: which role sees everything. */
 const ADMIN_ROLE = 'admin';
 
-// `getActor(ctx)`, never `ctx.actor`: the actor is an overlay on the
-// context, so the plain field is always undefined and every caller would
-// look like an administrator of nothing.
+// `getRowScope(ctx)`, never a plain field on `ctx`: the row scope is an
+// overlay on the context, so the field is always undefined and every caller
+// would look like an administrator of nothing.
 function isAdmin(ctx?: EntityHookContext): boolean {
-  const roles = getActor(ctx)?.metadata?.roles;
+  const { roles } = getRowScope(ctx);
   return Array.isArray(roles) && roles.includes(ADMIN_ROLE);
 }
 
@@ -213,8 +215,8 @@ import { petCreateSchema, petResponseSchema } from './pet.schemas';
         // and DROPS columns to match entities — use migrations there.
         synchronize: true,
       }),
-      // The hook reads roles off the actor, so map them here.
-      actor: { metadata: (user) => ({ roles: user.claims?.roles ?? [] }) },
+      // The hook reads roles from the row scope, so map them here.
+      rowScope: (user) => ({ roles: user.claims?.roles }),
       resources: [
         defineResource({
           entity: PetEntity,

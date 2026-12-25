@@ -24,7 +24,6 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { Actor } from '../domain/interfaces/actor.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
@@ -72,7 +71,7 @@ const SHELTER_MEMBERSHIP: Readonly<Record<string, readonly string[]>> = {
 
 const ShelterScope = TenantScopeHook.for<PetEntity>(PetEntity, {
   tenantKey: 'shelterId',
-  resolve: (actor: Actor) => SHELTER_MEMBERSHIP[actor.id] ?? [],
+  resolve: ({ actor }) => SHELTER_MEMBERSHIP[actor.id] ?? [],
 });
 
 const petResource = defineResource<PetEntity>({

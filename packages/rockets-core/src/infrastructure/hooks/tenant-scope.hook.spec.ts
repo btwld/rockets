@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'vitest';
 import type { PlainLiteralObject } from '@nestjs/common';
 import type { OverlayRef } from '@concepta/nestjs-core';
-import { Where } from '@concepta/nestjs-repository';
-import { TenantScopeHook } from './tenant-scope.hook';
+import { RowScopeCtx, Where } from '@concepta/nestjs-repository';
+import { TenantScopeHook, type TenantIdsResolver } from './tenant-scope.hook';
 import { getEntityHookBinding } from './entity-hook';
 import { ActorCtx } from '../interceptors/actor.overlay';
 import type { EntityHookContext } from './entity-hook';
@@ -38,7 +38,10 @@ const denyAll = Where.and(
 const failOpenEmptyIn = Where.in<Pet>('shelterId', []);
 
 function fakeCtx(
-  args: { actor?: { id: string; type: 'user' } } = {},
+  args: {
+    actor?: { id: string; type: 'user' };
+    scope?: Record<string, unknown>;
+  } = {},
 ): EntityHookContext {
   const ctx = {
     entity: 'pet',
@@ -48,9 +51,10 @@ function fakeCtx(
     operation: 'list',
     action: 'read',
     supports: (ref: OverlayRef<string, PlainLiteralObject, unknown[]>) =>
-      ref === ActorCtx,
+      ref === ActorCtx || (ref === RowScopeCtx && args.scope !== undefined),
     with: (ref: OverlayRef<string, PlainLiteralObject, unknown[]>) => {
       if (ref === ActorCtx) return args.actor;
+      if (ref === RowScopeCtx) return args.scope;
       return undefined;
     },
   };
@@ -158,6 +162,50 @@ describe('TenantScopeHook.for() factory', () => {
       const result = await instance.beforeFindOne({}, ctx);
 
       expect(result.where).toEqual(Where.in<Pet>('shelterId', ['s1', 's2']));
+    });
+  });
+
+  describe('runtime behaviour — what resolve() receives', () => {
+    const resolve = vi.fn<TenantIdsResolver>(() => ['s1']);
+
+    beforeEach(() => resolve.mockClear());
+
+    function hook() {
+      const Hook = TenantScopeHook.for<Pet>(PetEntity, {
+        tenantKey: 'shelterId',
+        resolve,
+      });
+      return new Hook();
+    }
+
+    it('the row scope and the actor', async () => {
+      const actor = { id: 'u1', type: 'user' as const };
+      await hook().beforeFindOne(
+        {},
+        fakeCtx({ actor, scope: { shelterIds: ['s1'] } }),
+      );
+
+      expect(resolve).toHaveBeenCalledExactlyOnceWith({
+        scope: { shelterIds: ['s1'] },
+        actor,
+      });
+    });
+
+    it('an empty row scope when the context carries none', async () => {
+      const actor = { id: 'u1', type: 'user' as const };
+      await hook().beforeFindOne({}, fakeCtx({ actor }));
+
+      expect(resolve).toHaveBeenCalledExactlyOnceWith({ scope: {}, actor });
+    });
+
+    it('nothing at all without an actor, even when a row scope is present', async () => {
+      const result = await hook().beforeFindOne(
+        {},
+        fakeCtx({ scope: { shelterIds: ['s1'] } }),
+      );
+
+      expect(resolve).not.toHaveBeenCalled();
+      expect(result.where).toEqual(denyAll);
     });
   });
 

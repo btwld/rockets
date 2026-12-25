@@ -4,14 +4,14 @@ Every file here is compiled and booted by `yarn docs:check`, and the routes
 it describes are exercised with real requests. Copy it in order.
 
 What you get: an external identity provider issues the token, its claims
-become the actor's tenant list, rows are filtered and stamped by that list,
+become the request's tenant list, rows are filtered and stamped by that list,
 access control decides who may call what, and a boot-time policy refuses to
 start if any route is left unguarded.
 
 | Layer | Who owns it |
 | --- | --- |
 | Token → user | your `AuthAdapterInterface` |
-| User → `Actor.metadata` | `actor.metadata` on the module |
+| User → row scope | `rowScope` on the module |
 | Rows in, rows out | `TenantStampHook` + `TenantScopeHook` |
 | Who may call what | `accessControl` + grants |
 | Nothing unguarded ships | `routePolicy` |
@@ -122,8 +122,8 @@ export class JwtAdapter implements AuthAdapterInterface {
           id: payload.sub,
           sub: payload.sub,
           email: payload.email,
-          // Keep the raw claims. `Actor` is transport-agnostic and will not
-          // see them unless `actor.metadata` maps them across.
+          // Keep the raw claims. A hook never sees the user, so it will not
+          // see them unless `rowScope` maps them across.
           claims: {
             // A provider that sends no tenant claim gets the demo shelter, so
             // this guide runs before you wire a real IdP. Delete the fallback
@@ -142,38 +142,34 @@ export class JwtAdapter implements AuthAdapterInterface {
 export const jwtAuth = defineAuthAdapter(JwtAdapter);
 ```
 
-## 4. Claims become the actor's tenants
+## 4. Claims become the row scope
 
-A hook receives an `Actor`, never the request. `actor.metadata` is the only
-bridge, and without it a tenant resolver sees nothing — which is why a
-scoped list comes back empty when this option is missing.
+A hook never receives the request or the user. `rowScope` is the bridge: what
+it returns is the `scope` a tenant resolver receives. Without it the resolver
+sees nothing — which is why a scoped list comes back empty when this option
+is missing.
 
 ```typescript
 // src/tenant.ts
-import type { Actor } from '@concepta/rockets-core';
-import type { AuthorizedUser } from '@concepta/rockets-core';
+import type {
+  RocketsRowScopeResolver,
+  TenantIdsResolver,
+} from '@concepta/rockets-core';
 
 /** Runs on every authenticated request — keep it a pure, cheap mapping. */
-export function actorMetadata(
-  user: AuthorizedUser,
-): Readonly<Record<string, unknown>> {
-  return {
-    shelters: user.claims?.shelters ?? [],
-    roles: user.claims?.roles ?? [],
-  };
-}
+export const rowScope: RocketsRowScopeResolver = (user) => ({
+  shelters: user.claims?.shelters,
+});
 
 /** The resolver both tenant hooks call. Fails closed: no claim, no rows. */
-export function sheltersFor(actor: Actor): readonly string[] {
-  const shelters = actor.metadata?.shelters;
+export const sheltersFor: TenantIdsResolver = ({ scope }) => {
+  const { shelters } = scope;
   return Array.isArray(shelters) ? (shelters as readonly string[]) : [];
-}
-
-export function rolesFor(actor: Actor): readonly string[] {
-  const roles = actor.metadata?.roles;
-  return Array.isArray(roles) ? (roles as readonly string[]) : [];
-}
+};
 ```
+
+A resolver also receives `actor`, for an app that keeps memberships in a
+table instead of the token and looks them up by user id.
 
 ## 5. Access control: who may call what
 
@@ -210,7 +206,7 @@ export class AcService implements AccessControlServiceInterface {
 
 ## 6. Wire it
 
-Four things happen here and each one is load-bearing: the actor mapping, the
+Four things happen here and each one is load-bearing: the row scope, the
 two tenant hooks, the grant, and the policy that refuses to boot an
 unguarded route.
 
@@ -230,7 +226,7 @@ import { AcService, acRules } from './access-control';
 import { JwtAdapter, jwtAuth } from './auth/jwt.adapter';
 import { PetEntity } from './pet.entity';
 import { petCreateSchema, petResponseSchema } from './pet.schemas';
-import { actorMetadata, sheltersFor } from './tenant';
+import { rowScope, sheltersFor } from './tenant';
 
 // One resolver, two hooks: the stamp writes the tenant on create, the scope
 // filters every read. Bind both to the entity — an unbound hook fires for
@@ -258,9 +254,9 @@ const ShelterScope = TenantScopeHook.for<PetEntity>(PetEntity, {
         // and DROPS columns to match entities — use migrations there.
         synchronize: true,
       }),
-      // Without this the hooks' resolver sees an actor with an id and
-      // nothing else, and every scoped list comes back empty.
-      actor: { metadata: actorMetadata },
+      // Without this the hooks' resolver sees an empty scope, and every
+      // scoped list comes back empty.
+      rowScope,
       accessControl: {
         service: new AcService(),
         settings: { rules: acRules },
@@ -336,8 +332,8 @@ if (require.main === module) void bootstrap();
 - Its rejections are Rockets exceptions. Register
   `RocketsCoreExceptionsFilter` in the app, or a `403` from the stamp hook
   reaches the client as `500`.
-- The actor mapping runs again for the parent lookup on a sub-resource
-  route, so keep it pure and cheap.
+- `rowScope` runs again for the parent lookup on a sub-resource route, so
+  keep it pure and cheap.
 - Database-level enforcement (a tenant that survives a hand-written query)
   is a different tool: see
   [Row-level security](row-level-security.md).

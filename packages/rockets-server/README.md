@@ -585,7 +585,8 @@ the following advanced seams from `@concepta/rockets-core` directly:
   types such as `OperationResource` / `OperationResourceDefinition`. Prefer
   `operationResource` from `@concepta/rockets-core/zod` for Zod authoring.
 - Context/CRUD internals: `ActorOverlay`, `AppContextHost`, `AppContextLike`,
-  `AuthUserCtx`, `AuthUserContextOverlay`, `getAppContext`,
+  `AuthUserCtx`, `AuthUserContextOverlay`, `getAppContext`, `getRowScope`,
+  `RowScopeCtx`, `RocketsRowScopeResolver`,
   `CrudCommandHandlerBase`, `CrudQueryHandlerBase`, `CrudCommandInterface`,
   `CrudQueryInterface`, `ByIdInterface`, `CreateOneInterface`,
   `UpdateOneInterface`, `RemoveOneInterface`, and `InjectCrudAdapter`.
