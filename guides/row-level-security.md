@@ -17,7 +17,7 @@ the Postgres side is spelled out below it.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core jsonwebtoken reflect-metadata rxjs zod
 ```
@@ -156,7 +156,7 @@ import {
   getRowScope,
   type EntityHookContext,
 } from '@concepta/rockets-core';
-import type { EntityManager } from 'typeorm';
+import { EntityManager } from 'typeorm';
 import { PetEntity } from './pet.entity';
 
 /** Dialects whose session variables this hook knows how to set. */
@@ -182,11 +182,17 @@ async function applyTenantSession(ctx?: EntityHookContext): Promise<void> {
   }
 
   const { trx } = host.with(TrxCtx);
-  // Key shape: `typeorm:<data source name>`; the Firestore adapter
-  // registers `firestore:default`.
-  const transaction = await trx.getOrStart('typeorm:default');
-  // `getClient<T = unknown>()` by contract — you name the client.
-  const manager = transaction.getClient<EntityManager>();
+  // Key shape: `typeorm-<family>:<data source name>` — `typeorm-postgres`
+  // on Postgres, `typeorm-sqlite` for both SQLite drivers. The Firestore
+  // adapter registers `firestore:default:<project>/<database>`.
+  const transaction = await trx.getOrStart(
+    usesPostgres ? 'typeorm-postgres:default' : 'typeorm-sqlite:default',
+  );
+  // `getClient()` returns `unknown`: check the client you expect.
+  const manager = transaction.getClient();
+  if (!(manager instanceof EntityManager)) {
+    throw new Error('RLS needs a TypeORM EntityManager.');
+  }
 
   if (usesPostgres) {
     // `true` scopes it to this transaction, so the pooled connection is
@@ -337,5 +343,5 @@ set.
   [Multi-tenant end to end](multi-tenant.md). RLS is the floor, not a
   replacement — it cannot produce a `404` instead of an empty list, and it
   cannot stamp a tenant on write.
-- The transaction key (`typeorm:default`) is a string built by the adapter,
-  and nothing types it against the adapters in play.
+- The transaction key (`typeorm-postgres:default`) is a string built by
+  the adapter, and nothing types it against the adapters in play.

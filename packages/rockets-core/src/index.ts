@@ -102,19 +102,21 @@ export {
   AuthUserCtx,
 } from '@concepta/nestjs-authentication';
 
-// Actor overlay (transport-agnostic identity of "who" performed the op)
+// Actor: upstream's transport-agnostic "who is acting" — a role actor
+// (`userId`, `roles`) or a system actor (`name`).
 export type {
   Actor,
-  ActorType,
-  ActorContext,
-  WithActor,
-} from './domain/interfaces/actor.interface';
+  RoleActorInterface,
+  SystemActorInterface,
+} from '@concepta/nestjs-core';
+export { ActorCtx, frozenActor } from '@concepta/nestjs-core';
 export {
-  ActorCtx,
-  ActorOverlay,
-} from './infrastructure/interceptors/actor.overlay';
+  rocketsActorResolver,
+  userToActor,
+} from './infrastructure/actor/user-to-actor';
 export {
   getActor,
+  getActorUserId,
   getCrudContext,
   getRowScope,
 } from './utils/get-actor.helper';
@@ -189,14 +191,12 @@ export type {
 
 // Repository persistence interfaces
 export type { RepositoryPersistenceConfig } from './domain/interfaces/repository-persistence.interface';
-export type { RepositoryBootstrap } from './domain/interfaces/repository-bootstrap.interface';
-export { isRepositoryBootstrap } from './domain/interfaces/repository-bootstrap.interface';
 
 // Repository abstraction primitives — re-exported so downstream layers
 // (`rockets`, `rockets-server-auth`) consume the persistence contract through
 // core and never depend on `@concepta/rockets-repository` directly.
 export type {
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   RepositoryInterface,
   // The `Where.*` builder result types. Without these, a feature package
   // that lets TypeScript INFER a filter's type emits
@@ -343,6 +343,10 @@ export type {
   RocketsAccessControlConfig,
 } from './infrastructure/config/interfaces/rockets-core-options-extras.interface';
 export { buildAccessControlImport } from './infrastructure/access-control/build-access-control-import';
+export {
+  AccessControlExempt,
+  ROCKETS_ACL_EXEMPT_METADATA,
+} from './infrastructure/access-control/access-control-exempt.decorator';
 export type { RocketsCoreSettingsInterface } from './infrastructure/config/interfaces/rockets-core-settings.interface';
 
 // User entity contracts
@@ -397,7 +401,7 @@ export type {
   CrudCommandInterface,
   CrudQueryInterface,
   ErrorDetails,
-  RocketsRepositoryModuleInterface,
+  RocketsRepositoryAdapterInterface,
   SchemaEntityCompiler,
   SchemaEntityCompilerOptions,
   SwaggerUiOptionsInterface,

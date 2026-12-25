@@ -22,28 +22,22 @@
         "signature": "export declare abstract class AbstractUpsertUserMetadataHandler implements ICommandHandler<UpsertUserMetadataCommand, UserMetadataEntityInterface> {\n    abstract execute(command: UpsertUserMetadataCommand): Promise<UserMetadataEntityInterface>;\n}"
       },
       {
-        "name": "Actor",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface Actor {\n    readonly id: string;\n    readonly type: ActorType;\n}"
+        "name": "AccessControlExempt",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function AccessControlExempt(reason: string): ClassDecorator & MethodDecorator;"
       },
       {
-        "name": "ActorContext",
+        "name": "Actor",
         "kind": "type",
         "runtime": false,
-        "signature": "export type ActorContext = PlainLiteralObject & WithActor;"
+        "signature": "export type Actor = RoleActorInterface | SystemActorInterface;"
       },
       {
         "name": "ActorCtx",
         "kind": "value",
         "runtime": true,
         "signature": "ActorCtx: OverlayRef<\"withActor\", Actor, [\n]>"
-      },
-      {
-        "name": "ActorType",
-        "kind": "type",
-        "runtime": false,
-        "signature": "export type ActorType = 'user' | 'system' | 'service';"
       },
       {
         "name": "AppContextInterface",
@@ -79,7 +73,7 @@
         "name": "AuthPublic",
         "kind": "value",
         "runtime": true,
-        "signature": "AuthPublic: (options?: AuthPublicOptions) => import(\"@nestjs/common\").CustomDecorator<string>"
+        "signature": "AuthPublic: (options?: AuthPublicOptions) => ReturnType<typeof applyDecorators>"
       },
       {
         "name": "AuthRequest",
@@ -127,7 +121,7 @@
         "name": "CrudResource",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface CrudResource<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly kind: ResourceKind.Crud;\n    readonly acl: ResourceAclPlan;\n    readonly core: RocketsResourceConfig;\n    readonly persistence: {\n        readonly module?: RepositoryModuleInterface;\n        readonly entity: RepositoryProviderOptions<E>;\n    };\n    readonly meta: {\n        readonly key: string;\n        readonly entityClass: new () => E;\n        readonly relations: ReadonlyArray<ResourceRelationEntry<E>>;\n        readonly hooks: ReadonlyArray<Type>;\n    };\n    readonly subResources?: ReadonlyArray<CrudResource<PlainLiteralObject>>;\n}"
+        "signature": "export interface CrudResource<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly kind: ResourceKind.Crud;\n    readonly acl: ResourceAclPlan;\n    readonly core: RocketsResourceConfig;\n    readonly persistence: {\n        readonly module?: RepositoryAdapterInterface;\n        readonly entity: RepositoryProviderOptions<E>;\n    };\n    readonly meta: {\n        readonly key: string;\n        readonly entityClass: new () => E;\n        readonly relations: ReadonlyArray<ResourceRelationEntry<E>>;\n        readonly hooks: ReadonlyArray<Type>;\n    };\n    readonly subResources?: ReadonlyArray<CrudResource<PlainLiteralObject>>;\n}"
       },
       {
         "name": "Ctx",
@@ -217,7 +211,7 @@
         "name": "ModuleResourceEntityEntry",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly collection?: string;\n}"
+        "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly collection?: string;\n}"
       },
       {
         "name": "OwnerScopeHook",
@@ -256,34 +250,28 @@
         "signature": "export interface RelationOptions {\n    readonly federated?: boolean;\n    readonly distinctFilter?: WhereCondition<PlainLiteralObject>;\n    readonly include?: 'default' | 'never';\n}"
       },
       {
-        "name": "RepositoryBootstrap",
+        "name": "RepositoryAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryBootstrap extends RepositoryModuleInterface {\n    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;\n}"
+        "signature": "export interface RepositoryAdapterInterface<Options extends RepositoryProviderOptions = RepositoryProviderOptions, AdapterOptions extends PlainLiteralObject = PlainLiteralObject> {\n    readonly name: string;\n    register(entities: Options[], options?: AdapterOptions): DynamicRepositoryModule;\n}"
       },
       {
         "name": "RepositoryInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryInterface<Entity extends PlainLiteralObject> {\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    find(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    findOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    count(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    findAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    create(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    createMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    update(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    upsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    replace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    delete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    deleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    softDelete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    restore(entity: Entity, options?: RepositoryRestoreOptions<Entity>): Promise<Entity>;\n    transform(entityLike: DeepPartial<Entity>): Entity;\n    merge(mergeIntoEntity: Entity, ...entityLikes: DeepPartial<Entity>[]): Entity;\n    prepare(dto: DeepPartial<Entity>): Entity | undefined;\n}"
+        "signature": "export interface RepositoryInterface<Entity extends PlainLiteralObject> {\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    find(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    findOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    count(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    findAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    create(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    createMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    update(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions): Promise<Entity>;\n    upsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    replace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions): Promise<Entity>;\n    delete(entity: Entity, options?: RepositoryDeleteOneOptions): Promise<Entity>;\n    deleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    softDelete(entity: Entity, options?: RepositoryDeleteOneOptions): Promise<Entity>;\n    restore(entity: Entity, options?: RepositoryRestoreOptions): Promise<Entity>;\n}"
       },
       {
         "name": "RepositoryModule",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RepositoryModule extends RepositoryModuleClass {\n    static forFeature(options: RepositoryFeatureOptions): DynamicModule;\n}"
-      },
-      {
-        "name": "RepositoryModuleInterface",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface RepositoryModuleInterface {\n    readonly name: string;\n    forFeature(entities: RepositoryProviderOptions[]): DynamicRepositoryModule;\n}"
+        "signature": "export declare class RepositoryModule {\n    static forRoot<const Adapters extends readonly RepositoryAdapterInterface[]>(options: RepositoryRootOptions<Adapters>): DynamicModule;\n    static forRootAsync<const Adapters extends readonly RepositoryAdapterInterface[]>(options: RepositoryRootAsyncOptions<Adapters>): DynamicModule;\n    static forFeature(keys: string[]): DynamicModule;\n}"
       },
       {
         "name": "RepositoryPersistenceConfig",
         "kind": "type",
         "runtime": false,
-        "signature": "export type RepositoryPersistenceConfig = Parameters<typeof RepositoryModule.forFeature>[0];"
+        "signature": "export type RepositoryPersistenceConfig = RepositoryAdapterRegistration;"
       },
       {
         "name": "ResourceDeleteOperationConfig",
@@ -373,7 +361,7 @@
         "name": "RocketsCoreOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
+        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsCoreOptionsInterface",
@@ -409,7 +397,7 @@
         "name": "RocketsOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsOptionsExtrasInterface extends Pick<DynamicModule, 'global' | 'controllers'> {\n    enableGlobalGuard?: boolean;\n    disableController?: DisableControllerOptionsInterface;\n    auth?: RocketsAuthOption;\n    userMetadata?: RocketsUserMetadataConfig;\n    repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    handlers?: {\n        upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    resources?: ReadonlyArray<ResourceInput>;\n    accessControl?: RocketsAccessControlConfig;\n    routePolicy?: RoutePolicy;\n    rowScope?: RocketsRowScopeResolver;\n}"
+        "signature": "export interface RocketsOptionsExtrasInterface extends Pick<DynamicModule, 'global' | 'controllers'> {\n    enableGlobalGuard?: boolean;\n    disableController?: DisableControllerOptionsInterface;\n    auth?: RocketsAuthOption;\n    userMetadata?: RocketsUserMetadataConfig;\n    repository?: RepositoryAdapterInterface;\n    handlers?: {\n        upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    resources?: ReadonlyArray<ResourceInput>;\n    accessControl?: RocketsAccessControlConfig;\n    routePolicy?: RoutePolicy;\n    rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsOptionsInterface",
@@ -418,16 +406,16 @@
         "signature": "export interface RocketsOptionsInterface {\n    settings?: RocketsSettingsInterface;\n    swagger?: SwaggerUiOptionsInterface;\n}"
       },
       {
-        "name": "RocketsRepositoryModuleInterface",
+        "name": "RocketsRepositoryAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
       },
       {
         "name": "RocketsResourceDefinition",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryModuleInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}"
+        "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryAdapterInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}"
       },
       {
         "name": "RocketsSubResourceDefinition",
@@ -445,7 +433,13 @@
         "name": "RocketsUserMetadataConfig",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsUserMetadataConfig {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly updateSchema: z.ZodType;\n    readonly responseSchema: z.ZodType;\n    readonly repository?: RocketsRepositoryModuleInterface;\n}"
+        "signature": "export interface RocketsUserMetadataConfig {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly updateSchema: z.ZodType;\n    readonly responseSchema: z.ZodType;\n    readonly repository?: RocketsRepositoryAdapterInterface;\n}"
+      },
+      {
+        "name": "RoleActorInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RoleActorInterface {\n    kind: 'role';\n    roles: readonly string[];\n    userId?: ReferenceId;\n}"
       },
       {
         "name": "SchemaEntityCompiler",
@@ -464,6 +458,12 @@
         "kind": "class",
         "runtime": true,
         "signature": "export declare class SwaggerUiService {\n    protected readonly settings: SwaggerUiSettingsInterface;\n    protected readonly documentBuilder: DocumentBuilder;\n    constructor(settings: SwaggerUiSettingsInterface, documentBuilder: DocumentBuilder);\n    builder(): DocumentBuilder;\n    createDocument(app: INestApplication, documentOptions?: SwaggerDocumentOptions): OpenAPIObject;\n    setup(app: INestApplication): void;\n}"
+      },
+      {
+        "name": "SystemActorInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface SystemActorInterface {\n    kind: 'system';\n    name: string;\n}"
       },
       {
         "name": "USER_METADATA_MODULE_ENTITY_KEY",
@@ -547,19 +547,13 @@
         "name": "Where",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class Where<Entity extends PlainLiteralObject = PlainLiteralObject> {\n    static eq<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static ne<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static contains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static notContains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static starts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static notStarts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static ends<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static notEnds<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static in<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static notIn<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static isNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static notNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static between<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, from: unknown, to: unknown): WhereConditionPair<E>;\n    static never(): WhereNever;\n    static and(...conditions: WhereClause[]): WhereCompound;\n    static or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    static where(clause: WhereClause): {\n        where: WhereClause;\n    };\n    static for<E extends PlainLiteralObject>(): Where<E>;\n    static rel<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(relation: string, condition: C): C;\n    static relDot<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(dotField: string, condition: C): C;\n    eq(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    ne(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    contains(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    notContains(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    starts(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    notStarts(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    ends(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    notEnds(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    in(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    notIn(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    isNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    notNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    between(field: EntityColumn<Entity>, from: unknown, to: unknown): WhereConditionPair<Entity>;\n    never(): WhereNever;\n    and(...conditions: WhereClause[]): WhereCompound;\n    or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    rel<C extends WhereCondition<Entity> = WhereCondition<Entity>>(relation: string, condition: C): C;\n    relDot<C extends WhereCondition<Entity> = WhereCondition<Entity>>(dotField: string, condition: C): C;\n    where(clause: WhereClause): {\n        where: WhereClause;\n    };\n}"
-      },
-      {
-        "name": "WithActor",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface WithActor {\n    readonly actor?: Actor;\n}"
+        "signature": "export declare class Where<Entity extends PlainLiteralObject = PlainLiteralObject> {\n    static eq<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static ne<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static contains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static notContains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static starts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static notStarts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static ends<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static notEnds<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static in<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static notIn<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static isNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static notNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static between<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, from: unknown, to: unknown): WhereConditionPair<E>;\n    static never(): WhereNever;\n    static and(...conditions: WhereClause[]): WhereCompound;\n    static or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    static where(clause: WhereClause): {\n        where: WhereClause;\n    };\n    static for<E extends PlainLiteralObject>(): Where<E>;\n    static rel<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(relation: string, condition: C): C;\n    static relDot<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(dotField: string, condition: C): C;\n    eq(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    ne(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    contains(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    notContains(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    starts(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    notStarts(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    ends(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    notEnds(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    in(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    notIn(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    isNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    notNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    between(field: EntityColumn<Entity>, from: unknown, to: unknown): WhereConditionPair<Entity>;\n    never(): WhereNever;\n    and(...conditions: WhereClause[]): WhereCompound;\n    or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    rel<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(relation: string, condition: C): C;\n    relDot<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(dotField: string, condition: C): C;\n    where(clause: WhereClause): {\n        where: WhereClause;\n    };\n}"
       },
       {
         "name": "buildAppRegistrationPlan",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function buildAppRegistrationPlan(args: {\n    readonly resources: ReadonlyArray<ResourceInput>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly accessControl?: boolean;\n    readonly accessControlGuard?: boolean;\n    readonly enforceGrants?: boolean;\n}): AppRegistrationPlan;"
+        "signature": "export declare function buildAppRegistrationPlan(args: {\n    readonly resources: ReadonlyArray<ResourceInput>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly accessControl?: boolean;\n}): AppRegistrationPlan;"
       },
       {
         "name": "buildMeController",
@@ -610,10 +604,22 @@
         "signature": "export declare function extractBearerToken(request: AuthRequest): string | null;"
       },
       {
+        "name": "frozenActor",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function frozenActor(actor: Actor): Actor;"
+      },
+      {
         "name": "getActor",
         "kind": "function",
         "runtime": true,
         "signature": "export declare function getActor<T extends PlainLiteralObject>(context: T | undefined): Actor | undefined;"
+      },
+      {
+        "name": "getActorUserId",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function getActorUserId<T extends PlainLiteralObject>(context: T | undefined): string | undefined;"
       },
       {
         "name": "getCrudContext",
@@ -644,12 +650,6 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function isModuleResource(value: unknown): value is ModuleResource;"
-      },
-      {
-        "name": "isRepositoryBootstrap",
-        "kind": "function",
-        "runtime": true,
-        "signature": "export declare function isRepositoryBootstrap(value: unknown): value is RepositoryBootstrap;"
       },
       {
         "name": "isSubResourceDefinition",
@@ -686,6 +686,18 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function resolveRelationTarget(entry: ResourceRelationEntry): EntityConstructor;"
+      },
+      {
+        "name": "rocketsActorResolver",
+        "kind": "value",
+        "runtime": true,
+        "signature": "rocketsActorResolver: AccessActorResolverInterface"
+      },
+      {
+        "name": "userToActor",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function userToActor(user: AuthorizedUser): RoleActorInterface;"
       }
     ],
     "@concepta/rockets-adapter-firebase": [
@@ -911,13 +923,13 @@
         "name": "AccessControlContext",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AccessControlContext implements AccessControlContextInterface {\n    private readonly ctxArgs;\n    constructor(ctxArgs: AccessControlContextArgsInterface);\n    protected hasProp<K extends string>(obj: unknown, key: K): obj is Record<K, unknown>;\n    protected getProp(obj: unknown, prop: string): unknown;\n    getRequest(property?: string): unknown;\n    getUser(): unknown;\n    getQuery(): IQueryInfo;\n    getAccessControl(): AccessControl;\n    getExecutionContext(): ExecutionContext;\n}"
+        "signature": "export declare class AccessControlContext implements AccessControlContextInterface {\n    private readonly ctxArgs;\n    constructor(ctxArgs: AccessControlContextArgsInterface);\n    getContext(): PlainLiteralObject;\n    getActor(): Actor;\n    getQuery(): AccessQueryInterface;\n    getAbility(): AccessAbility;\n    getRequest(property?: string): unknown;\n    getExecutionContext(): ExecutionContext;\n}"
       },
       {
         "name": "AccessControlContextInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AccessControlContextInterface {\n    getRequest(property?: string): unknown;\n    getUser(): unknown;\n    getQuery(): IQueryInfo;\n    getAccessControl(): AccessControl;\n    getExecutionContext(): ExecutionContext;\n}"
+        "signature": "export interface AccessControlContextInterface {\n    getContext(): PlainLiteralObject;\n    getActor(): Actor;\n    getQuery(): AccessQueryInterface;\n    getAbility(): AccessAbility;\n    getRequest(property?: string): unknown;\n    getExecutionContext(): ExecutionContext;\n}"
       },
       {
         "name": "AccessControlCreateMany",
@@ -941,19 +953,19 @@
         "name": "AccessControlFilter",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AccessControlFilter implements NestInterceptor {\n    private readonly accessControlPort;\n    constructor(accessControlPort: AccessControlPort);\n    intercept(context: ExecutionContext, next: CallHandler): Observable<unknown>;\n}"
+        "signature": "export declare class AccessControlFilter implements NestInterceptor {\n    intercept(context: ExecutionContext, next: CallHandler): Observable<unknown>;\n}"
       },
       {
         "name": "AccessControlGrant",
         "kind": "value",
         "runtime": true,
-        "signature": "AccessControlGrant: (...acGrants: AccessControlGrantOptionInterface[]) => ReturnType<typeof SetMetadata>"
+        "signature": "AccessControlGrant: (...acGrants: AccessControlGrantOptionInterface[]) => ReturnType<typeof applyDecorators>"
       },
       {
         "name": "AccessControlGuard",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AccessControlGuard implements CanActivate {\n    private readonly accessControlPort;\n    constructor(accessControlPort: AccessControlPort);\n    canActivate(context: ExecutionContext): Promise<boolean>;\n}"
+        "signature": "export declare class AccessControlGuard implements CanActivate {\n    private readonly accessControl;\n    private readonly reflector;\n    private readonly moduleRef;\n    constructor(accessControl: AccessControlService, reflector: Reflector, moduleRef: ModuleRef);\n    canActivate(context: ExecutionContext): Promise<boolean>;\n    private permittedQuery;\n    private passesAccessQueries;\n}"
       },
       {
         "name": "AccessControlModule",
@@ -965,13 +977,13 @@
         "name": "AccessControlOptionsInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AccessControlOptionsInterface {\n    settings: AccessControlSettingsInterface;\n    service?: AccessControlServiceInterface;\n    appGuard?: CanActivate | false;\n    appFilter?: NestInterceptor | false;\n    ports?: {\n        accessControl?: AccessControlPortSettings;\n    };\n}"
+        "signature": "export interface AccessControlOptionsInterface {\n    settings?: AccessControlSettingsInterface;\n    actorResolver?: AccessActorResolverInterface;\n    grantsProvider?: AccessGrantsProviderInterface;\n    authority?: AccessControlAuthorityInterface;\n    appFilter?: NestInterceptor | false;\n}"
       },
       {
         "name": "AccessControlQuery",
         "kind": "value",
         "runtime": true,
-        "signature": "AccessControlQuery: (...queryOptions: AccessControlQueryOptionInterface[]) => ReturnType<typeof SetMetadata>"
+        "signature": "AccessControlQuery: (...queryOptions: AccessControlQueryOptionInterface[]) => ReturnType<typeof applyDecorators>"
       },
       {
         "name": "AccessControlReadMany",
@@ -986,22 +998,28 @@
         "signature": "AccessControlReadOne: (resource: string) => ReturnType<typeof applyDecorators>"
       },
       {
-        "name": "AccessControlRecoverOne",
-        "kind": "value",
-        "runtime": true,
-        "signature": "AccessControlRecoverOne: (resource: string) => <TFunction extends Function, Y>(target: TFunction | object, propertyKey?: string | symbol, descriptor?: TypedPropertyDescriptor<Y>) => void"
-      },
-      {
         "name": "AccessControlReplaceOne",
         "kind": "value",
         "runtime": true,
         "signature": "AccessControlReplaceOne: (resource: string) => <TFunction extends Function, Y>(target: TFunction | object, propertyKey?: string | symbol, descriptor?: TypedPropertyDescriptor<Y>) => void"
       },
       {
+        "name": "AccessControlRestoreOne",
+        "kind": "value",
+        "runtime": true,
+        "signature": "AccessControlRestoreOne: (resource: string) => ReturnType<typeof applyDecorators>"
+      },
+      {
         "name": "AccessControlService",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AccessControlService implements AccessControlServiceInterface {\n    getUser<T>(context: ExecutionContext): Promise<T>;\n    getUserRoles(context: ExecutionContext): Promise<string | string[]>;\n}"
+        "signature": "export declare class AccessControlService {\n    private readonly actorResolver;\n    private readonly grantsProvider;\n    private readonly decisions?;\n    private readonly authority?;\n    private readonly authorityExcept;\n    constructor(actorResolver: AccessActorResolverInterface, grantsProvider: AccessGrantsProviderInterface, decisions?: AccessDecisionSourceInterface | undefined, authority?: AccessControlAuthorityInterface | undefined);\n    onModuleInit(): void;\n    private leftOut;\n    authorize(ctx: PlainLiteralObject, resolution: AccessResolutionInterface, action: string, resource: string): Promise<AccessAuthorization>;\n    resolve(ctx: PlainLiteralObject, context?: ExecutionContext): Promise<AccessResolutionInterface | undefined>;\n    refusal(resolution: Pick<AccessResolutionInterface, 'actor' | 'ability'>, action: string, resource: string, options?: AccessCheckOptionsInterface): AccessRefusedDetailsInterface | undefined;\n    can(ctx: PlainLiteralObject, action: string, resource: string, options?: AccessCheckOptionsInterface): Promise<boolean>;\n    assert(ctx: PlainLiteralObject, action: string, resource: string, options?: AccessCheckOptionsInterface): Promise<void>;\n    assertFields(ctx: PlainLiteralObject, fields: readonly string[]): Promise<void>;\n    decision(ctx: PlainLiteralObject): AccessQueryInterface | undefined;\n    effectiveRules(ctx: PlainLiteralObject): Promise<AuthorityRuleInterface<string>[]>;\n}"
+      },
+      {
+        "name": "AccessControlSoftDeleteOne",
+        "kind": "value",
+        "runtime": true,
+        "signature": "AccessControlSoftDeleteOne: (resource: string) => ReturnType<typeof applyDecorators>"
       },
       {
         "name": "AccessControlUpdateOne",
@@ -1013,7 +1031,7 @@
         "name": "ActionEnum",
         "kind": "enum",
         "runtime": true,
-        "signature": "export declare enum ActionEnum {\n    CREATE = \"create\",\n    READ = \"read\",\n    UPDATE = \"update\",\n    DELETE = \"delete\"\n}"
+        "signature": "export declare enum ActionEnum {\n    CREATE = \"create\",\n    READ = \"read\",\n    UPDATE = \"update\",\n    DELETE = \"delete\",\n    SOFT_DELETE = \"softDelete\",\n    RESTORE = \"restore\"\n}"
       },
       {
         "name": "AdminDeleteUserHandler",
@@ -1268,12 +1286,6 @@
         "signature": "export interface OtpRoutesMap {\n    send?: OtpRouteExtras;\n    confirm?: OtpRouteExtras;\n}"
       },
       {
-        "name": "PossessionEnum",
-        "kind": "enum",
-        "runtime": true,
-        "signature": "export declare enum PossessionEnum {\n    ANY = \"any\",\n    OWN = \"own\"\n}"
-      },
-      {
         "name": "RAW_USER_METADATA_OPTIONS_TOKEN",
         "kind": "value",
         "runtime": true,
@@ -1517,7 +1529,7 @@
         "name": "RocketsAuthRepositoryPersistenceOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsAuthRepositoryPersistenceOptions {\n    readonly module: RepositoryModuleInterface;\n    readonly entities: RocketsAuthRepositoryPersistenceEntities;\n}"
+        "signature": "export interface RocketsAuthRepositoryPersistenceOptions {\n    readonly module: RepositoryAdapterInterface;\n    readonly entities: RocketsAuthRepositoryPersistenceEntities;\n}"
       },
       {
         "name": "RocketsAuthRoleAdminModule",
@@ -1739,7 +1751,7 @@
         "name": "RocketsCreateUserHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RocketsCreateUserHandler implements ICommandHandler<RocketsCreateUserCommand, DomainAggregate<UserInterface> | null> {\n    private readonly commandBus;\n    constructor(commandBus: CommandBus);\n    execute(command: RocketsCreateUserCommand): Promise<DomainAggregate<UserInterface> | null>;\n}"
+        "signature": "export declare class RocketsCreateUserHandler implements ICommandHandler<RocketsCreateUserCommand, MutableAggregate<UserInterface> | null> {\n    private readonly commandBus;\n    constructor(commandBus: CommandBus);\n    execute(command: RocketsCreateUserCommand): Promise<MutableAggregate<UserInterface> | null>;\n}"
       },
       {
         "name": "RocketsEntity",
@@ -1775,7 +1787,7 @@
         "name": "RocketsGetUserByEmailHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RocketsGetUserByEmailHandler implements IQueryHandler<RocketsGetUserByEmailQuery, DomainAggregate<UserInterface> | null> {\n    private readonly queryBus;\n    constructor(queryBus: QueryBus);\n    execute(query: RocketsGetUserByEmailQuery): Promise<DomainAggregate<UserInterface> | null>;\n}"
+        "signature": "export declare class RocketsGetUserByEmailHandler implements IQueryHandler<RocketsGetUserByEmailQuery, MutableAggregate<UserInterface> | null> {\n    private readonly queryBus;\n    constructor(queryBus: QueryBus);\n    execute(query: RocketsGetUserByEmailQuery): Promise<MutableAggregate<UserInterface> | null>;\n}"
       },
       {
         "name": "RocketsGetUserByEmailQuery",
@@ -1787,7 +1799,7 @@
         "name": "RocketsGetUserByIdHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RocketsGetUserByIdHandler implements IQueryHandler<RocketsGetUserByIdQuery, DomainAggregate<UserInterface> | null> {\n    private readonly queryBus;\n    constructor(queryBus: QueryBus);\n    execute(query: RocketsGetUserByIdQuery): Promise<DomainAggregate<UserInterface> | null>;\n}"
+        "signature": "export declare class RocketsGetUserByIdHandler implements IQueryHandler<RocketsGetUserByIdQuery, MutableAggregate<UserInterface> | null> {\n    private readonly queryBus;\n    constructor(queryBus: QueryBus);\n    execute(query: RocketsGetUserByIdQuery): Promise<MutableAggregate<UserInterface> | null>;\n}"
       },
       {
         "name": "RocketsGetUserByIdQuery",
@@ -1811,7 +1823,7 @@
         "name": "RocketsGetUserByUsernameHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RocketsGetUserByUsernameHandler implements IQueryHandler<RocketsGetUserByUsernameQuery, DomainAggregate<UserInterface> | null> {\n    private readonly queryBus;\n    constructor(queryBus: QueryBus);\n    execute(query: RocketsGetUserByUsernameQuery): Promise<DomainAggregate<UserInterface> | null>;\n}"
+        "signature": "export declare class RocketsGetUserByUsernameHandler implements IQueryHandler<RocketsGetUserByUsernameQuery, MutableAggregate<UserInterface> | null> {\n    private readonly queryBus;\n    constructor(queryBus: QueryBus);\n    execute(query: RocketsGetUserByUsernameQuery): Promise<MutableAggregate<UserInterface> | null>;\n}"
       },
       {
         "name": "RocketsGetUserByUsernameQuery",
@@ -1847,7 +1859,7 @@
         "name": "RocketsUpdateUserHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RocketsUpdateUserHandler implements ICommandHandler<RocketsUpdateUserCommand, DomainAggregate<UserInterface> | null> {\n    private readonly commandBus;\n    constructor(commandBus: CommandBus);\n    execute(command: RocketsUpdateUserCommand): Promise<DomainAggregate<UserInterface> | null>;\n}"
+        "signature": "export declare class RocketsUpdateUserHandler implements ICommandHandler<RocketsUpdateUserCommand, MutableAggregate<UserInterface> | null> {\n    private readonly commandBus;\n    constructor(commandBus: CommandBus);\n    execute(command: RocketsUpdateUserCommand): Promise<MutableAggregate<UserInterface> | null>;\n}"
       },
       {
         "name": "RocketsValidateOtpHandler",
@@ -2176,34 +2188,22 @@
         "signature": "export declare abstract class AbstractUpsertUserMetadataHandler implements ICommandHandler<UpsertUserMetadataCommand, UserMetadataEntityInterface> {\n    abstract execute(command: UpsertUserMetadataCommand): Promise<UserMetadataEntityInterface>;\n}"
       },
       {
-        "name": "Actor",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface Actor {\n    readonly id: string;\n    readonly type: ActorType;\n}"
+        "name": "AccessControlExempt",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function AccessControlExempt(reason: string): ClassDecorator & MethodDecorator;"
       },
       {
-        "name": "ActorContext",
+        "name": "Actor",
         "kind": "type",
         "runtime": false,
-        "signature": "export type ActorContext = PlainLiteralObject & WithActor;"
+        "signature": "export type Actor = RoleActorInterface | SystemActorInterface;"
       },
       {
         "name": "ActorCtx",
         "kind": "value",
         "runtime": true,
         "signature": "ActorCtx: OverlayRef<\"withActor\", Actor, [\n]>"
-      },
-      {
-        "name": "ActorOverlay",
-        "kind": "class",
-        "runtime": true,
-        "signature": "export declare class ActorOverlay extends ContextOverlayInterceptor {\n    readonly ref: OverlayRef<\"withActor\", Actor, [\n    ]>;\n    attach(context: ExecutionContext): void;\n}"
-      },
-      {
-        "name": "ActorType",
-        "kind": "type",
-        "runtime": false,
-        "signature": "export type ActorType = 'user' | 'system' | 'service';"
       },
       {
         "name": "AfterCreateReloadHook",
@@ -2251,19 +2251,19 @@
         "name": "AuthBootstrapContributions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AuthBootstrapContributions {\n    readonly enableGlobalGuard?: boolean;\n    readonly providesAppGuard?: boolean;\n    readonly authGuards?: readonly Type<unknown>[];\n    readonly aclGuards?: readonly Type<unknown>[];\n}"
+        "signature": "export interface AuthBootstrapContributions {\n    readonly enableGlobalGuard?: boolean;\n    readonly providesAppGuard?: boolean;\n    readonly authGuards?: readonly Type<unknown>[];\n    readonly accessControl?: RocketsAccessControlConfig;\n}"
       },
       {
         "name": "AuthBootstrapIdentity",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AuthBootstrapIdentity {\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n}"
+        "signature": "export interface AuthBootstrapIdentity {\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n}"
       },
       {
         "name": "AuthPublic",
         "kind": "value",
         "runtime": true,
-        "signature": "AuthPublic: (options?: AuthPublicOptions) => import(\"@nestjs/common\").CustomDecorator<string>"
+        "signature": "AuthPublic: (options?: AuthPublicOptions) => ReturnType<typeof applyDecorators>"
       },
       {
         "name": "AuthPublicMetadata",
@@ -2275,7 +2275,7 @@
         "name": "AuthPublicOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AuthPublicOptions {\n    classLevel?: boolean;\n}"
+        "signature": "export interface AuthPublicOptions {\n    classLevel?: boolean;\n    optional?: boolean;\n}"
       },
       {
         "name": "AuthRequest",
@@ -2413,7 +2413,7 @@
         "name": "CrudResource",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface CrudResource<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly kind: ResourceKind.Crud;\n    readonly acl: ResourceAclPlan;\n    readonly core: RocketsResourceConfig;\n    readonly persistence: {\n        readonly module?: RepositoryModuleInterface;\n        readonly entity: RepositoryProviderOptions<E>;\n    };\n    readonly meta: {\n        readonly key: string;\n        readonly entityClass: new () => E;\n        readonly relations: ReadonlyArray<ResourceRelationEntry<E>>;\n        readonly hooks: ReadonlyArray<Type>;\n    };\n    readonly subResources?: ReadonlyArray<CrudResource<PlainLiteralObject>>;\n}"
+        "signature": "export interface CrudResource<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly kind: ResourceKind.Crud;\n    readonly acl: ResourceAclPlan;\n    readonly core: RocketsResourceConfig;\n    readonly persistence: {\n        readonly module?: RepositoryAdapterInterface;\n        readonly entity: RepositoryProviderOptions<E>;\n    };\n    readonly meta: {\n        readonly key: string;\n        readonly entityClass: new () => E;\n        readonly relations: ReadonlyArray<ResourceRelationEntry<E>>;\n        readonly hooks: ReadonlyArray<Type>;\n    };\n    readonly subResources?: ReadonlyArray<CrudResource<PlainLiteralObject>>;\n}"
       },
       {
         "name": "CrudSchema",
@@ -2623,7 +2623,7 @@
         "name": "ModuleResourceEntityEntry",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly collection?: string;\n}"
+        "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly collection?: string;\n}"
       },
       {
         "name": "OperationAclConfig",
@@ -2758,6 +2758,12 @@
         "signature": "RATE_LIMIT_STORE_TOKEN: unique symbol"
       },
       {
+        "name": "ROCKETS_ACL_EXEMPT_METADATA",
+        "kind": "value",
+        "runtime": true,
+        "signature": "ROCKETS_ACL_EXEMPT_METADATA = \"ROCKETS_ACL_EXEMPT_METADATA\""
+      },
+      {
         "name": "ROCKETS_AUTH_SESSION_TOKEN",
         "kind": "value",
         "runtime": true,
@@ -2860,40 +2866,34 @@
         "signature": "export interface RemoveOneInterface<T extends ReferenceIdInterface, U extends ReferenceIdInterface = T> {\n    remove: (object: T) => Promise<U>;\n}"
       },
       {
-        "name": "RepositoryBootstrap",
+        "name": "RepositoryAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryBootstrap extends RepositoryModuleInterface {\n    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;\n}"
+        "signature": "export interface RepositoryAdapterInterface<Options extends RepositoryProviderOptions = RepositoryProviderOptions, AdapterOptions extends PlainLiteralObject = PlainLiteralObject> {\n    readonly name: string;\n    register(entities: Options[], options?: AdapterOptions): DynamicRepositoryModule;\n}"
       },
       {
         "name": "RepositoryInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RepositoryInterface<Entity extends PlainLiteralObject> {\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    find(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    findOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    count(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    findAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    create(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    createMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    update(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    upsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    replace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    delete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    deleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    softDelete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    restore(entity: Entity, options?: RepositoryRestoreOptions<Entity>): Promise<Entity>;\n    transform(entityLike: DeepPartial<Entity>): Entity;\n    merge(mergeIntoEntity: Entity, ...entityLikes: DeepPartial<Entity>[]): Entity;\n    prepare(dto: DeepPartial<Entity>): Entity | undefined;\n}"
+        "signature": "export interface RepositoryInterface<Entity extends PlainLiteralObject> {\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    find(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    findOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    count(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    findAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    create(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    createMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    update(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions): Promise<Entity>;\n    upsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    replace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions): Promise<Entity>;\n    delete(entity: Entity, options?: RepositoryDeleteOneOptions): Promise<Entity>;\n    deleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    softDelete(entity: Entity, options?: RepositoryDeleteOneOptions): Promise<Entity>;\n    restore(entity: Entity, options?: RepositoryRestoreOptions): Promise<Entity>;\n}"
       },
       {
         "name": "RepositoryModule",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class RepositoryModule extends RepositoryModuleClass {\n    static forFeature(options: RepositoryFeatureOptions): DynamicModule;\n}"
-      },
-      {
-        "name": "RepositoryModuleInterface",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface RepositoryModuleInterface {\n    readonly name: string;\n    forFeature(entities: RepositoryProviderOptions[]): DynamicRepositoryModule;\n}"
+        "signature": "export declare class RepositoryModule {\n    static forRoot<const Adapters extends readonly RepositoryAdapterInterface[]>(options: RepositoryRootOptions<Adapters>): DynamicModule;\n    static forRootAsync<const Adapters extends readonly RepositoryAdapterInterface[]>(options: RepositoryRootAsyncOptions<Adapters>): DynamicModule;\n    static forFeature(keys: string[]): DynamicModule;\n}"
       },
       {
         "name": "RepositoryPersistenceConfig",
         "kind": "type",
         "runtime": false,
-        "signature": "export type RepositoryPersistenceConfig = Parameters<typeof RepositoryModule.forFeature>[0];"
+        "signature": "export type RepositoryPersistenceConfig = RepositoryAdapterRegistration;"
       },
       {
         "name": "ResourceAclAction",
         "kind": "type",
         "runtime": false,
-        "signature": "export type ResourceAclAction = 'create' | 'read' | 'update' | 'delete';"
+        "signature": "export type ResourceAclAction = `${ActionEnum}` | (string & {});"
       },
       {
         "name": "ResourceAclConfig",
@@ -2905,7 +2905,7 @@
         "name": "ResourceAclPlan",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface ResourceAclPlan {\n    readonly queryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly hasGrants: boolean;\n    readonly ungrantedOperations: readonly string[];\n    readonly declared: boolean;\n    readonly label: string;\n}"
+        "signature": "export interface ResourceAclPlan {\n    readonly queryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly declared: boolean;\n    readonly label: string;\n}"
       },
       {
         "name": "ResourceDeleteOperationConfig",
@@ -2971,7 +2971,7 @@
         "name": "RocketsAccessControlConfig",
         "kind": "type",
         "runtime": false,
-        "signature": "export type RocketsAccessControlConfig = AccessControlOptionsInterface & {\n    readonly imports?: DynamicModule['imports'];\n    readonly queryServices?: Provider<CanAccess>[];\n    readonly enforceGrants?: boolean;\n};"
+        "signature": "export type RocketsAccessControlConfig = AccessControlOptionsInterface & {\n    readonly imports?: DynamicModule['imports'];\n    readonly queryServices?: Provider<CanAccess>[];\n};"
       },
       {
         "name": "RocketsCoreExceptionsFilter",
@@ -2989,7 +2989,7 @@
         "name": "RocketsCoreOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
+        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsCoreOptionsInterface",
@@ -3034,10 +3034,10 @@
         "signature": "export interface RocketsErrorSerializerInterface {\n    serialize(context: RocketsErrorContext): PlainLiteralObject;\n}"
       },
       {
-        "name": "RocketsRepositoryModuleInterface",
+        "name": "RocketsRepositoryAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
       },
       {
         "name": "RocketsResourceConfig",
@@ -3049,7 +3049,7 @@
         "name": "RocketsResourceDefinition",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryModuleInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}"
+        "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryAdapterInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}"
       },
       {
         "name": "RocketsRowScopeResolver",
@@ -3073,19 +3073,25 @@
         "name": "RocketsUserMetadataConfig",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsUserMetadataConfig {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly updateSchema: z.ZodType;\n    readonly responseSchema: z.ZodType;\n    readonly repository?: RocketsRepositoryModuleInterface;\n}"
+        "signature": "export interface RocketsUserMetadataConfig {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly updateSchema: z.ZodType;\n    readonly responseSchema: z.ZodType;\n    readonly repository?: RocketsRepositoryAdapterInterface;\n}"
+      },
+      {
+        "name": "RoleActorInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RoleActorInterface {\n    kind: 'role';\n    roles: readonly string[];\n    userId?: ReferenceId;\n}"
       },
       {
         "name": "RouteAuditEntry",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RouteAuditEntry {\n    readonly id: string;\n    readonly method: string;\n    readonly path: string;\n    readonly controller: string;\n    readonly controllerRef: Type<unknown>;\n    readonly handler: string;\n    readonly authentication: RouteAuthState;\n    readonly sessionAuth: boolean;\n    readonly aclAction: string | null;\n    readonly aclResource: string | null;\n    readonly aclQuery: string | null;\n    readonly unvalidatedSchemaParams: readonly string[];\n    readonly openResponseSchema: string | null;\n    readonly hiddenResponseField: boolean;\n    readonly unvalidatedCrudBody: boolean;\n    readonly unserializedResponseSchemas: readonly string[];\n}"
+        "signature": "export interface RouteAuditEntry {\n    readonly id: string;\n    readonly method: string;\n    readonly path: string;\n    readonly controller: string;\n    readonly controllerRef: Type<unknown>;\n    readonly handler: string;\n    readonly authentication: RouteAuthState;\n    readonly sessionAuth: boolean;\n    readonly aclAction: string | null;\n    readonly aclResource: string | null;\n    readonly aclQuery: string | null;\n    readonly aclExempt: string | null;\n    readonly unvalidatedSchemaParams: readonly string[];\n    readonly openResponseSchema: string | null;\n    readonly hiddenResponseField: boolean;\n    readonly unvalidatedCrudBody: boolean;\n    readonly unserializedResponseSchemas: readonly string[];\n}"
       },
       {
         "name": "RouteAuditReport",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RouteAuditReport {\n    readonly routes: readonly RouteAuditEntry[];\n    readonly globalGuards: readonly string[];\n    readonly authGuards: readonly string[];\n    readonly aclGuards: readonly string[];\n    readonly csrfGuards: readonly string[];\n}"
+        "signature": "export interface RouteAuditReport {\n    readonly routes: readonly RouteAuditEntry[];\n    readonly globalGuards: readonly string[];\n    readonly authGuards: readonly string[];\n    readonly csrfGuards: readonly string[];\n}"
       },
       {
         "name": "RouteAuditService",
@@ -3109,13 +3115,13 @@
         "name": "RoutePolicy",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RoutePolicy {\n    readonly requireAuthGuard?: boolean;\n    readonly requireAuth?: boolean;\n    readonly requireAcl?: boolean;\n    readonly requireAclQuery?: boolean;\n    readonly requireCsrf?: boolean;\n    readonly allow?: readonly string[];\n    readonly allowControllers?: readonly Type<unknown>[];\n    readonly allowUnvalidatedSchema?: readonly string[];\n    readonly authGuards?: readonly Type<unknown>[];\n    readonly aclGuards?: readonly Type<unknown>[];\n    readonly csrfGuards?: readonly Type<unknown>[];\n}"
+        "signature": "export interface RoutePolicy {\n    readonly requireAuthGuard?: boolean;\n    readonly requireAuth?: boolean;\n    readonly requireAcl?: boolean;\n    readonly requireAclQuery?: boolean;\n    readonly requireCsrf?: boolean;\n    readonly allow?: readonly string[];\n    readonly allowControllers?: readonly Type<unknown>[];\n    readonly allowUnvalidatedSchema?: readonly string[];\n    readonly authGuards?: readonly Type<unknown>[];\n    readonly csrfGuards?: readonly Type<unknown>[];\n}"
       },
       {
         "name": "RoutePolicyViolation",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RoutePolicyViolation {\n    readonly routeId: string;\n    readonly rule: 'requireAuthGuard' | 'requireAuth' | 'requireAclGuard' | 'requireAcl' | 'requireAclQuery' | 'requireCsrf' | 'requireSchemaPipe' | 'requireClosedResponse' | 'staleAllow';\n    readonly detail: string;\n}"
+        "signature": "export interface RoutePolicyViolation {\n    readonly routeId: string;\n    readonly rule: 'requireAuthGuard' | 'requireAuth' | 'requireAcl' | 'requireAclQuery' | 'requireCsrf' | 'requireSchemaPipe' | 'requireClosedResponse' | 'staleAllow';\n    readonly detail: string;\n}"
       },
       {
         "name": "RowScopeCtx",
@@ -3172,6 +3178,12 @@
         "signature": "export interface SwaggerUiSettingsInterface {\n    path: string;\n    documentOptions?: SwaggerDocumentOptions;\n    customOptions?: SwaggerCustomOptions;\n    title?: string;\n    description?: string;\n    version?: string;\n    termsOfService?: string;\n    contact?: {\n        name: string;\n        url: string;\n        email: string;\n    };\n    license?: {\n        name: string;\n        url: string;\n    };\n    basePath?: string;\n}"
       },
       {
+        "name": "SystemActorInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface SystemActorInterface {\n    kind: 'system';\n    name: string;\n}"
+      },
+      {
         "name": "TenantIdsResolver",
         "kind": "type",
         "runtime": false,
@@ -3211,13 +3223,13 @@
         "name": "TransactionInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface TransactionInterface {\n    readonly isActive: boolean;\n    start(): Promise<void>;\n    commit(): Promise<void>;\n    rollback(): Promise<void>;\n    getClient<T = unknown>(): T;\n}"
+        "signature": "export interface TransactionInterface {\n    readonly isActive: boolean;\n    start(): Promise<void>;\n    commit(): Promise<void>;\n    rollback(): Promise<void>;\n    getClient(): unknown;\n}"
       },
       {
         "name": "TransactionScope",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class TransactionScope implements OnApplicationBootstrap {\n    private readonly registry;\n    private readonly defaultTimeout;\n    private warnedEmptyRegistry;\n    constructor(registry: TransactionFactoryRegistry, options?: RepositoryModuleOptionsInterface);\n    onApplicationBootstrap(): void;\n    private warnEmptyRegistryOnce;\n    run<T>(ctx: PlainLiteralObject, operation: (txCtx: TransactionContextInterface) => Promise<T>, options?: TransactionRunOptions): Promise<T>;\n    private settle;\n    runReadOnly<T>(ctx: PlainLiteralObject, operation: (txCtx: TransactionContextInterface) => Promise<T>): Promise<T>;\n    private withTimeout;\n}"
+        "signature": "export declare class TransactionScope implements OnApplicationBootstrap {\n    private readonly registry;\n    private readonly defaultTimeout;\n    private warnedEmptyRegistry;\n    constructor(registry: TransactionFactoryRegistry, options?: RepositoryModuleOptionsInterface);\n    onApplicationBootstrap(): void;\n    private warnEmptyRegistryOnce;\n    run<T>(ctx: PlainLiteralObject, operation: (txCtx: TransactionContextInterface) => Promise<T>, options?: TransactionRunOptions): Promise<T>;\n    private exit;\n    private settle;\n    runReadOnly<T>(ctx: PlainLiteralObject, operation: (txCtx: TransactionContextInterface) => Promise<T>): Promise<T>;\n    private withTimeout;\n}"
       },
       {
         "name": "TrxCtx",
@@ -3331,7 +3343,7 @@
         "name": "Where",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class Where<Entity extends PlainLiteralObject = PlainLiteralObject> {\n    static eq<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static ne<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static contains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static notContains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static starts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static notStarts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static ends<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static notEnds<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionScalar<E>;\n    static in<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static notIn<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static isNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static notNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static between<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, from: unknown, to: unknown): WhereConditionPair<E>;\n    static never(): WhereNever;\n    static and(...conditions: WhereClause[]): WhereCompound;\n    static or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    static where(clause: WhereClause): {\n        where: WhereClause;\n    };\n    static for<E extends PlainLiteralObject>(): Where<E>;\n    static rel<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(relation: string, condition: C): C;\n    static relDot<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(dotField: string, condition: C): C;\n    eq(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    ne(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    contains(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    notContains(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    starts(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    notStarts(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    ends(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    notEnds(field: EntityColumn<Entity>, value: string): WhereConditionScalar<Entity>;\n    in(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    notIn(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    isNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    notNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    between(field: EntityColumn<Entity>, from: unknown, to: unknown): WhereConditionPair<Entity>;\n    never(): WhereNever;\n    and(...conditions: WhereClause[]): WhereCompound;\n    or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    rel<C extends WhereCondition<Entity> = WhereCondition<Entity>>(relation: string, condition: C): C;\n    relDot<C extends WhereCondition<Entity> = WhereCondition<Entity>>(dotField: string, condition: C): C;\n    where(clause: WhereClause): {\n        where: WhereClause;\n    };\n}"
+        "signature": "export declare class Where<Entity extends PlainLiteralObject = PlainLiteralObject> {\n    static eq<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static ne<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static gte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lt<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static lte<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown): WhereConditionScalar<E>;\n    static contains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static notContains<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static starts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static notStarts<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static ends<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static notEnds<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: string): WhereConditionText<E>;\n    static in<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static notIn<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, value: unknown[]): WhereConditionArray<E>;\n    static isNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static notNull<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>): WhereConditionNullary<E>;\n    static between<E extends PlainLiteralObject = PlainLiteralObject>(field: EntityColumn<E>, from: unknown, to: unknown): WhereConditionPair<E>;\n    static never(): WhereNever;\n    static and(...conditions: WhereClause[]): WhereCompound;\n    static or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    static where(clause: WhereClause): {\n        where: WhereClause;\n    };\n    static for<E extends PlainLiteralObject>(): Where<E>;\n    static rel<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(relation: string, condition: C): C;\n    static relDot<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(dotField: string, condition: C): C;\n    eq(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    ne(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    gte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lt(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    lte(field: EntityColumn<Entity>, value: unknown): WhereConditionScalar<Entity>;\n    contains(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    notContains(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    starts(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    notStarts(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    ends(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    notEnds(field: EntityColumn<Entity>, value: string): WhereConditionText<Entity>;\n    in(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    notIn(field: EntityColumn<Entity>, value: unknown[]): WhereConditionArray<Entity>;\n    isNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    notNull(field: EntityColumn<Entity>): WhereConditionNullary<Entity>;\n    between(field: EntityColumn<Entity>, from: unknown, to: unknown): WhereConditionPair<Entity>;\n    never(): WhereNever;\n    and(...conditions: WhereClause[]): WhereCompound;\n    or(...conditions: WhereClause[]): WhereCompound | WhereNever;\n    rel<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(relation: string, condition: C): C;\n    relDot<E extends PlainLiteralObject = PlainLiteralObject, C extends WhereCondition<E> = WhereCondition<E>>(dotField: string, condition: C): C;\n    where(clause: WhereClause): {\n        where: WhereClause;\n    };\n}"
       },
       {
         "name": "WhereClause",
@@ -3349,7 +3361,7 @@
         "name": "WhereCondition",
         "kind": "type",
         "runtime": false,
-        "signature": "export type WhereCondition<T extends PlainLiteralObject = PlainLiteralObject> = WhereConditionNullary<T> | WhereConditionScalar<T> | WhereConditionArray<T> | WhereConditionPair<T>;"
+        "signature": "export type WhereCondition<T extends PlainLiteralObject = PlainLiteralObject> = WhereConditionNullary<T> | WhereConditionScalar<T> | WhereConditionText<T> | WhereConditionArray<T> | WhereConditionPair<T>;"
       },
       {
         "name": "WhereConditionArray",
@@ -3362,12 +3374,6 @@
         "kind": "interface",
         "runtime": false,
         "signature": "export interface WhereConditionScalar<T extends PlainLiteralObject = PlainLiteralObject> {\n    field: EntityColumn<T>;\n    operator: WhereScalarOperator;\n    value: unknown;\n    relation?: string;\n}"
-      },
-      {
-        "name": "WithActor",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface WithActor {\n    readonly actor?: Actor;\n}"
       },
       {
         "name": "assertFailClosedResponse",
@@ -3403,7 +3409,7 @@
         "name": "buildAppRegistrationPlan",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function buildAppRegistrationPlan(args: {\n    readonly resources: ReadonlyArray<ResourceInput>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly accessControl?: boolean;\n    readonly accessControlGuard?: boolean;\n    readonly enforceGrants?: boolean;\n}): AppRegistrationPlan;"
+        "signature": "export declare function buildAppRegistrationPlan(args: {\n    readonly resources: ReadonlyArray<ResourceInput>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly accessControl?: boolean;\n}): AppRegistrationPlan;"
       },
       {
         "name": "buildPaginatedSchema",
@@ -3421,7 +3427,7 @@
         "name": "collectRouteAudit",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function collectRouteAudit(args: {\n    readonly controllers: readonly ControllerScan[];\n    readonly globalGuards: readonly string[];\n    readonly authGuards: readonly string[];\n    readonly aclGuards?: readonly string[];\n    readonly csrfGuards?: readonly string[];\n}): RouteAuditReport;"
+        "signature": "export declare function collectRouteAudit(args: {\n    readonly controllers: readonly ControllerScan[];\n    readonly globalGuards: readonly string[];\n    readonly authGuards: readonly string[];\n    readonly csrfGuards?: readonly string[];\n}): RouteAuditReport;"
       },
       {
         "name": "createBatchSchema",
@@ -3538,6 +3544,12 @@
         "signature": "export declare function formatPolicyViolations(violations: readonly RoutePolicyViolation[]): string;"
       },
       {
+        "name": "frozenActor",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function frozenActor(actor: Actor): Actor;"
+      },
+      {
         "name": "generateCsrfToken",
         "kind": "function",
         "runtime": true,
@@ -3548,6 +3560,12 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function getActor<T extends PlainLiteralObject>(context: T | undefined): Actor | undefined;"
+      },
+      {
+        "name": "getActorUserId",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function getActorUserId<T extends PlainLiteralObject>(context: T | undefined): string | undefined;"
       },
       {
         "name": "getAppContext",
@@ -3616,12 +3634,6 @@
         "signature": "export declare function isOperationResource(value: unknown): value is OperationResource;"
       },
       {
-        "name": "isRepositoryBootstrap",
-        "kind": "function",
-        "runtime": true,
-        "signature": "export declare function isRepositoryBootstrap(value: unknown): value is RepositoryBootstrap;"
-      },
-      {
         "name": "isSubResourceDefinition",
         "kind": "function",
         "runtime": true,
@@ -3676,6 +3688,12 @@
         "signature": "export declare function resolveRelationTarget(entry: ResourceRelationEntry): EntityConstructor;"
       },
       {
+        "name": "rocketsActorResolver",
+        "kind": "value",
+        "runtime": true,
+        "signature": "rocketsActorResolver: AccessActorResolverInterface"
+      },
+      {
         "name": "rocketsSchemaValidation",
         "kind": "value",
         "runtime": true,
@@ -3692,6 +3710,12 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function stripUndefined<T extends object>(input: T): Partial<T>;"
+      },
+      {
+        "name": "userToActor",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function userToActor(user: AuthorizedUser): RoleActorInterface;"
       },
       {
         "name": "validateRegisteredRoutes",
@@ -3867,7 +3891,7 @@
         "name": "ZodModuleResourceEntityDefinition",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface ZodModuleResourceEntityDefinition {\n    readonly name: string;\n    readonly schema: z.ZodObject;\n    readonly entity?: Type<PlainLiteralObject>;\n    readonly table?: string;\n    readonly key?: string;\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly repository?: RocketsRepositoryModuleInterface;\n    readonly collection?: string;\n}"
+        "signature": "export interface ZodModuleResourceEntityDefinition {\n    readonly name: string;\n    readonly schema: z.ZodObject;\n    readonly entity?: Type<PlainLiteralObject>;\n    readonly table?: string;\n    readonly key?: string;\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly repository?: RocketsRepositoryAdapterInterface;\n    readonly collection?: string;\n}"
       },
       {
         "name": "ZodModuleResourceEntityInput",
@@ -4115,7 +4139,7 @@
         "name": "DefineFirestoreEntityOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface DefineFirestoreEntityOptions<Entity extends PlainLiteralObject> {\n    readonly columns: ReadonlyArray<keyof Entity & string>;\n    readonly softDeleteField?: keyof Entity & string;\n}"
+        "signature": "export interface DefineFirestoreEntityOptions<Entity extends PlainLiteralObject> {\n    readonly columns: ReadonlyArray<keyof Entity & string>;\n    readonly softDeleteField?: keyof Entity & string;\n    readonly relations?: Readonly<Partial<Record<keyof Entity & string, FirestoreEntityRelation & {\n        readonly from: keyof Entity & string;\n    }>>>;\n}"
       },
       {
         "name": "DefineFirestoreRepositoryOptions",
@@ -4148,6 +4172,12 @@
         "signature": "FIRESTORE_REPOSITORY_MODULE_NAME = \"firestore\""
       },
       {
+        "name": "FirestoreAdapterOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface FirestoreAdapterOptions {\n    readonly backend?: FirestoreBackend;\n}"
+      },
+      {
         "name": "FirestoreBackend",
         "kind": "interface",
         "runtime": false,
@@ -4170,6 +4200,12 @@
         "kind": "class",
         "runtime": true,
         "signature": "export declare class FirestoreDuplicateIdException extends RepositoryQueryException {\n    constructor(collection: string, documentId: string, options?: RuntimeExceptionOptions);\n}"
+      },
+      {
+        "name": "FirestoreEntityRelation",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface FirestoreEntityRelation {\n    readonly target: () => Type<PlainLiteralObject>;\n    readonly from: string;\n    readonly to?: string;\n    readonly cardinality?: 'one' | 'many';\n}"
       },
       {
         "name": "FirestoreIncrementSentinel",
@@ -4205,37 +4241,31 @@
         "name": "FirestoreRepository",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class FirestoreRepository<Entity extends PlainLiteralObject> extends RepositoryAdapter<Entity> {\n    private readonly options;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    private readonly softDeleteField?;\n    private readonly transactionKey;\n    constructor(options: FirestoreRepositoryOptions<Entity>, hookResolver: HookResolverService);\n    transaction<T>(fn: () => Promise<T>): Promise<T>;\n    increment(entity: Entity, field: keyof Entity & string, delta: number, options?: {\n        readonly ctx?: PlainLiteralObject;\n        readonly precondition?: FirestoreWritePrecondition;\n    }): Promise<void>;\n    updateWithPrecondition(entity: Entity, data: DeepPartial<Entity>, options: {\n        readonly precondition: FirestoreWritePrecondition;\n        readonly ctx?: PlainLiteralObject;\n    }): Promise<Entity>;\n    protected doFind(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    protected doFindOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    protected doCount(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    protected doFindAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    protected doCreate(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    protected doCreateMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    protected doUpdate(entity: Entity, data: DeepPartial<Entity>, options?: FirestoreRepositoryUpdateOptions<Entity>): Promise<Entity>;\n    protected doUpsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    protected doReplace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    protected doDelete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    protected doDeleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    protected doSoftDelete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    protected doRestore(entity: Entity, options?: RepositoryRestoreOptions<Entity>): Promise<Entity>;\n    transform(entityLike: DeepPartial<Entity>): Entity;\n    merge(mergeIntoEntity: Entity, ...entityLikes: DeepPartial<Entity>[]): Entity;\n    private writePatch;\n    private resolveClient;\n    private resolveTransactionHandle;\n    private buildQueryRequest;\n    private resolveBranches;\n    private requireSoftDeleteField;\n    private isMissingDocument;\n    private shouldMaterializeSoftDeleteOnReplace;\n    private carrySoftDeleteField;\n    private isInTransaction;\n    private resolveId;\n    private toStore;\n    private fromStore;\n}"
+        "signature": "export declare class FirestoreRepository<Entity extends PlainLiteralObject> extends RepositoryAdapter<Entity> {\n    private readonly options;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    private readonly softDeleteField?;\n    private readonly transactionKey;\n    constructor(options: FirestoreRepositoryOptions<Entity>, hookResolver: HookResolverService);\n    transaction<T>(fn: () => Promise<T>): Promise<T>;\n    increment(entity: Entity, field: keyof Entity & string, delta: number, options?: {\n        readonly ctx?: PlainLiteralObject;\n        readonly precondition?: FirestoreWritePrecondition;\n    }): Promise<void>;\n    updateWithPrecondition(entity: Entity, data: DeepPartial<Entity>, options: {\n        readonly precondition: FirestoreWritePrecondition;\n        readonly ctx?: PlainLiteralObject;\n    }): Promise<Entity>;\n    protected doFind(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    protected doFindOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    protected doCount(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    protected doFindAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    protected doCreate(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    protected doCreateMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    protected doUpdate(entity: Entity, data: DeepPartial<Entity>, options?: FirestoreRepositoryUpdateOptions): Promise<Entity>;\n    protected doUpsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    protected doReplace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions): Promise<Entity>;\n    protected doDelete(entity: Entity, options?: RepositoryDeleteOneOptions): Promise<Entity>;\n    protected doDeleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    protected doSoftDelete(entity: Entity, options?: RepositoryDeleteOneOptions): Promise<Entity>;\n    protected doRestore(entity: Entity, options?: RepositoryRestoreOptions): Promise<Entity>;\n    transform(entityLike: DeepPartial<Entity>): Entity;\n    merge(mergeIntoEntity: Entity, ...entityLikes: DeepPartial<Entity>[]): Entity;\n    private writePatch;\n    private resolveClient;\n    private resolveTransactionHandle;\n    private buildQueryRequest;\n    private resolveBranches;\n    private requireSoftDeleteField;\n    private isMissingDocument;\n    private shouldMaterializeSoftDeleteOnReplace;\n    private carrySoftDeleteField;\n    private isInTransaction;\n    private resolveId;\n    private toStore;\n    private fromStore;\n}"
+      },
+      {
+        "name": "FirestoreRepositoryAdapter",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type FirestoreRepositoryAdapter = RepositoryAdapterInterface<FirestoreProviderOptions>;"
       },
       {
         "name": "FirestoreRepositoryModule",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class FirestoreRepositoryModule {\n    static forRoot(options: FirestoreRepositoryRootOptions): DynamicModule;\n    static forFeature(entities: FirestoreProviderOptions[], options?: FirestoreRepositoryModuleOptions): DynamicRepositoryModule;\n}"
-      },
-      {
-        "name": "FirestoreRepositoryModuleOptions",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface FirestoreRepositoryModuleOptions {\n    readonly backend?: FirestoreBackend;\n}"
-      },
-      {
-        "name": "FirestoreRepositoryRootOptions",
-        "kind": "interface",
-        "runtime": false,
-        "signature": "export interface FirestoreRepositoryRootOptions extends FirestoreRepositoryModuleOptions {\n    readonly entities: ReadonlyArray<Type<PlainLiteralObject>>;\n}"
+        "signature": "export declare class FirestoreRepositoryModule {\n    static register(entities: FirestoreProviderOptions[], options?: FirestoreAdapterOptions): DynamicRepositoryModule;\n}"
       },
       {
         "name": "FirestoreRepositoryUpdateOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface FirestoreRepositoryUpdateOptions<Entity extends PlainLiteralObject = PlainLiteralObject> extends RepositoryUpdateOptions<Entity> {\n    readonly precondition?: FirestoreWritePrecondition;\n}"
+        "signature": "export interface FirestoreRepositoryUpdateOptions extends RepositoryUpdateOptions {\n    readonly precondition?: FirestoreWritePrecondition;\n}"
       },
       {
         "name": "FirestoreTransaction",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class FirestoreTransaction implements TransactionInterface {\n    private readonly backend;\n    private static readonly logger;\n    private static warnedAboutRetryLimit;\n    private handle;\n    private attemptCount;\n    private runPromise;\n    private resolveCompletion;\n    private rejectCompletion;\n    constructor(backend: FirestoreBackend);\n    get isActive(): boolean;\n    start(): Promise<void>;\n    commit(): Promise<void>;\n    rollback(): Promise<void>;\n    getClient<T = unknown>(): T;\n    private cleanup;\n}"
+        "signature": "export declare class FirestoreTransaction implements TransactionInterface {\n    private readonly backend;\n    private static readonly logger;\n    private static warnedAboutRetryLimit;\n    private handle;\n    private attemptCount;\n    private runPromise;\n    private resolveCompletion;\n    private rejectCompletion;\n    constructor(backend: FirestoreBackend);\n    get isActive(): boolean;\n    start(): Promise<void>;\n    commit(): Promise<void>;\n    rollback(): Promise<void>;\n    getClient(): FirestoreTransactionHandle;\n    private cleanup;\n}"
       },
       {
         "name": "FirestoreTransactionAbortedException",
@@ -4313,7 +4343,7 @@
         "name": "defineFirestoreRepository",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineFirestoreRepository(options?: DefineFirestoreRepositoryOptions): RepositoryBootstrap;"
+        "signature": "export declare function defineFirestoreRepository(options?: DefineFirestoreRepositoryOptions): FirestoreRepositoryAdapter;"
       },
       {
         "name": "ensureFirebaseAdminApp",
@@ -4368,58 +4398,52 @@
     ],
     "@concepta/rockets-repository-typeorm": [
       {
-        "name": "AuditPostgresEntity",
-        "kind": "class",
-        "runtime": true,
-        "signature": "export declare abstract class AuditPostgresEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
-      },
-      {
-        "name": "AuditSqliteEntity",
-        "kind": "class",
-        "runtime": true,
-        "signature": "export declare abstract class AuditSqliteEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
-      },
-      {
-        "name": "CommonPostgresEntity",
-        "kind": "class",
-        "runtime": true,
-        "signature": "export declare abstract class CommonPostgresEntity extends AuditPostgresEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
-      },
-      {
-        "name": "CommonSqliteEntity",
-        "kind": "class",
-        "runtime": true,
-        "signature": "export declare abstract class CommonSqliteEntity extends AuditSqliteEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
-      },
-      {
         "name": "TypeOrmProviderOptionsInterface",
         "kind": "interface",
         "runtime": false,
         "signature": "export interface TypeOrmProviderOptionsInterface<Entity extends PlainLiteralObject = PlainLiteralObject> extends RepositoryProviderOptions<Entity> {\n    dataSource?: TypeOrmDataSourceToken;\n    factory?: (dataSource: DataSource) => Repository<Entity>;\n}"
       },
       {
+        "name": "TypeOrmQueryCacheException",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmQueryCacheException extends RuntimeException {\n    context: RuntimeException['context'] & {\n        entityName: string;\n    };\n    constructor(entityName: string, options?: RuntimeExceptionOptions);\n}"
+      },
+      {
         "name": "TypeOrmRepository",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class TypeOrmRepository<Entity extends PlainLiteralObject> extends RepositoryAdapter<Entity> {\n    private readonly repo;\n    private readonly options;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions);\n    protected getRepo(ctx?: AppContextLike): Promise<Repository<Entity>>;\n    protected translateWhere(clause?: WhereClause): FindOptionsWhere<Entity>[] | undefined;\n    protected neverWhere(): FindOptionsWhere<Entity>;\n    protected branchToFindOptionsWhere(leaves: WhereClause[]): FindOptionsWhere<Entity>;\n    protected toFindOperator(cond: WhereCondition): FindOperator<unknown>;\n    protected translateJoin(join?: JoinClause[]): FindOptionsRelations<Entity> | undefined;\n    protected buildNativeFindManyOptions(options: RepositoryFindOptions<Entity>): FindManyOptions<Entity>;\n    protected buildNativeFindOneOptions(options: RepositoryFindOneOptions<Entity>): FindOneOptions<Entity>;\n    private buildNativeFindBaseOptions;\n    protected doFind(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    protected doFindOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    protected doCount(options?: RepositoryFindOptions<Entity>): Promise<number>;\n    protected doFindAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    protected doCreate(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    protected doCreateMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    protected doUpdate(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    protected doUpsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    protected doReplace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions<Entity>): Promise<Entity>;\n    private withVersionGuard;\n    private saveWithVersionGuard;\n    protected doDelete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    protected doDeleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    protected doSoftDelete(entity: Entity, options?: RepositoryDeleteOneOptions<Entity>): Promise<Entity>;\n    protected doRestore(entity: Entity, options?: RepositoryRestoreOptions<Entity>): Promise<Entity>;\n    transform(entityLike: DeepPartial<Entity>): Entity;\n    merge(mergeIntoEntity: Entity, ...entityLikes: DeepPartial<Entity>[]): Entity;\n}"
+        "signature": "export declare abstract class TypeOrmRepository<Entity extends PlainLiteralObject> extends RepositoryAdapter<Entity> {\n    private readonly repo;\n    private readonly options;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    private likeParameters;\n    protected constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions, databaseType: string);\n    get transactionKey(): string | undefined;\n    get dataSourceName(): string | undefined;\n    protected readonly rereadLock?: FindOneOptions<Entity>['lock'];\n    protected readonly rowLock?: FindOneOptions<Entity>['lock'];\n    protected readonly deleteLock?: FindOneOptions<Entity>['lock'];\n    protected describeDatabaseError(error: unknown): RepositoryDatabaseErrorInterface | undefined;\n    protected withRepo<T>(ctx: AppContextLike | undefined, work: (repo: Repository<Entity>, inRun: boolean) => Promise<T>): Promise<T>;\n    protected outsideTransaction<T>(work: () => Promise<T>): Promise<T>;\n    private transactionRepo;\n    protected translateWhere(clause?: WhereClause): FindOptionsWhere<Entity>[] | undefined;\n    protected neverWhere(): FindOptionsWhere<Entity>;\n    protected branchToFindOptionsWhere(leaves: WhereClause[]): FindOptionsWhere<Entity>;\n    protected toFindOperator(cond: WhereCondition): FindOperator<unknown>;\n    protected like(before: string, value: string, after: string): FindOperator<unknown>;\n    protected escapeLike(value: string): string;\n    protected translateJoin(join?: JoinClause[]): FindOptionsRelations<Entity> | undefined;\n    protected buildNativeFindManyOptions(options: RepositoryFindOptions<Entity>): FindManyOptions<Entity>;\n    protected buildNativeFindOneOptions(options: RepositoryFindOneOptions<Entity>): FindOneOptions<Entity>;\n    private buildNativeFindBaseOptions;\n    protected doFind(options?: RepositoryFindOptions<Entity>): Promise<Entity[]>;\n    protected doFindOne(options: RepositoryFindOneOptions<Entity>): Promise<Entity | null>;\n    protected doCount(options?: RepositoryCountOptions): Promise<number>;\n    protected doFindAndCount(options?: RepositoryFindOptions<Entity>): Promise<[\n        Entity[],\n        number\n    ]>;\n    private buildNativeCountOptions;\n    protected doCreate(entity: DeepPartial<Entity>, options?: RepositoryCreateOptions): Promise<Entity>;\n    protected doCreateMany(entities: DeepPartial<Entity>[], options?: RepositoryCreateOptions): Promise<Entity[]>;\n    protected doUpdate(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions & RepositoryVersionGuardOptions<Entity>): Promise<Entity>;\n    protected doUpsert(entity: DeepPartial<Entity>, options?: RepositoryUpsertOptions): Promise<Entity>;\n    private upsertOn;\n    protected doReplace(entity: Entity, data: DeepPartial<Entity>, options?: RepositoryUpdateOptions & RepositoryVersionGuardOptions<Entity>): Promise<Entity>;\n    private writeData;\n    private lockRow;\n    private reread;\n    private withVersionGuard;\n    private saveWithVersionGuard;\n    private saveData;\n    protected doDelete(entity: Entity, options?: RepositoryDeleteOneOptions & RepositoryVersionGuardOptions<Entity>): Promise<Entity>;\n    protected doDeleteMany(entities: Entity[], options?: RepositoryDeleteOptions): Promise<Entity[]>;\n    private assertStored;\n    private remove;\n    protected doSoftDelete(entity: Entity, options?: RepositoryDeleteOneOptions & RepositoryVersionGuardOptions<Entity>): Promise<Entity>;\n    protected doRestore(entity: Entity, options?: RepositoryRestoreOptions & RepositoryVersionGuardOptions<Entity>): Promise<Entity>;\n    private setRemoved;\n    private toResult;\n    private pickLoaded;\n    private pickRelated;\n    private pick;\n    private toEntity;\n}"
       },
       {
-        "name": "TypeOrmRepositoryModule",
-        "kind": "class",
-        "runtime": true,
-        "signature": "export declare class TypeOrmRepositoryModule {\n    static forFeature(entities: TypeOrmProviderOptionsInterface[]): DynamicRepositoryModule;\n}"
+        "name": "TypeOrmRepositoryAdapter",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type TypeOrmRepositoryAdapter = RepositoryAdapterInterface<TypeOrmProviderOptionsInterface>;"
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
       },
       {
         "name": "TypeOrmTransaction",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class TypeOrmTransaction implements TransactionInterface {\n    private readonly dataSource;\n    private queryRunner;\n    constructor(dataSource: DataSource);\n    get isActive(): boolean;\n    start(): Promise<void>;\n    commit(): Promise<void>;\n    rollback(): Promise<void>;\n    getClient<T = EntityManager>(): T;\n    private cleanup;\n}"
+        "signature": "export declare abstract class TypeOrmTransaction implements TransactionInterface {\n    protected readonly dataSource: DataSource;\n    private queryRunner;\n    constructor(dataSource: DataSource);\n    protected afterBegin(_queryRunner: QueryRunner): Promise<void>;\n    protected release(queryRunner: QueryRunner): Promise<void>;\n    get isActive(): boolean;\n    start(): Promise<void>;\n    commit(): Promise<void>;\n    rollback(): Promise<void>;\n    getClient(): EntityManager;\n    private abandon;\n    private rollbackOpen;\n    private cleanup;\n}"
       },
       {
         "name": "TypeOrmTransactionFactory",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class TypeOrmTransactionFactory implements TransactionFactoryInterface {\n    private readonly dataSource;\n    readonly supportsConcurrentTransactions: boolean;\n    constructor(dataSource: DataSource);\n    create(): TransactionInterface;\n}"
+        "signature": "export declare abstract class TypeOrmTransactionFactory implements TransactionFactoryInterface {\n    protected readonly dataSource: DataSource;\n    protected readonly dataSourceKey: string;\n    abstract readonly supportsConcurrentTransactions: boolean;\n    protected constructor(dataSource: DataSource, dataSourceKey: string);\n    abstract create(ctx: AppContextHost): TransactionInterface;\n    describeDatabaseError(error: unknown): RepositoryDatabaseErrorInterface | undefined;\n    protected sentByServer(_error: Error): boolean;\n}"
+      },
+      {
+        "name": "TypeOrmUnsupportedDatabaseException",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmUnsupportedDatabaseException extends RuntimeException {\n    context: RuntimeException['context'] & {\n        entityName: string;\n        database: string;\n        accepted: string;\n    };\n    constructor(entityName: string, database: string, accepted: string, options?: RuntimeExceptionOptions);\n}"
       },
       {
         "name": "assertSingleTypeOrmInstance",
@@ -4431,7 +4455,7 @@
         "name": "defineTypeOrmRepository",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineTypeOrmRepository<Connection extends TypeOrmModuleOptions>(connection: Connection): RepositoryBootstrap;"
+        "signature": "export declare function defineTypeOrmRepository<Connection extends TypeOrmModuleOptions>(connection: Connection): TypeOrmRepositoryAdapter;"
       },
       {
         "name": "hasSingleTypeOrmInstance",
@@ -4444,6 +4468,390 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function resolvedTypeOrmRoots(): string[];"
+      }
+    ],
+    "@concepta/rockets-repository-typeorm/mariadb": [
+      {
+        "name": "ActivityMariadbEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class ActivityMariadbEntity extends ActivityMysqlEntity {\n}"
+      },
+      {
+        "name": "AppendOnlyMariadbEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AppendOnlyMariadbEntity extends AppendOnlyMysqlEntity {\n}"
+      },
+      {
+        "name": "AuditMariadbEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AuditMariadbEntity extends AuditMysqlEntity {\n}"
+      },
+      {
+        "name": "CommonMariadbEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class CommonMariadbEntity extends CommonMysqlEntity {\n}"
+      },
+      {
+        "name": "TypeOrmMariadbRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMariadbRepository<Entity extends PlainLiteralObject> extends TypeOrmMysqlRepository<Entity> {\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions);\n}"
+      },
+      {
+        "name": "TypeOrmMariadbRepositoryModule",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMariadbRepositoryModule {\n    static register(entities: TypeOrmProviderOptionsInterface[]): DynamicRepositoryModule;\n}"
+      },
+      {
+        "name": "TypeOrmMysqlTransaction",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMysqlTransaction extends TypeOrmTransaction {\n}"
+      },
+      {
+        "name": "TypeOrmMysqlTransactionFactory",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMysqlTransactionFactory extends TypeOrmTransactionFactory {\n    readonly supportsConcurrentTransactions = true;\n    constructor(dataSource: DataSource, dataSourceKey: string);\n    protected sentByServer(error: Error): boolean;\n    create(): TypeOrmMysqlTransaction;\n}"
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
+      }
+    ],
+    "@concepta/rockets-repository-typeorm/mysql": [
+      {
+        "name": "ActivityMysqlEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class ActivityMysqlEntity extends AppendOnlyMysqlEntity implements ActivityInterface {\n    entityKey: string;\n    urn: string;\n    operation: ActivityOperation;\n    recordId: string;\n    changed: string[];\n    values: PlainLiteralObject | null;\n    occurredAt: Date;\n    correlationId: string | null;\n    actorId: string | null;\n}"
+      },
+      {
+        "name": "AppendOnlyMysqlEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AppendOnlyMysqlEntity implements ReferenceIdInterface {\n    id: string;\n    dateCreated: AuditDateCreated;\n}"
+      },
+      {
+        "name": "AuditMysqlEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AuditMysqlEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
+      },
+      {
+        "name": "CommonMysqlEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class CommonMysqlEntity extends AuditMysqlEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
+      },
+      {
+        "name": "TypeOrmMysqlRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMysqlRepository<Entity extends PlainLiteralObject> extends TypeOrmRepository<Entity> {\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions, databaseType?: string);\n    protected readonly rereadLock: FindOneOptions<Entity>['lock'];\n    protected endsTransaction(error: unknown): boolean;\n    protected buildNativeFindManyOptions(options: RepositoryFindOptions<Entity>): FindManyOptions<Entity>;\n}"
+      },
+      {
+        "name": "TypeOrmMysqlRepositoryModule",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMysqlRepositoryModule {\n    static register(entities: TypeOrmProviderOptionsInterface[]): DynamicRepositoryModule;\n}"
+      },
+      {
+        "name": "TypeOrmMysqlTransaction",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMysqlTransaction extends TypeOrmTransaction {\n}"
+      },
+      {
+        "name": "TypeOrmMysqlTransactionFactory",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmMysqlTransactionFactory extends TypeOrmTransactionFactory {\n    readonly supportsConcurrentTransactions = true;\n    constructor(dataSource: DataSource, dataSourceKey: string);\n    protected sentByServer(error: Error): boolean;\n    create(): TypeOrmMysqlTransaction;\n}"
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
+      }
+    ],
+    "@concepta/rockets-repository-typeorm/oracle": [
+      {
+        "name": "ActivityOracleEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class ActivityOracleEntity extends AppendOnlyOracleEntity implements ActivityInterface {\n    entityKey: string;\n    urn: string;\n    operation: ActivityOperation;\n    recordId: string;\n    changed: string[];\n    values: PlainLiteralObject | null;\n    occurredAt: Date;\n    correlationId: string | null;\n    actorId: string | null;\n}"
+      },
+      {
+        "name": "AppendOnlyOracleEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AppendOnlyOracleEntity implements ReferenceIdInterface {\n    id: string;\n    dateCreated: AuditDateCreated;\n}"
+      },
+      {
+        "name": "AuditOracleEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AuditOracleEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
+      },
+      {
+        "name": "CommonOracleEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class CommonOracleEntity extends AuditOracleEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
+      },
+      {
+        "name": "TypeOrmOracleAdapterOptionsInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmOracleAdapterOptionsInterface {\n    applicationContext?: TypeOrmOracleApplicationContextInterface;\n}"
+      },
+      {
+        "name": "TypeOrmOracleApplicationContextInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmOracleApplicationContextInterface {\n    procedure: string;\n    values: TypeOrmOracleApplicationContextResolver;\n}"
+      },
+      {
+        "name": "TypeOrmOracleApplicationContextResolver",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type TypeOrmOracleApplicationContextResolver = (ctx: AppContextHost, dataSourceKey: string) => Readonly<Record<string, string | undefined>>;"
+      },
+      {
+        "name": "TypeOrmOracleRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmOracleRepository<Entity extends PlainLiteralObject> extends TypeOrmRepository<Entity> {\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions);\n}"
+      },
+      {
+        "name": "TypeOrmOracleRepositoryModule",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmOracleRepositoryModule {\n    static register(entities: TypeOrmProviderOptionsInterface[], options?: TypeOrmOracleAdapterOptionsInterface): DynamicRepositoryModule;\n}"
+      },
+      {
+        "name": "TypeOrmOracleTransaction",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmOracleTransaction extends TypeOrmTransaction {\n    private readonly procedure?;\n    private readonly values;\n    private readonly applied;\n    constructor(dataSource: DataSource, procedure?: string | undefined, values?: Readonly<Record<string, string | undefined>>);\n    protected afterBegin(queryRunner: QueryRunner): Promise<void>;\n    protected release(queryRunner: QueryRunner): Promise<void>;\n    private setValue;\n}"
+      },
+      {
+        "name": "TypeOrmOracleTransactionFactory",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmOracleTransactionFactory extends TypeOrmTransactionFactory {\n    private readonly applicationContext?;\n    readonly supportsConcurrentTransactions = true;\n    constructor(dataSource: DataSource, dataSourceKey: string, applicationContext?: TypeOrmOracleApplicationContextInterface | undefined);\n    create(ctx: AppContextHost): TypeOrmOracleTransaction;\n}"
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
+      }
+    ],
+    "@concepta/rockets-repository-typeorm/postgres": [
+      {
+        "name": "ActivityPostgresEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class ActivityPostgresEntity extends AppendOnlyPostgresEntity implements ActivityInterface {\n    entityKey: string;\n    urn: string;\n    operation: ActivityOperation;\n    recordId: string;\n    changed: string[];\n    values: PlainLiteralObject | null;\n    occurredAt: Date;\n    correlationId: string | null;\n    actorId: string | null;\n}"
+      },
+      {
+        "name": "AppendOnlyPostgresEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AppendOnlyPostgresEntity implements ReferenceIdInterface {\n    id: string;\n    dateCreated: AuditDateCreated;\n}"
+      },
+      {
+        "name": "AuditPostgresEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AuditPostgresEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
+      },
+      {
+        "name": "CommonPostgresEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class CommonPostgresEntity extends AuditPostgresEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
+      },
+      {
+        "name": "TypeOrmPostgresAdapterOptionsInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmPostgresAdapterOptionsInterface {\n    transactionSettings?: TypeOrmPostgresTransactionSettingsResolver;\n}"
+      },
+      {
+        "name": "TypeOrmPostgresRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmPostgresRepository<Entity extends PlainLiteralObject> extends TypeOrmRepository<Entity> {\n    protected readonly rowLock: FindOneOptions<Entity>['lock'];\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions);\n    protected endsTransaction(error: unknown): boolean;\n}"
+      },
+      {
+        "name": "TypeOrmPostgresRepositoryModule",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmPostgresRepositoryModule {\n    static register(entities: TypeOrmProviderOptionsInterface[], options?: TypeOrmPostgresAdapterOptionsInterface): DynamicRepositoryModule;\n}"
+      },
+      {
+        "name": "TypeOrmPostgresTransaction",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmPostgresTransaction extends TypeOrmTransaction {\n    private readonly settings;\n    constructor(dataSource: DataSource, settings?: Readonly<Record<string, string | undefined>>);\n    protected afterBegin(queryRunner: QueryRunner): Promise<void>;\n}"
+      },
+      {
+        "name": "TypeOrmPostgresTransactionFactory",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmPostgresTransactionFactory extends TypeOrmTransactionFactory {\n    private readonly transactionSettings?;\n    readonly supportsConcurrentTransactions = true;\n    constructor(dataSource: DataSource, dataSourceKey: string, transactionSettings?: TypeOrmPostgresTransactionSettingsResolver | undefined);\n    protected sentByServer(error: Error): boolean;\n    create(ctx: AppContextHost): TypeOrmPostgresTransaction;\n}"
+      },
+      {
+        "name": "TypeOrmPostgresTransactionSettingsResolver",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type TypeOrmPostgresTransactionSettingsResolver = (ctx: AppContextHost, dataSourceKey: string) => Readonly<Record<string, string | undefined>>;"
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
+      }
+    ],
+    "@concepta/rockets-repository-typeorm/sqlite": [
+      {
+        "name": "ActivitySqliteEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class ActivitySqliteEntity extends AppendOnlySqliteEntity implements ActivityInterface {\n    entityKey: string;\n    urn: string;\n    operation: ActivityOperation;\n    recordId: string;\n    changed: string[];\n    values: PlainLiteralObject | null;\n    occurredAt: Date;\n    correlationId: string | null;\n    actorId: string | null;\n}"
+      },
+      {
+        "name": "AppendOnlySqliteEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AppendOnlySqliteEntity implements ReferenceIdInterface {\n    id: string;\n    dateCreated: AuditDateCreated;\n}"
+      },
+      {
+        "name": "AuditSqliteEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AuditSqliteEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
+      },
+      {
+        "name": "CommonSqliteEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class CommonSqliteEntity extends AuditSqliteEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
+      },
+      {
+        "name": "TypeOrmSqliteRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqliteRepository<Entity extends PlainLiteralObject> extends TypeOrmRepository<Entity> {\n    private readonly gate;\n    protected readonly rowLock: FindOneOptions<Entity>['lock'];\n    protected readonly deleteLock: FindOneOptions<Entity>['lock'];\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions);\n    protected endsTransaction(error: unknown): boolean;\n    protected outsideTransaction<T>(work: () => Promise<T>): Promise<T>;\n}"
+      },
+      {
+        "name": "TypeOrmSqliteRepositoryModule",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqliteRepositoryModule {\n    static register(entities: TypeOrmProviderOptionsInterface[]): DynamicRepositoryModule;\n}"
+      },
+      {
+        "name": "TypeOrmSqliteTransaction",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqliteTransaction extends TypeOrmTransaction {\n    private endTurn?;\n    get isActive(): boolean;\n    start(): Promise<void>;\n    protected release(queryRunner: QueryRunner): Promise<void>;\n    private releaseTurn;\n}"
+      },
+      {
+        "name": "TypeOrmSqliteTransactionFactory",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqliteTransactionFactory extends TypeOrmTransactionFactory {\n    readonly supportsConcurrentTransactions = false;\n    constructor(dataSource: DataSource, dataSourceKey: string);\n    protected sentByServer(error: Error): boolean;\n    create(): TypeOrmSqliteTransaction;\n}"
+      }
+    ],
+    "@concepta/rockets-repository-typeorm/sqlserver": [
+      {
+        "name": "ActivitySqlServerEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class ActivitySqlServerEntity extends AppendOnlySqlServerEntity implements ActivityInterface {\n    entityKey: string;\n    urn: string;\n    operation: ActivityOperation;\n    recordId: string;\n    changed: string[];\n    values: PlainLiteralObject | null;\n    occurredAt: Date;\n    correlationId: string | null;\n    actorId: string | null;\n}"
+      },
+      {
+        "name": "AppendOnlySqlServerEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AppendOnlySqlServerEntity implements ReferenceIdInterface {\n    id: string;\n    dateCreated: AuditDateCreated;\n}"
+      },
+      {
+        "name": "AuditSqlServerEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class AuditSqlServerEntity implements AuditInterface {\n    dateCreated: AuditDateCreated;\n    dateUpdated: AuditDateUpdated;\n    dateDeleted: AuditDateDeleted;\n    version: AuditVersion;\n}"
+      },
+      {
+        "name": "CommonSqlServerEntity",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare abstract class CommonSqlServerEntity extends AuditSqlServerEntity implements ReferenceIdInterface, AuditInterface {\n    id: string;\n}"
+      },
+      {
+        "name": "TYPEORM_SQLSERVER_TRANSACTION_ID_KEY",
+        "kind": "value",
+        "runtime": true,
+        "signature": "TYPEORM_SQLSERVER_TRANSACTION_ID_KEY = \"rockets.transaction_id\""
+      },
+      {
+        "name": "TypeOrmRepositoryOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmRepositoryOptions {\n    entityKey: string;\n    transactionKey?: string;\n    dataSourceName?: string;\n    hookResolver?: HookResolverService;\n}"
+      },
+      {
+        "name": "TypeOrmSqlServerAdapterOptionsInterface",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface TypeOrmSqlServerAdapterOptionsInterface {\n    sessionContext?: TypeOrmSqlServerSessionContextResolver;\n}"
+      },
+      {
+        "name": "TypeOrmSqlServerRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqlServerRepository<Entity extends PlainLiteralObject> extends TypeOrmRepository<Entity> {\n    constructor(repo: Repository<Entity>, options: TypeOrmRepositoryOptions);\n    protected escapeLike(value: string): string;\n    protected describeDatabaseError(error: unknown): RepositoryDatabaseErrorInterface | undefined;\n}"
+      },
+      {
+        "name": "TypeOrmSqlServerRepositoryModule",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqlServerRepositoryModule {\n    static register(entities: TypeOrmProviderOptionsInterface[], options?: TypeOrmSqlServerAdapterOptionsInterface): DynamicRepositoryModule;\n}"
+      },
+      {
+        "name": "TypeOrmSqlServerSessionContextResolver",
+        "kind": "type",
+        "runtime": false,
+        "signature": "export type TypeOrmSqlServerSessionContextResolver = (ctx: AppContextHost, dataSourceKey: string) => Readonly<Record<string, string | undefined>>;"
+      },
+      {
+        "name": "TypeOrmSqlServerTransaction",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqlServerTransaction extends TypeOrmTransaction {\n    private readonly sessionContext?;\n    constructor(dataSource: DataSource, sessionContext?: Readonly<Record<string, string | undefined>> | undefined);\n    protected afterBegin(queryRunner: QueryRunner): Promise<void>;\n}"
+      },
+      {
+        "name": "TypeOrmSqlServerTransactionFactory",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class TypeOrmSqlServerTransactionFactory extends TypeOrmTransactionFactory {\n    private readonly sessionContext?;\n    readonly supportsConcurrentTransactions = true;\n    private readonly names;\n    constructor(dataSource: DataSource, dataSourceKey: string, sessionContext?: TypeOrmSqlServerSessionContextResolver | undefined);\n    create(ctx: AppContextHost): TypeOrmSqlServerTransaction;\n}"
       }
     ],
     "@concepta/rockets-repository-typeorm/zod": [
@@ -6022,7 +6430,7 @@
       {
         "name": "ModuleResourceEntityEntryInput",
         "kind": "interface",
-        "signature": "export interface ModuleResourceEntityEntryInput {\n    readonly key?: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly collection?: string;\n}",
+        "signature": "export interface ModuleResourceEntityEntryInput {\n    readonly key?: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly collection?: string;\n}",
         "referencedBy": [
           "DefineModuleResourceInput"
         ]
@@ -6121,7 +6529,7 @@
       {
         "name": "CrudResource",
         "kind": "interface",
-        "signature": "export interface CrudResource<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly kind: ResourceKind.Crud;\n    readonly acl: ResourceAclPlan;\n    readonly core: RocketsResourceConfig;\n    readonly persistence: {\n        readonly module?: RepositoryModuleInterface;\n        readonly entity: RepositoryProviderOptions<E>;\n    };\n    readonly meta: {\n        readonly key: string;\n        readonly entityClass: new () => E;\n        readonly relations: ReadonlyArray<ResourceRelationEntry<E>>;\n        readonly hooks: ReadonlyArray<Type>;\n    };\n    readonly subResources?: ReadonlyArray<CrudResource<PlainLiteralObject>>;\n}",
+        "signature": "export interface CrudResource<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly kind: ResourceKind.Crud;\n    readonly acl: ResourceAclPlan;\n    readonly core: RocketsResourceConfig;\n    readonly persistence: {\n        readonly module?: RepositoryAdapterInterface;\n        readonly entity: RepositoryProviderOptions<E>;\n    };\n    readonly meta: {\n        readonly key: string;\n        readonly entityClass: new () => E;\n        readonly relations: ReadonlyArray<ResourceRelationEntry<E>>;\n        readonly hooks: ReadonlyArray<Type>;\n    };\n    readonly subResources?: ReadonlyArray<CrudResource<PlainLiteralObject>>;\n}",
         "referencedBy": [
           "zodResource"
         ]
@@ -6280,7 +6688,7 @@
       {
         "name": "ModuleResourceEntityEntry",
         "kind": "interface",
-        "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly collection?: string;\n}",
+        "signature": "export interface ModuleResourceEntityEntry {\n    readonly key: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly collection?: string;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityInput",
           "ZodModuleResourceInput",
@@ -6290,7 +6698,7 @@
       {
         "name": "ModuleResourceEntityEntryInput",
         "kind": "interface",
-        "signature": "export interface ModuleResourceEntityEntryInput {\n    readonly key?: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryModuleInterface;\n    readonly collection?: string;\n}",
+        "signature": "export interface ModuleResourceEntityEntryInput {\n    readonly key?: string;\n    readonly entity: Type<PlainLiteralObject>;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly collection?: string;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityInput",
           "ZodModuleResourceInput"
@@ -6545,7 +6953,7 @@
       {
         "name": "ResourceAclAction",
         "kind": "type",
-        "signature": "export type ResourceAclAction = 'create' | 'read' | 'update' | 'delete';",
+        "signature": "export type ResourceAclAction = `${ActionEnum}` | (string & {});",
         "referencedBy": [
           "DeleteBuilderConfig",
           "OperationRecord",
@@ -6578,7 +6986,7 @@
       {
         "name": "ResourceAclPlan",
         "kind": "interface",
-        "signature": "export interface ResourceAclPlan {\n    readonly queryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly hasGrants: boolean;\n    readonly ungrantedOperations: readonly string[];\n    readonly declared: boolean;\n    readonly label: string;\n}",
+        "signature": "export interface ResourceAclPlan {\n    readonly queryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly declared: boolean;\n    readonly label: string;\n}",
         "referencedBy": [
           "ZodOperationResource",
           "zodResource"
@@ -6711,9 +7119,9 @@
         ]
       },
       {
-        "name": "RocketsRepositoryModuleInterface",
+        "name": "RocketsRepositoryAdapterInterface",
         "kind": "interface",
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}",
+        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityDefinition",
           "ZodResourceDefinition",
@@ -6735,7 +7143,7 @@
       {
         "name": "RocketsResourceDefinition",
         "kind": "interface",
-        "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryModuleInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}",
+        "signature": "export interface RocketsResourceDefinition<E extends PlainLiteralObject> {\n    readonly key?: string;\n    readonly entity: Type<E>;\n    readonly path?: string | string[];\n    readonly tags?: readonly string[];\n    readonly dto?: ResourceDtoConfig;\n    readonly operations?: readonly ResourceOperationName[] | ResourceOperationsObject;\n    readonly relations?: ReadonlyArray<ResourceRelationEntry<E>> | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);\n    readonly repository?: RocketsRepositoryAdapterInterface;\n    readonly hooks?: readonly RocketsEntityHookForResource<E>[];\n    readonly handlers?: ResourceHandlerOverrides;\n    readonly providers?: readonly Provider[];\n    readonly autoRegisterHandlers?: boolean;\n    readonly decorators?: readonly ClassDecorator[];\n    readonly request?: CrudRequestConfig<PlainLiteralObject>;\n    readonly public?: boolean;\n    readonly acl?: ResourceAclConfig;\n    readonly subResources?: Readonly<{\n        readonly [K in Extract<keyof E, string>]?: SubResourceForKey<E, K>;\n    }>;\n}",
         "referencedBy": [
           "ZodResourceDefinition",
           "ZodSubResourceDefinition",
@@ -6763,7 +7171,7 @@
       {
         "name": "RocketsUserMetadataConfig",
         "kind": "interface",
-        "signature": "export interface RocketsUserMetadataConfig {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly updateSchema: z.ZodType;\n    readonly responseSchema: z.ZodType;\n    readonly repository?: RocketsRepositoryModuleInterface;\n}",
+        "signature": "export interface RocketsUserMetadataConfig {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly updateSchema: z.ZodType;\n    readonly responseSchema: z.ZodType;\n    readonly repository?: RocketsRepositoryAdapterInterface;\n}",
         "referencedBy": [
           "ZodUserMetadataOptions",
           "bindZodResources",
@@ -6931,6 +7339,12 @@
     ],
     "@concepta/rockets-repository-firestore/zod": [],
     "@concepta/rockets-repository-typeorm": [],
+    "@concepta/rockets-repository-typeorm/mariadb": [],
+    "@concepta/rockets-repository-typeorm/mysql": [],
+    "@concepta/rockets-repository-typeorm/oracle": [],
+    "@concepta/rockets-repository-typeorm/postgres": [],
+    "@concepta/rockets-repository-typeorm/sqlite": [],
+    "@concepta/rockets-repository-typeorm/sqlserver": [],
     "@concepta/rockets-repository-typeorm/zod": [],
     "@concepta/rockets-storage": [
       {

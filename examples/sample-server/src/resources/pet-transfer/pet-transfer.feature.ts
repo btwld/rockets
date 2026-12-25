@@ -1,10 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { CqrsModule, CommandBus } from '@nestjs/cqrs';
 import { ApiNotFoundResponse } from '@nestjs/swagger';
-import {
-  getAppContext,
-  type OperationContext,
-} from '@concepta/rockets-core';
+import { getAppContext, type OperationContext } from '@concepta/rockets-core';
 import { operationResource } from '@concepta/rockets-core/zod';
 import { z } from 'zod';
 import type { Pet } from '../pet/pet.schema';

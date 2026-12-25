@@ -19,11 +19,11 @@ import {
 } from '@concepta/rockets-core';
 import { FailingAuthAdapterFixture } from './__fixtures__/providers/failing-auth.adapter.fixture';
 import { ServerAuthAdapterFixture } from './__fixtures__/providers/server-auth.adapter.fixture';
-import { E2eFakeRepositoryModule } from './__e2e__/helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './__e2e__/helpers/e2e-memory-repository';
 import type { RocketsOptions } from './rockets.module-definition';
-import { StubUserMetadataEntity } from './__fixtures__/entities/stub-user-metadata.entity';
+import { UserMetadataTableFixture } from './__fixtures__/entities/user-metadata-table.entity.fixture';
 import { userMetadataResponseSchemaFixture } from './__fixtures__/schemas/user-metadata.schema.fixture';
-import { UserMetadataRepositoryFixture } from './__fixtures__/repositories/user-metadata.repository.fixture';
+import type { RepositoryInterface } from '@concepta/rockets-core';
 import { RocketsModule } from './rockets.module';
 import { e2eAuthBootstrap } from './__fixtures__/providers/e2e-auth-bootstrap.fixture';
 
@@ -61,11 +61,11 @@ const baseOptions: RocketsOptions = {
   settings: {},
   auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
   userMetadata: {
-    entity: StubUserMetadataEntity,
+    entity: UserMetadataTableFixture,
     updateSchema: metadataUpdateSchema,
     responseSchema: userMetadataResponseSchemaFixture,
   },
-  repository: E2eFakeRepositoryModule,
+  repository: E2eMemoryRepository,
 };
 
 async function bootApp(options: RocketsOptions): Promise<INestApplication> {
@@ -113,7 +113,7 @@ describe('MeController contract (e2e)', () => {
 
   it('PATCH /me forwards only the keys the update schema declares to the upsert', async () => {
     app = await bootApp(baseOptions);
-    const repo = app.get<UserMetadataRepositoryFixture>(
+    const repo = app.get<RepositoryInterface<UserMetadataTableFixture>>(
       getDynamicRepositoryToken(USER_METADATA_MODULE_ENTITY_KEY),
     );
     const update = vi.spyOn(repo, 'update');

@@ -9,7 +9,7 @@ import {
   type AuthAttemptResult,
   type AuthBootstrap,
   type AuthRequest,
-  type RepositoryModuleInterface,
+  type RepositoryAdapterInterface,
   type ResourceInput,
   type RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
@@ -29,9 +29,10 @@ class ContributedAuthAdapter implements AuthAdapterInterface {
 }
 class ContributedMetadataEntity {}
 
-const contributedRepository = {
-  forFeature: vi.fn(),
-} as unknown as RepositoryModuleInterface;
+const contributedRepository: RepositoryAdapterInterface = {
+  name: 'contributed-repository',
+  register: vi.fn(),
+};
 const contributedResource = {
   key: 'auth-resource',
 } as unknown as ResourceInput;
@@ -246,6 +247,26 @@ describe('RocketsModuleDefinition', () => {
       ).toThrow(/identity ownership/);
     });
 
+    it('hands an integration-contributed accessControl to core', () => {
+      const accessControl = { settings: { grants: {} } };
+      const composition = resolveRocketsComposition({
+        auth: contributedAuth({ contributes: { accessControl } }),
+      });
+
+      expect(composition.accessControl).toBe(accessControl);
+    });
+
+    it('refuses accessControl on both the module and an integration', () => {
+      expect(() =>
+        resolveRocketsComposition({
+          auth: contributedAuth({
+            contributes: { accessControl: { settings: { grants: {} } } },
+          }),
+          accessControl: { settings: { grants: {} } },
+        }),
+      ).toThrow(/access control is configured on the module options/);
+    });
+
     it('accepts one identity owner among credential-only integrations', () => {
       const credentialOnly = {
         adapter: ContributedAuthAdapter,
@@ -421,9 +442,10 @@ describe('RocketsModuleDefinition', () => {
     });
 
     it('lets explicit app settings override auth defaults while retaining auth resources', () => {
-      const appRepository = {
-        forFeature: vi.fn(),
-      } as unknown as RepositoryModuleInterface;
+      const appRepository: RepositoryAdapterInterface = {
+        name: 'app-repository',
+        register: vi.fn(),
+      };
       const appResource = { key: 'app-resource' } as unknown as ResourceInput;
       const appUserMetadata: RocketsUserMetadataConfig = {
         ...contributedUserMetadata,

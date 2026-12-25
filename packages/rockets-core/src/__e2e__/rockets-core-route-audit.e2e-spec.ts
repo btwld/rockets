@@ -28,16 +28,15 @@ import { APP_GUARD, DiscoveryModule } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import {
   AccessControlGrant,
+  AccessControlModule,
   AccessControlQuery,
+  type AccessGrants,
   type CanAccess,
 } from '@concepta/nestjs-access-control';
 import { ActionEnum, withOpenApi } from '@concepta/nestjs-core';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 
 import { AuthPublic } from '../decorators/auth-public.decorator';
-import { AccessControl } from 'accesscontrol';
-import type { ExecutionContext } from '@nestjs/common';
-import type { AccessControlServiceInterface } from '@concepta/nestjs-access-control';
 import { z } from 'zod';
 import { f } from '../zod/fields';
 import { operationResource } from '../zod';
@@ -60,13 +59,6 @@ import { rocketsSchemaValidation } from '../common/utils/standard-schema.util';
 
 @Injectable()
 class AllowAllGuard {
-  canActivate(): boolean {
-    return true;
-  }
-}
-
-@Injectable()
-class DeclaredAclGuard {
   canActivate(): boolean {
     return true;
   }
@@ -107,7 +99,7 @@ class InvoiceController {
   })
   list(): void {}
 
-  /** Granted, but no CanAccess: `own` cannot be resolved. */
+  /** Granted, but no CanAccess: no record-level check runs. */
   @Post()
   @ApiOkResponse({ description: 'Create invoice' })
   @AccessControlGrant({ action: ActionEnum.CREATE, resource: 'invoice' })
@@ -128,40 +120,30 @@ class HealthController {
   check(): void {}
 }
 
+/**
+ * The grant decorators attach upstream's `AccessControlGuard` to each
+ * granted route, so a controller carrying grants needs the module that
+ * provides it. No grants: this suite audits metadata, not decisions.
+ */
+function aclModule() {
+  return AccessControlModule.forRoot({ appFilter: false });
+}
+
 async function boot(args: {
   readonly withGuard: boolean;
-  /**
-   * `InvoiceController` carries grant metadata, so an enforcing policy
-   * needs a recognised ACL guard. Defaults on when a policy is present
-   * and `withGuard` is on. Pass `false` to assert that an auth-only
-   * APP_GUARD does not satisfy `requireAclGuard`.
-   */
-  readonly withAclGuard?: boolean;
   readonly policy?: RoutePolicy;
 }) {
-  const withAclGuard =
-    args.withAclGuard ?? (args.withGuard && args.policy !== undefined);
-  // `AllowAllGuard` is authentication only. `DeclaredAclGuard` is the
-  // authorization stand-in — listing the auth dummy as ACL would hide
-  // the exact regression this suite exists to catch.
   const policy: RoutePolicy | undefined = args.policy
-    ? {
-        authGuards: [AllowAllGuard],
-        ...(withAclGuard ? { aclGuards: [DeclaredAclGuard] } : {}),
-        ...args.policy,
-      }
+    ? { authGuards: [AllowAllGuard], ...args.policy }
     : args.policy;
   @Module({
-    imports: [DiscoveryModule],
+    imports: [DiscoveryModule, aclModule()],
     controllers: [InvoiceController, HealthController],
     providers: [
       RouteAuditService,
       InvoiceCanAccess,
       ...(args.withGuard
         ? [{ provide: APP_GUARD, useClass: AllowAllGuard }]
-        : []),
-      ...(withAclGuard
-        ? [{ provide: APP_GUARD, useClass: DeclaredAclGuard }]
         : []),
       ...(policy
         ? [{ provide: ROCKETS_ROUTE_POLICY_TOKEN, useValue: policy }]
@@ -218,7 +200,6 @@ describe('route audit + policy (e2e)', () => {
     await app.close();
 
     expect(report.authGuards).toEqual(['AllowAllGuard']);
-    expect(report.aclGuards).toEqual(['DeclaredAclGuard']);
     const byId = Object.fromEntries(report.routes.map((r) => [r.id, r]));
     expect(byId['GET /invoices']).toMatchObject({ authentication: 'guarded' });
     expect(byId['GET /invoices/summary']).toMatchObject({
@@ -254,15 +235,7 @@ describe('route audit + policy (e2e)', () => {
     ).rejects.toThrow(/GET \/invoices\/summary[\s\S]*no AccessControlGrant/);
   });
 
-  it('an authentication guard does not satisfy ACL guard reach', async () => {
-    await expect(
-      boot({ withGuard: true, withAclGuard: false, policy: {} }),
-    ).rejects.toThrow(
-      /requireAclGuard[\s\S]*no recognised GLOBAL authorization guard/,
-    );
-  });
-
-  it('fails the boot when a grant cannot resolve own possession', async () => {
+  it('fails the boot when a grant names no CanAccess service', async () => {
     await expect(
       boot({ withGuard: true, policy: { requireAclQuery: true } }),
     ).rejects.toThrow(/POST \/invoices[\s\S]*no CanAccess service/);
@@ -345,7 +318,7 @@ describe('guard classification (e2e)', () => {
     readonly controllers?: Type<unknown>[];
   }) => {
     @Module({
-      imports: [DiscoveryModule],
+      imports: [DiscoveryModule, aclModule()],
       controllers: args.controllers ?? [InvoiceController, HealthController],
       providers: [
         RouteAuditService,
@@ -394,14 +367,10 @@ describe('guard classification (e2e)', () => {
   // this correctly guarded app.
   it('a request-scoped auth guard is seen and satisfies requireAuth', async () => {
     const app = await bootWith({
-      providers: [
-        { provide: APP_GUARD, useClass: RequestScopedAuthGuard },
-        { provide: APP_GUARD, useClass: DeclaredAclGuard },
-      ],
+      providers: [{ provide: APP_GUARD, useClass: RequestScopedAuthGuard }],
       policy: {
         requireAuth: true,
         authGuards: [RequestScopedAuthGuard],
-        aclGuards: [DeclaredAclGuard],
         allow: ['GET /health'],
       },
     });
@@ -412,13 +381,9 @@ describe('guard classification (e2e)', () => {
 
   it('classifies class-level AuthPublic and reports it distinctly', async () => {
     const app = await bootWith({
-      providers: [
-        { provide: APP_GUARD, useClass: AllowAllGuard },
-        { provide: APP_GUARD, useClass: DeclaredAclGuard },
-      ],
+      providers: [{ provide: APP_GUARD, useClass: AllowAllGuard }],
       policy: {
         authGuards: [AllowAllGuard],
-        aclGuards: [DeclaredAclGuard],
       },
       controllers: [InvoiceController, StatusController],
     });
@@ -517,10 +482,9 @@ describe('guard classification (e2e)', () => {
   });
 
   // An allow list that can rot silently stops meaning anything.
-  // Upstream enforces AccessControlQuery via getAllAndMerge([class,
-  // handler]) — a CLASS-level query is real enforcement. Auditing only
-  // the handler reported it null and requireAclQuery aborted a
-  // correctly-enforced app.
+  // Upstream reads AccessControlQuery with getAllAndOverride([handler,
+  // class]) — a CLASS-level query is real enforcement where the handler
+  // declares none.
   it('recognises a class-level AccessControlQuery', async () => {
     @Controller('class-query')
     @ApiTags('ClassQuery')
@@ -535,14 +499,10 @@ describe('guard classification (e2e)', () => {
     }
 
     const app = await bootWith({
-      providers: [
-        { provide: APP_GUARD, useClass: AllowAllGuard },
-        { provide: APP_GUARD, useClass: DeclaredAclGuard },
-      ],
+      providers: [{ provide: APP_GUARD, useClass: AllowAllGuard }],
       policy: {
         requireAclQuery: true,
         authGuards: [AllowAllGuard],
-        aclGuards: [DeclaredAclGuard],
       },
       controllers: [ClassQueryController],
     });
@@ -556,14 +516,10 @@ describe('guard classification (e2e)', () => {
   it('fails the boot on a stale allow entry', async () => {
     await expect(
       bootWith({
-        providers: [
-          { provide: APP_GUARD, useClass: AllowAllGuard },
-          { provide: APP_GUARD, useClass: DeclaredAclGuard },
-        ],
+        providers: [{ provide: APP_GUARD, useClass: AllowAllGuard }],
         policy: {
           requireAuth: true,
           authGuards: [AllowAllGuard],
-          aclGuards: [DeclaredAclGuard],
           allow: ['GET /health', 'GET /no-such-route'],
         },
       }),
@@ -575,6 +531,7 @@ describe('routePolicy through RocketsCoreModule (e2e)', () => {
   const bootCore = async (policy?: RoutePolicy) => {
     const moduleRef = await Test.createTestingModule({
       imports: [
+        aclModule(),
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(NoopAuthAdapter),
           providers: [NoopAuthAdapter],
@@ -582,7 +539,6 @@ describe('routePolicy through RocketsCoreModule (e2e)', () => {
             ? {
                 routePolicy: {
                   authGuards: [AllowAllGuard],
-                  aclGuards: [DeclaredAclGuard],
                   ...policy,
                 },
               }
@@ -593,7 +549,6 @@ describe('routePolicy through RocketsCoreModule (e2e)', () => {
       providers: [
         InvoiceCanAccess,
         { provide: APP_GUARD, useClass: AllowAllGuard },
-        ...(policy ? [{ provide: APP_GUARD, useClass: DeclaredAclGuard }] : []),
       ],
     }).compile();
     const app = moduleRef.createNestApplication();
@@ -685,17 +640,9 @@ describe('routePolicy through RocketsCoreModule (e2e)', () => {
 // with `acl` through `RocketsCoreModule` and asserts the audit reads the
 // grants Rockets itself stamped.
 
-const auditAcRules = new AccessControl();
-auditAcRules.grant('user').resource('gizmo').updateAny().readAny();
-
-class AuditAcService implements AccessControlServiceInterface {
-  async getUser(context: ExecutionContext): Promise<unknown> {
-    return context.switchToHttp().getRequest().user;
-  }
-  async getUserRoles(): Promise<string[]> {
-    return ['user'];
-  }
-}
+const auditGrants: AccessGrants = {
+  'role:user': [{ action: ['update', 'read'], subject: 'gizmo' }],
+};
 
 const gizmoOps = operationResource({
   path: 'gizmos',
@@ -709,7 +656,7 @@ const gizmoOps = operationResource({
       handler: () => ({ ok: true }),
     }),
     peek: op.read({
-      // Deliberately ungranted: must surface as the requireAcl finding.
+      // Deliberately ungranted: recorded as exempt.
       acl: false,
       output: z.object({ seen: z.boolean() }),
       handler: () => ({ seen: true }),
@@ -718,40 +665,26 @@ const gizmoOps = operationResource({
 });
 
 describe('routePolicy over a generated operation resource (e2e)', () => {
-  it('rejects declarative ACL when appGuard is disabled without a replacement', () => {
-    expect(() =>
-      RocketsCoreModule.forRoot({
-        auth: defineAuthAdapter(NoopAuthAdapter),
-        providers: [NoopAuthAdapter],
-        resources: [gizmoOps],
-        accessControl: {
-          service: new AuditAcService(),
-          settings: { rules: auditAcRules },
-          appFilter: false,
-          appGuard: false,
-        },
-        routePolicy: { authGuards: [AllowAllGuard] },
+  it('fails the boot on an ungranted route unless it is exempt', async () => {
+    const noExempt = operationResource({
+      path: 'bare-gizmos',
+      tags: ['Gizmos'],
+      operations: (op) => ({
+        peek: op.read({
+          output: z.object({ seen: z.boolean() }),
+          handler: () => ({ seen: true }),
+        }),
       }),
-    ).toThrow(/appGuard[\s\S]*disabled[\s\S]*aclGuards/);
-  });
-
-  it('rejects a declared replacement that is not actually global', async () => {
+    });
     const moduleRef = await Test.createTestingModule({
       imports: [
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(NoopAuthAdapter),
           providers: [NoopAuthAdapter],
-          resources: [gizmoOps],
-          accessControl: {
-            service: new AuditAcService(),
-            settings: { rules: auditAcRules },
-            appFilter: false,
-            appGuard: false,
-          },
-          routePolicy: {
-            authGuards: [AllowAllGuard],
-            aclGuards: [DeclaredAclGuard],
-          },
+          resources: [noExempt],
+          // `requireAcl` comes with access control, no rule declared.
+          accessControl: { settings: { grants: auditGrants } },
+          routePolicy: { authGuards: [AllowAllGuard] },
           global: true,
         }),
       ],
@@ -760,7 +693,7 @@ describe('routePolicy over a generated operation resource (e2e)', () => {
     const app = moduleRef.createNestApplication();
 
     await expect(app.init()).rejects.toThrow(
-      /no recognised GLOBAL authorization guard/,
+      /GET \/bare-gizmos\/peek[\s\S]*no AccessControlGrant/,
     );
   });
 
@@ -772,8 +705,7 @@ describe('routePolicy over a generated operation resource (e2e)', () => {
           providers: [NoopAuthAdapter],
           resources: [gizmoOps],
           accessControl: {
-            service: new AuditAcService(),
-            settings: { rules: auditAcRules },
+            settings: { grants: auditGrants },
             appFilter: false,
           },
           routePolicy: { authGuards: [AllowAllGuard] },
@@ -788,11 +720,7 @@ describe('routePolicy over a generated operation resource (e2e)', () => {
     const report = app.get(RouteAuditService).audit();
     await app.close();
 
-    expect(report.globalGuards).toEqual(
-      expect.arrayContaining(['AccessControlGuard', 'AllowAllGuard']),
-    );
     expect(report.authGuards).toEqual(['AllowAllGuard']);
-    expect(report.aclGuards).toEqual(['AccessControlGuard']);
 
     const byId = Object.fromEntries(report.routes.map((r) => [r.id, r]));
     expect(byId['POST /gizmos/relabel']).toMatchObject({
@@ -800,10 +728,12 @@ describe('routePolicy over a generated operation resource (e2e)', () => {
       aclAction: 'update',
       aclResource: 'gizmo',
     });
-    // `acl: false` is a recorded opt-out: no grant metadata on the route.
+    // `acl: false` is a recorded opt-out: no grant, and the exemption
+    // the audit accepts in its place.
     expect(byId['GET /gizmos/peek']).toMatchObject({
       authentication: 'guarded',
       aclAction: null,
+      aclExempt: expect.stringContaining('acl: false'),
     });
   });
 });

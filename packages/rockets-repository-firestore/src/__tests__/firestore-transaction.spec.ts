@@ -9,7 +9,7 @@ import {
   TransactionScope,
   Where,
   type RepositoryInterface,
-  type RepositoryModuleInterface,
+  type RepositoryAdapterInterface,
   type RepositoryProviderOptions,
 } from '@concepta/nestjs-repository';
 
@@ -28,6 +28,7 @@ import { isFirestoreRepository } from '../repository/firestore-repository';
 import { FIRESTORE_MAX_TRANSACTION_WRITES } from '../constants/firestore-transaction.constants';
 import { firestoreIncrement } from '../interfaces/firestore-write.interface';
 import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
+import { repositoriesFor } from '../__fixtures__/firestore-repositories.fixture';
 
 function stubBackend(
   overrides: Partial<FirestoreBackend> = {},
@@ -75,11 +76,11 @@ defineFirestoreEntity(SoftAccountEntity, {
 function firestoreModuleFor(
   backend: InMemoryFirestoreBackend,
   collection: string,
-): RepositoryModuleInterface {
+): RepositoryAdapterInterface {
   return {
     name: FirestoreRepositoryModule.name,
-    forFeature: (entities: RepositoryProviderOptions[]) =>
-      FirestoreRepositoryModule.forFeature(
+    register: (entities: RepositoryProviderOptions[]) =>
+      FirestoreRepositoryModule.register(
         entities.map((entity) => ({
           key: entity.key,
           entity: entity.entity,
@@ -97,8 +98,8 @@ describe('Firestore transactions (P1-1)', () => {
     backend = new InMemoryFirestoreBackend();
   });
 
-  it('registers a transaction factory on forFeature', () => {
-    const feature = FirestoreRepositoryModule.forFeature(
+  it('registers a transaction factory with its repositories', () => {
+    const feature = FirestoreRepositoryModule.register(
       [{ key: 'account', entity: AccountEntity, collection: 'accounts-tx' }],
       { backend },
     );
@@ -189,11 +190,9 @@ describe('Firestore transactions (P1-1)', () => {
     expect(twin).not.toBe(backend);
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(twin, 'accounts-twin'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(twin, 'accounts-twin'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
     const repo = wired.get<RepositoryInterface<AccountEntity>>(
@@ -221,11 +220,9 @@ describe('Firestore transactions (P1-1)', () => {
   it('runInFirestoreTransaction joins ambient handle on repo calls', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-callback'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(backend, 'accounts-callback'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
 
@@ -254,11 +251,9 @@ describe('Firestore transactions (P1-1)', () => {
   it('FirestoreRepository.transaction joins ambient handle without passing backend', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-repo-tx'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(backend, 'accounts-repo-tx'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
 
@@ -406,11 +401,10 @@ describe('Firestore transactions (P1-1)', () => {
     const other = new InMemoryFirestoreBackend();
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(other, 'accounts-other-backend'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(
+          firestoreModuleFor(other, 'accounts-other-backend'),
+          [{ key: 'account', entity: AccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -435,12 +429,11 @@ describe('Firestore transactions (P1-1)', () => {
     const other = new InMemoryFirestoreBackend();
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -450,8 +443,8 @@ describe('Firestore transactions (P1-1)', () => {
                 { backend: other },
               ),
           },
-          entities: [{ key: 'soft-account', entity: SoftAccountEntity }],
-        }),
+          [{ key: 'soft-account', entity: SoftAccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -501,11 +494,9 @@ describe('Firestore transactions (P1-1)', () => {
   it('TransactionScope + { ctx } joins ambient transaction on repo calls', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-scope'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(backend, 'accounts-scope'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
 
@@ -537,11 +528,9 @@ describe('Firestore transactions (P1-1)', () => {
   it('TransactionScope rolls back repo writes when the operation throws', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-scope-rb'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(backend, 'accounts-scope-rb'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
 
@@ -598,11 +587,9 @@ describe('Firestore transactions (P1-1)', () => {
   it('TransactionScope.run starts no transaction until a repo call forwards txCtx', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-lazy-start'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(backend, 'accounts-lazy-start'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
 
@@ -634,11 +621,9 @@ describe('Firestore transactions (P1-1)', () => {
   it('nested runReadOnly inside a writing scope is rejected', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-nested'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(firestoreModuleFor(backend, 'accounts-nested'), [
+          { key: 'account', entity: AccountEntity },
+        ]),
       ],
     }).compile();
 
@@ -676,11 +661,10 @@ describe('Firestore transactions (P1-1)', () => {
   it('nested run joins the outer manager and the outer scope commits', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-nested-join'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(
+          firestoreModuleFor(backend, 'accounts-nested-join'),
+          [{ key: 'account', entity: AccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -713,12 +697,11 @@ describe('Firestore transactions (P1-1)', () => {
   it('soft-deletable upsert before a write succeeds inside a transaction', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -728,8 +711,8 @@ describe('Firestore transactions (P1-1)', () => {
                 { backend },
               ),
           },
-          entities: [{ key: 'soft-account', entity: SoftAccountEntity }],
-        }),
+          [{ key: 'soft-account', entity: SoftAccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -757,12 +740,11 @@ describe('Firestore transactions (P1-1)', () => {
   it('soft-deletable upsert after a write throws FIRESTORE_TRANSACTION_READ_AFTER_WRITE', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -772,8 +754,8 @@ describe('Firestore transactions (P1-1)', () => {
                 { backend },
               ),
           },
-          entities: [{ key: 'soft-account', entity: SoftAccountEntity }],
-        }),
+          [{ key: 'soft-account', entity: SoftAccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -796,12 +778,11 @@ describe('Firestore transactions (P1-1)', () => {
   it('soft-deletable upsert outside a transaction opens one so read+write are atomic', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -811,8 +792,8 @@ describe('Firestore transactions (P1-1)', () => {
                 { backend },
               ),
           },
-          entities: [{ key: 'soft-account', entity: SoftAccountEntity }],
-        }),
+          [{ key: 'soft-account', entity: SoftAccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -828,11 +809,10 @@ describe('Firestore transactions (P1-1)', () => {
   it('non-soft-deletable upsert skips the transaction (no read to race)', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-upsert-plain'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(
+          firestoreModuleFor(backend, 'accounts-upsert-plain'),
+          [{ key: 'account', entity: AccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -897,12 +877,11 @@ describe('Firestore transactions (P1-1)', () => {
 
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -912,8 +891,8 @@ describe('Firestore transactions (P1-1)', () => {
                 { backend: interleaving },
               ),
           },
-          entities: [{ key: 'soft-account', entity: SoftAccountEntity }],
-        }),
+          [{ key: 'soft-account', entity: SoftAccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -952,11 +931,10 @@ describe('Firestore transactions (P1-1)', () => {
   it('createMany inside a transaction hoists existence reads before writes', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-create-many-tx'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(
+          firestoreModuleFor(backend, 'accounts-create-many-tx'),
+          [{ key: 'account', entity: AccountEntity }],
+        ),
       ],
     }).compile();
 
@@ -988,11 +966,10 @@ describe('Firestore transactions (P1-1)', () => {
   it('createMany inside a transaction rejects a duplicate id before writing', async () => {
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: firestoreModuleFor(backend, 'accounts-create-many-dup'),
-          entities: [{ key: 'account', entity: AccountEntity }],
-        }),
+        ...repositoriesFor(
+          firestoreModuleFor(backend, 'accounts-create-many-dup'),
+          [{ key: 'account', entity: AccountEntity }],
+        ),
       ],
     }).compile();
 

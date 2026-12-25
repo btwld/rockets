@@ -34,19 +34,17 @@ Other entities continue on the default adapter (TypeORM, in most apps).
 
 ### What it gives you
 
-- `FirestoreRepositoryModule.forRoot({ entities, backend? })` — validates
-  Firebase Admin (or test backend) and returns a global module; same shape as
-  `TypeOrmModule.forRoot({ ...connection, entities })`.
-- `FirestoreRepositoryModule.forFeature(entities, options?)` — registers dynamic
-  repository providers per entity row.
-- `defineFirestoreRepository()` — `RepositoryBootstrap` with the same shape as
-  `defineTypeOrmRepository` from `@concepta/rockets-repository-typeorm`.
+- `defineFirestoreRepository()` — the repository adapter, with the same shape
+  as `defineTypeOrmRepository` from `@concepta/rockets-repository-typeorm`.
+- `FirestoreRepositoryModule.register(entities, options?)` — the adapter as
+  upstream's `RepositoryModule.forRoot({ adapters })` lists it; registers a
+  repository per entity row.
 - `FirestoreRepository<Entity>` — adapter class implementing
   `RepositoryAdapter<Entity>`.
 - `ensureFirebaseAdminApp(packageRoot)` — singleton Admin initialisation for
   apps that wire Firebase outside `defineFirebaseAuth`.
 - `InMemoryFirestoreBackend` — explicit test double; inject via
-  `forFeature(..., { backend })` or `defineFirestoreRepository({ backend })` in
+  `register(..., { backend })` or `defineFirestoreRepository({ backend })` in
   test harnesses only.
 
 ### When to use this package
@@ -141,7 +139,7 @@ reads after writes in a transaction), so fields another writer changed are in
 storage but not in the return value.
 
 Tier-1 uniqueness: set `uniqueDocumentIdField` (or a single-column
-`uniqueConstraints` entry) on the `forFeature` / entity registration row —
+`uniqueConstraints` entry) on the entity registration row —
 composite unique refuses at boot. Zod / `db.unique` schema metadata is not
 auto-wired yet; `f.string({ unique: true })` alone does nothing.
 
@@ -165,7 +163,7 @@ app's `firestore.indexes.json` and replace collection / field paths.
 
 ```bash
 yarn add @concepta/rockets-repository-firestore@alpha @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core firebase-admin reflect-metadata rxjs
 ```
@@ -262,20 +260,15 @@ export class AppModule {}
 ```
 
 The rest of `RocketsCoreModule.forRoot({ repository: <default> })` keeps using
-its default SQL adapter. Core calls `forRoot` / `forFeature` on each bootstrap
-adapter in the registration plan.
+its default SQL adapter. Core calls `register(entities)` on each adapter in the
+registration plan, with the rows routed to it.
 
-### Bootstrap: `forRoot` vs `forFeature`
+### Registration: `register`
 
 Same **API shape** as `defineTypeOrmRepository`, different behaviour:
-
-| Call                                  | Firestore behaviour                                                                                                                                                                                                                               |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **`forRoot({ entities, backend? })`** | Validates Firebase Admin is ready (or uses test `backend`). Returns a global module shell. The `entities` list mirrors the Rockets planner contract — Firestore does not register metadata on entities here (unlike TypeORM connection metadata). |
-| **`forFeature(entities, options?)`**  | Creates `@InjectDynamicRepository` providers for each entity row. This is where repositories actually materialise.                                                                                                                                |
-
-Rockets core always invokes **both** once per `RepositoryBootstrap` in the plan.
-Do not skip `forFeature` or register repos only in `forRoot`.
+`register(entities)` resolves the Firebase Admin backend on first use (or uses
+the test `backend`) and creates an `@InjectDynamicRepository` provider for each
+entity row. Rockets core calls it once per adapter in the plan.
 
 ---
 
@@ -384,7 +377,7 @@ const testRepository = defineFirestoreRepository({
 Or call the module factory directly in unit tests:
 
 ```ts
-FirestoreRepositoryModule.forFeature(entities, {
+FirestoreRepositoryModule.register(entities, {
   backend: new InMemoryFirestoreBackend(),
 });
 ```
@@ -485,9 +478,8 @@ failure leaves earlier chunks applied.
 
 | Member                                                      | Purpose                                                                                                                                                                              |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FirestoreRepositoryModule.forRoot({ entities, backend? })` | Global bootstrap — validates Firebase Admin in production (or accepts `{ backend }` in tests). Receives the planner-derived entity list, like `TypeOrmModule.forRoot({ entities })`. |
-| `FirestoreRepositoryModule.forFeature(entities, options?)`  | Returns a `DynamicRepositoryModule` with `@InjectDynamicRepository` providers. Production omits `options`; tests may pass `{ backend: InMemoryFirestoreBackend }`.                   |
-| `defineFirestoreRepository(options?)`                       | Returns a `RepositoryBootstrap` — delegates to `FirestoreRepositoryModule.forRoot` / `forFeature`, same contract as `defineTypeOrmRepository`. Takes a `backend` or a `databaseId`.  |
+| `FirestoreRepositoryModule.register(entities, options?)`  | Returns a `DynamicRepositoryModule` with `@InjectDynamicRepository` providers. Production omits `options`; tests may pass `{ backend: InMemoryFirestoreBackend }`. |
+| `defineFirestoreRepository(options?)`                     | Returns a repository adapter — delegates to `FirestoreRepositoryModule.register`, same contract as `defineTypeOrmRepository`. Takes a `backend` or a `databaseId`.       |
 
 `FirestoreRepositoryModule` imports the upstream core hook feature and injects
 its `HookResolverService` into every repository it creates. Applications using

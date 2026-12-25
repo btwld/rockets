@@ -1,6 +1,6 @@
 import type { Provider } from '@nestjs/common';
 import { getApp, getApps } from 'firebase-admin/app';
-import { HookResolverService } from '@concepta/nestjs-core';
+import { CoreModule, HookResolverService } from '@concepta/nestjs-core';
 import {
   getDynamicRepositoryToken,
   type DynamicRepositoryModule,
@@ -12,7 +12,11 @@ import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import type { FirestoreProviderOptions } from '../interfaces/firestore-provider-options.interface';
 import { getFirestoreEntityColumns } from '../repository/firestore-entity-columns';
-import { buildFirestoreEntityMetadata } from '../repository/firestore-entity-metadata';
+import {
+  buildFirestoreEntityMetadata,
+  buildFirestoreRelationMetadata,
+  type FirestoreRelationTarget,
+} from '../repository/firestore-entity-metadata';
 import { FirestoreRepository } from '../repository/firestore-repository';
 import { FirestoreTransactionFactory } from '../transaction/firestore-transaction.factory';
 
@@ -54,11 +58,18 @@ export function createFirestoreProvider(
   options: FirestoreProviderOptions,
   backend: FirestoreBackend,
   transactionKey: string = resolveFirestoreTransactionKey(backend),
+  siblings: readonly FirestoreProviderOptions[] = [options],
 ): Provider {
   assertSupportedUniqueConstraints(options);
   // Fails here, at module definition, when the class declares no columns.
   const shape = getFirestoreEntityColumns(options.entity);
-  const collection = options.collection ?? shape.collection ?? options.key;
+  const collection = collectionOf(options);
+  const relations = buildFirestoreRelationMetadata({
+    entityName: options.entity.name,
+    shape,
+    databaseIdentity: backend.identity,
+    findTarget: (target) => findRelationTarget(siblings, target),
+  });
   const uniqueDocumentIdField =
     options.uniqueDocumentIdField ??
     resolveSingleUniqueField(options.uniqueConstraints);
@@ -71,7 +82,9 @@ export function createFirestoreProvider(
         options.entity,
         collection,
         shape,
+        backend.identity,
         options.softDeleteField,
+        relations,
       );
       return new FirestoreRepository(
         {
@@ -86,6 +99,39 @@ export function createFirestoreProvider(
         hookResolver,
       );
     },
+  };
+}
+
+/** The collection a registration row stores its documents in. */
+function collectionOf(options: FirestoreProviderOptions): string {
+  return (
+    options.collection ??
+    getFirestoreEntityColumns(options.entity).collection ??
+    options.key
+  );
+}
+
+/**
+ * The one row of this database registering `target`. Two rows for one
+ * class make a relation to it ambiguous, which is refused.
+ */
+function findRelationTarget(
+  siblings: readonly FirestoreProviderOptions[],
+  target: FirestoreProviderOptions['entity'],
+): FirestoreRelationTarget | undefined {
+  const rows = siblings.filter((row) => row.entity === target);
+  if (rows.length > 1) {
+    throw new Error(
+      `Firestore: ${target.name} is registered as ` +
+        `${rows.map((row) => `"${row.key}"`).join(' and ')}, so a relation ` +
+        'to it is ambiguous.',
+    );
+  }
+  const [row] = rows;
+  if (row === undefined) return undefined;
+  return {
+    collection: collectionOf(row),
+    shape: getFirestoreEntityColumns(row.entity),
   };
 }
 
@@ -135,7 +181,13 @@ export function createFirestoreTransactionFactoryDescriptor(
   };
 }
 
-export function createFirestoreFeatureModule(
+/**
+ * One adapter registration: a repository per entity, on `backend`'s
+ * database, and that database's transaction factory. `CoreModule` provides
+ * the `HookResolverService` each repository takes; Rockets apps already
+ * have it, a standalone app gets it here.
+ */
+export function createFirestoreRegistration(
   entities: FirestoreProviderOptions[],
   backend?: FirestoreBackend,
 ): DynamicRepositoryModule {
@@ -144,14 +196,15 @@ export function createFirestoreFeatureModule(
 
   return {
     module: FirestoreRepositoryModule,
-    providers: [
-      ...entities.map((entity) =>
-        createFirestoreProvider(entity, resolvedBackend, transactionKey),
+    imports: [CoreModule.forRoot()],
+    providers: entities.map((entity) =>
+      createFirestoreProvider(
+        entity,
+        resolvedBackend,
+        transactionKey,
+        entities,
       ),
-    ],
-    exports: [
-      ...entities.map((entity) => getDynamicRepositoryToken(entity.key)),
-    ],
+    ),
     transactionFactories: [
       createFirestoreTransactionFactoryDescriptor(
         resolvedBackend,

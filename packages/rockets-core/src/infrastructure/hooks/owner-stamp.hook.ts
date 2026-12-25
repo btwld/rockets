@@ -4,7 +4,7 @@ import {
   type Type,
   UnauthorizedException,
 } from '@nestjs/common';
-import { getActor } from '../../utils/get-actor.helper';
+import { getActorUserId } from '../../utils/get-actor.helper';
 import {
   EntityHook,
   type EntityHookContext,
@@ -17,7 +17,7 @@ import { DEFAULT_OWNER_COLUMN } from './owner-scope.hook';
  * Reusable repository hook that stamps the owner column from the current
  * actor on `Create` and `Update`. The actor is treated as the source of
  * truth: any client-supplied value for the owner column is silently
- * overwritten with `actor.id`, so spoofing another user is impossible.
+ * overwritten with `actor.userId`, so spoofing another user is impossible.
  *
  * Use {@link OwnerStampHook.for}<E>() to bind the entity type and (if
  * needed) override the owner column.
@@ -30,9 +30,9 @@ import { DEFAULT_OWNER_COLUMN } from './owner-scope.hook';
  *
  * | Incoming `userId` field | Result                                    |
  * | ----------------------- | ----------------------------------------- |
- * | absent / empty          | stamped with `actor.id`                   |
- * | equals `actor.id`       | passes through unchanged                  |
- * | any other value         | overwritten with `actor.id`               |
+ * | absent / empty          | stamped with `actor.userId`               |
+ * | equals `actor.userId`   | passes through unchanged                  |
+ * | any other value         | overwritten with `actor.userId`           |
  * | no actor in context     | `401 Unauthorized` (write requires actor) |
  *
  * ## Why this is not optional like `OwnerScopeHook`
@@ -122,8 +122,8 @@ export class OwnerStampHook<
   }
 
   private stamp(payload: E, ctx?: EntityHookContext): E {
-    const actor = getActor(ctx);
-    if (!actor?.id) {
+    const userId = getActorUserId(ctx);
+    if (userId === undefined) {
       throw new UnauthorizedException(
         `${this.ownerColumn} stamping requires an authenticated actor`,
       );
@@ -142,7 +142,7 @@ export class OwnerStampHook<
     // names a `string` field on `E` lives in `OwnerStampHook.for()`
     // overload signatures.
     const indexed: Record<string, unknown> = payload;
-    indexed[this.ownerColumn] = actor.id;
+    indexed[this.ownerColumn] = userId;
     return payload;
   }
 }

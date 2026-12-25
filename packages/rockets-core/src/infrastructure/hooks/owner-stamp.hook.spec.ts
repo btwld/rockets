@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { PlainLiteralObject } from '@nestjs/common';
-import type { OverlayRef } from '@concepta/nestjs-core';
+import {
+  ActorCtx,
+  type OverlayRef,
+  type RoleActorInterface,
+} from '@concepta/nestjs-core';
 import { OwnerStampHook } from './owner-stamp.hook';
-import { ActorCtx } from '../interceptors/actor.overlay';
 import type { EntityHookContext, OwnedEntity } from './entity-hook';
 
 interface Pet extends OwnedEntity {
@@ -29,7 +32,7 @@ class BlogPostEntity {
   title!: string;
 }
 
-function fakeCtx(actor?: { id: string; type: 'user' }): EntityHookContext {
+function fakeCtx(actor?: RoleActorInterface): EntityHookContext {
   const ctx = {
     entity: 'pet',
     params: {},
@@ -45,8 +48,8 @@ function fakeCtx(actor?: { id: string; type: 'user' }): EntityHookContext {
         return {
           user: actor
             ? {
-                id: actor.id,
-                sub: actor.id,
+                id: actor.userId,
+                sub: actor.userId,
               }
             : undefined,
         };
@@ -66,16 +69,20 @@ function fakeCtx(actor?: { id: string; type: 'user' }): EntityHookContext {
 describe('OwnerStampHook — 4-case anti-spoofing matrix (beforeCreate)', () => {
   const Hook = OwnerStampHook.for<Pet>(PetEntity);
   const ctx = (): EntityHookContext =>
-    fakeCtx({ id: 'authoritative-actor', type: 'user' });
+    fakeCtx({
+      kind: 'role' as const,
+      roles: [],
+      userId: 'authoritative-actor',
+    });
 
-  it('case 1: absent userId field — stamped with actor.id', () => {
+  it('case 1: absent userId field — stamped with actor.userId', () => {
     const instance = new Hook();
     const payload = { id: '1', name: 'Rex' } as Pet;
     const result = instance.beforeCreate(payload, ctx());
     expect(result.userId).toBe('authoritative-actor');
   });
 
-  it('case 1b: undefined userId — stamped with actor.id', () => {
+  it('case 1b: undefined userId — stamped with actor.userId', () => {
     const instance = new Hook();
     const payload = {
       id: '1',
@@ -86,14 +93,14 @@ describe('OwnerStampHook — 4-case anti-spoofing matrix (beforeCreate)', () => 
     expect(result.userId).toBe('authoritative-actor');
   });
 
-  it('case 1c: empty-string userId — stamped with actor.id', () => {
+  it('case 1c: empty-string userId — stamped with actor.userId', () => {
     const instance = new Hook();
     const payload: Pet = { id: '1', name: 'Rex', userId: '' };
     const result = instance.beforeCreate(payload, ctx());
     expect(result.userId).toBe('authoritative-actor');
   });
 
-  it('case 2: userId === actor.id — passes through unchanged (identity preserved)', () => {
+  it('case 2: userId === actor.userId — passes through unchanged (identity preserved)', () => {
     const instance = new Hook();
     const payload: Pet = {
       id: '1',
@@ -109,7 +116,7 @@ describe('OwnerStampHook — 4-case anti-spoofing matrix (beforeCreate)', () => 
     expect(result).toBe(payload);
   });
 
-  it('case 3: client-supplied other userId — overwritten with actor.id (anti-spoofing)', () => {
+  it('case 3: client-supplied other userId — overwritten with actor.userId (anti-spoofing)', () => {
     const instance = new Hook();
     const payload: Pet = {
       id: '1',
@@ -138,7 +145,11 @@ describe('OwnerStampHook — 4-case anti-spoofing matrix (beforeCreate)', () => 
 describe('OwnerStampHook — 4-case anti-spoofing matrix (beforeUpdate)', () => {
   const Hook = OwnerStampHook.for<Pet>(PetEntity);
   const ctx = (): EntityHookContext =>
-    fakeCtx({ id: 'authoritative-actor', type: 'user' });
+    fakeCtx({
+      kind: 'role' as const,
+      roles: [],
+      userId: 'authoritative-actor',
+    });
 
   it('case 1: absent userId field — stamped on update', () => {
     const instance = new Hook();
@@ -168,7 +179,7 @@ describe('OwnerStampHook — 4-case anti-spoofing matrix (beforeUpdate)', () => 
     const payload: Pet = { id: '1', name: 'X', userId: 'spoofed-owner' };
     const result = instance.beforeUpdate(
       payload,
-      fakeCtx({ id: 'actor-update', type: 'user' }),
+      fakeCtx({ kind: 'role' as const, roles: [], userId: 'actor-update' }),
     );
     expect(result.userId).toBeUndefined();
   });
@@ -181,7 +192,11 @@ describe('OwnerStampHook — custom column via .for(entity, column)', () => {
       'authorId',
     );
     const instance = new Hook();
-    const ctx = fakeCtx({ id: 'actor-3', type: 'user' });
+    const ctx = fakeCtx({
+      kind: 'role' as const,
+      roles: [],
+      userId: 'actor-3',
+    });
     const payload: BlogPost = {
       id: '1',
       authorId: 'spoofed',

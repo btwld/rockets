@@ -11,6 +11,7 @@ import {
 } from '@concepta/nestjs-crud';
 import { CrudJoin } from '@concepta/nestjs-crud';
 import {
+  AccessControlExempt,
   assertFailClosedResponse,
   assertNamedSchema,
   assertNoHiddenFields,
@@ -95,13 +96,11 @@ export class RocketsAuthAdminModule {
               extraDecorators: [
                 ApiTags('admin'),
                 UseGuards(AdminGuard),
+                AccessControlExempt(
+                  'admin route: AdminGuard restricts it to administrators',
+                ),
                 ApiBearerAuth(),
-                CrudJoin([
-                  {
-                    relation: USER_METADATA_MODULE_ENTITY_KEY,
-                    joinType: 'LEFT',
-                  },
-                ]),
+                CrudJoin([{ relation: USER_METADATA_MODULE_ENTITY_KEY }]),
               ],
             },
             operations: [

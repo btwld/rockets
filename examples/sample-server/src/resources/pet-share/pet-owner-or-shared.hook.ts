@@ -1,11 +1,17 @@
 import { Injectable, PlainLiteralObject } from '@nestjs/common';
-import { type RepositoryFindOneOptions, type RepositoryFindOptions, type RepositoryInterface, Where, type WhereClause } from '@concepta/nestjs-repository';
+import {
+  type RepositoryFindOneOptions,
+  type RepositoryFindOptions,
+  type RepositoryInterface,
+  Where,
+  type WhereClause,
+} from '@concepta/nestjs-repository';
 import { Operation } from '@concepta/nestjs-core';
 import {
   EntityHook,
   type EntityHookContext,
   PassthroughEntityHookBase,
-  getActor,
+  getActorUserId,
   getCrudContext,
 } from '@concepta/rockets-core';
 import { PetEntity } from '../pet/pet.schema';
@@ -70,20 +76,25 @@ export class PetOwnerOrSharedHook extends PassthroughEntityHookBase<PlainLiteral
     ctx: EntityHookContext | undefined,
     flags: { writeOnly: boolean },
   ): Promise<T> {
-    const actor = getActor(ctx);
-    if (!actor?.id) return options;
+    const userId = getActorUserId(ctx);
+    // No user (a system actor, or no actor at all) owns no pets: match
+    // nothing rather than every row, like core's `OwnerScopeHook`.
+    if (!userId) return { ...options, where: Where.never() };
 
-    const ownerClause = Where.eq<PlainLiteralObject>('userId', actor.id);
+    const ownerClause = Where.eq<PlainLiteralObject>('userId', userId);
     let clause: WhereClause = ownerClause;
 
     if (!flags.writeOnly) {
       const shares = await this.shareRepo.find({
-        where: Where.eq<PetShareEntity>('userId', actor.id),
+        where: Where.eq<PetShareEntity>('userId', userId),
         ctx,
       });
       const sharedPetIds = shares.map((s) => s.petId);
       if (sharedPetIds.length > 0) {
-        clause = Where.or(ownerClause, Where.in<PlainLiteralObject>('id', sharedPetIds));
+        clause = Where.or(
+          ownerClause,
+          Where.in<PlainLiteralObject>('id', sharedPetIds),
+        );
       }
     }
 

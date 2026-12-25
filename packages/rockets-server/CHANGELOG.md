@@ -4,6 +4,12 @@
 
 ### Changed
 
+- **Breaking:** Concepta `8.0.0-alpha.16`. `repository` takes a
+  `RepositoryAdapterInterface`, `/me` carries `@AccessControlExempt`, and
+  access control contributed by an auth integration (`defineRocketsAuth`) is
+  handed to core. Setting `accessControl` on `RocketsModule` and on the
+  integration fails composition.
+
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 

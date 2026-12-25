@@ -22,7 +22,10 @@ import {
 import { PetEntity } from '../pet/pet.schema';
 import type { Pet } from '../pet/pet.schema';
 import { PetPhotoEntity } from './pet-photo.entity';
-import { PET_PHOTO_MAX_BYTES, type PetPhotoUploadBody } from './pet-photo.schema';
+import {
+  PET_PHOTO_MAX_BYTES,
+  type PetPhotoUploadBody,
+} from './pet-photo.schema';
 
 export const PET_PHOTOS_STORE = 'pet-photos';
 
@@ -116,7 +119,12 @@ export class PetPhotoService {
     actorUserId: string,
     expiresIn?: number,
   ): Promise<{ url: string; expiresIn: number | null }> {
-    const photo = await this.requireOwnedPhoto(ctx, petId, photoId, actorUserId);
+    const photo = await this.requireOwnedPhoto(
+      ctx,
+      petId,
+      photoId,
+      actorUserId,
+    );
 
     // A store only honors `expiresIn` when it advertises it. Asking anyway
     // is refused with NOT_SUPPORTED rather than handing back a URL that
@@ -138,7 +146,12 @@ export class PetPhotoService {
     photoId: string,
     actorUserId: string,
   ): Promise<{ bytes: Uint8Array; contentType: string }> {
-    const photo = await this.requireOwnedPhoto(ctx, petId, photoId, actorUserId);
+    const photo = await this.requireOwnedPhoto(
+      ctx,
+      petId,
+      photoId,
+      actorUserId,
+    );
     try {
       const bytes = await this.storage.downloadBytes(photo.storageKey, {
         maxBytes: PET_PHOTO_MAX_BYTES,
@@ -162,7 +175,12 @@ export class PetPhotoService {
     photoId: string,
     actorUserId: string,
   ): Promise<void> {
-    const photo = await this.requireOwnedPhoto(ctx, petId, photoId, actorUserId);
+    const photo = await this.requireOwnedPhoto(
+      ctx,
+      petId,
+      photoId,
+      actorUserId,
+    );
 
     // Row first this time, and for the same reason as upload: if the object
     // delete fails after the row is gone we leak an orphan, which is

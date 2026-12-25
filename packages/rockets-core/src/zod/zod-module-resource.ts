@@ -4,7 +4,7 @@ import {
   defineModuleResource,
   type DefineModuleResourceInput,
   type ModuleResource,
-  type RocketsRepositoryModuleInterface,
+  type RocketsRepositoryAdapterInterface,
   type SchemaEntityCompiler,
 } from '../index';
 import type {
@@ -20,7 +20,7 @@ export interface ZodModuleResourceEntityDefinition {
   readonly table?: string;
   readonly key?: string;
   readonly entityCompiler?: SchemaEntityCompiler;
-  readonly repository?: RocketsRepositoryModuleInterface;
+  readonly repository?: RocketsRepositoryAdapterInterface;
   readonly collection?: string;
 }
 

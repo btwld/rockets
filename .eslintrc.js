@@ -104,6 +104,7 @@ module.exports = {
       excludedFiles: [
         'packages/rockets-core/src/**/*.spec.ts',
         'packages/rockets-core/src/**/*.e2e-spec.ts',
+        'packages/rockets-core/src/**/*.postgres-spec.ts',
         'packages/rockets-core/src/**/*.typetest.ts',
         'packages/rockets-core/src/**/__tests__/**',
         'packages/rockets-core/src/**/__fixtures__/**',
@@ -155,6 +156,7 @@ module.exports = {
         'packages/rockets-repository-*/src/**',
         'packages/*/src/**/*.spec.ts',
         'packages/*/src/**/*.e2e-spec.ts',
+        'packages/*/src/**/*.postgres-spec.ts',
         'packages/*/src/**/__fixtures__/**',
         'packages/*/src/**/__e2e__/**',
       ],

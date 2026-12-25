@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Operation } from '@concepta/nestjs-core';
 import {
+  AccessControlExempt,
   assertFailClosedResponse,
   assertNamedSchema,
   assertNoHiddenFields,
@@ -159,6 +160,9 @@ export class RocketsAuthRoleAdminModule {
                 applyDecorators(
                   ApiTags('admin'),
                   UseGuards(AdminGuard),
+                  AccessControlExempt(
+                    'admin route: AdminGuard restricts it to administrators',
+                  ),
                   ApiBearerAuth(),
                 ),
                 ...(resourceExtras.classDecorators?.length

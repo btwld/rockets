@@ -10,6 +10,7 @@ import {
   type WhereClause,
   type WhereCondition,
   type WhereConditionScalar,
+  type WhereConditionText,
 } from '@concepta/nestjs-repository';
 
 import type {
@@ -200,7 +201,7 @@ function translateCondition(condition: WhereCondition): FirestoreQueryBranch {
     };
   }
 
-  return translateScalarCondition(condition as WhereConditionScalar);
+  return translateScalarCondition(condition);
 }
 
 function translateIdCondition(condition: WhereCondition): FirestoreQueryBranch {
@@ -279,10 +280,13 @@ function translateArrayCondition(
 }
 
 function translateScalarCondition(
-  condition: WhereConditionScalar,
+  condition: WhereConditionScalar | WhereConditionText,
 ): FirestoreQueryBranch {
   const field = condition.field;
   const value = condition.value;
+  // Read before the switch: the switch is exhaustive, so `condition` is
+  // `never` in its default branch, which still guards untyped callers.
+  const operator: string = condition.operator;
 
   switch (condition.operator) {
     case WhereOperator.EQ:
@@ -331,7 +335,7 @@ function translateScalarCondition(
         postFilters: [{ kind: 'not_ends', field, value: String(value) }],
       };
     default:
-      throw unsupportedOperator(condition.operator, field);
+      throw unsupportedOperator(operator, field);
   }
 }
 

@@ -67,7 +67,7 @@ facade. Depend on core directly when you use one of those lower-level seams.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger zod jsonwebtoken
 ```
@@ -439,7 +439,7 @@ too.
 
 ### Scope rows to a multi-tenant set (`TenantScopeHook`)
 
-`OwnerScopeHook` compares a column to `actor.id` — one owner, one id.
+`OwnerScopeHook` compares a column to `actor.userId` — one owner, one id.
 `TenantScopeHook` is for the wider case: an actor who belongs to a
 RESOLVED SET of tenants and, critically, is **fail-closed**: no actor, or a
 `resolve` that returns `[]`, both produce zero rows — never an unfiltered
@@ -487,7 +487,7 @@ the tenant column — a `PATCH` can move the actor's own row out of their
 tenant. `TenantStampHook` enforces the same resolved set on every write channel —
 `beforeCreate`, `beforeUpdate`, `beforeReplace`, `beforeUpsert` and
 `beforeCreateMany` — rejecting (never silently rewriting) a value outside
-it. `OwnerStampHook` does **not** cover this: it stamps `actor.id`,
+it. `OwnerStampHook` does **not** cover this: it stamps `actor.userId`,
 which is not a tenant id.
 
 **What the hook reaches.** `beforeFindAndCount`, `beforeFindOne`,
@@ -520,7 +520,7 @@ transaction as the write so it cannot change in between:
 
 ```ts
 const pet = await this.petRepo.findOne({
-  where: Where.and(Where.eq('id', dto.petId), Where.eq('userId', actor.id)),
+  where: Where.and(Where.eq('id', dto.petId), Where.eq('userId', getActorUserId(context))),
   ctx: context,
 });
 if (!pet) throw new NotFoundException(`Pet ${dto.petId} not found`);
@@ -613,7 +613,7 @@ therefore free of this limit.
 ### Mix two persistence adapters
 
 The default adapter goes in `repository:`. Override per entity inside
-`defineModuleResource` with a `RepositoryBootstrap` (same pattern as TypeORM):
+`defineModuleResource` with another adapter:
 
 ```typescript
 import { defineModuleResource } from '@concepta/rockets-core';
@@ -632,15 +632,16 @@ defineModuleResource({
 });
 ```
 
-The default bootstrap owns SQL entities; Firestore override entities get their
-own `forRoot` / `forFeature` cycle. See
+Each adapter's `register(entities)` receives only the rows routed to it, so
+the TypeORM adapter owns the SQL entities and the Firestore adapter the
+override rows. See
 [sample-code-review](https://github.com/btwld/rockets/tree/main/examples/sample-code-review).
 
-**Boot order (mixed store):** for each distinct `RepositoryBootstrap` in the
-plan, core imports `bootstrap.forRoot(entities)` first, then one
-`RepositoryModule.forFeature(entry)` import per adapter group. SQL connection
-and Firestore Admin validation therefore run before repository tokens
-materialise.
+**Boot order (mixed store):** core passes every adapter to one
+`RepositoryModule.forRoot({ adapters })`, then imports one
+`RepositoryModule.forFeature(keys)` for every repository key. The SQL
+connection and Firestore Admin validation therefore run before repository
+tokens materialise.
 
 ### Inject a dynamic repository
 
@@ -704,7 +705,7 @@ import { getActor } from '@concepta/rockets-core';
 export class PetCreateHandler {
   execute(cmd: CrudCreateCommand) {
     const actor = getActor(cmd.context);
-    // actor.id, actor.email, actor.userRoles
+    // { kind: 'role', roles: ['admin'], userId: 'user-1' }
   }
 }
 ```
@@ -1143,7 +1144,7 @@ rows never serialize.
 
 #### Custom row scoping (group / dealer / tenant) — opt-in, never default
 
-Owner scoping (`f.owner()` → rows filtered by `actor.id`) is the only
+Owner scoping (`f.owner()` → rows filtered by `actor.userId`) is the only
 scoping the framework wires automatically. Anything richer — "dealer
 users see every row of _their_ dealer", tenant columns, shared-access
 rules — is deliberately **opt-in, written by the consumer**. The
@@ -1205,10 +1206,10 @@ pieces:
    `/admin/users` behind an `AdminGuard`, backed by a service that
    injects the repository directly (no scope hook). See
    `examples/sample-server/src/admin/`. Hooks never learn about roles
-   unless `rowScope` maps them — the actor they receive is narrowed to
-   `{ id, type }` on purpose, so authorization stays in guards.
+   unless `rowScope` maps them — the actor they receive is
+   `{ kind: 'role', roles, userId }`; keep authorization in guards.
 
-A declarative version of this recipe (scope policies + ACL-possession
+A declarative version of this recipe (scope policies + an admin
 bypass) is under discussion:
 <https://github.com/btwld/rockets/discussions/32>.
 
@@ -1217,20 +1218,27 @@ bypass) is under discussion:
 ACL is opt-in. Pass the `accessControl` option (type
 `RocketsAccessControlConfig`, exported from `@concepta/rockets-core`) and core
 registers the upstream `AccessControlModule` from
-`@concepta/nestjs-access-control` — including the guard and any `CanAccess`
-query services. When the option is omitted, no ACL module, guard, or provider
-is registered at all. Route decorators and interfaces are imported directly
-from `@concepta/nestjs-access-control`:
+`@concepta/nestjs-access-control`, with any `CanAccess` query services. When
+the option is omitted, no ACL module, guard, or provider is registered at all.
+Grants are CASL rules keyed by `'role:<name>'`; route decorators and
+interfaces are imported directly from `@concepta/nestjs-access-control`:
 
 ```typescript
-import { AccessControlReadOne } from '@concepta/nestjs-access-control';
+import {
+  AccessControlReadOne,
+  type AccessGrants,
+} from '@concepta/nestjs-access-control';
+
+const grants: AccessGrants = {
+  'role:admin': [{ action: ['create', 'read', 'update', 'delete'], subject: 'pet' }],
+  'role:user': [{ action: 'read', subject: 'pet' }],
+};
 
 RocketsCoreModule.forRoot({
   // ...auth, repository, resources
   accessControl: {
-    service: new AcService(), // AccessControlServiceInterface
-    settings: { rules: acRules },
-    // optional: appGuard, appFilter, imports, queryServices (CanAccess)
+    settings: { grants },
+    // optional: actorResolver, appFilter, imports, queryServices (CanAccess)
   },
 });
 
@@ -1242,14 +1250,17 @@ class PetController {
 }
 ```
 
-Declarative `acl` grants require a global authorization guard. Setting
-`accessControl.appGuard: false` therefore fails planning when a generated
-resource produces grant metadata. Explicitly ungranted `acl: false`
-operations remain valid. A separately registered replacement `APP_GUARD` is
-supported: list its class in `routePolicy.aclGuards`. Planning accepts that
-declaration, then the bootstrap audit verifies that a matching global guard
-actually reaches the routes. A custom guard instance passed directly as
-`accessControl.appGuard` is recognised automatically.
+Each grant decorator attaches upstream's `AccessControlGuard` to its own
+route, so no global authorization guard is involved. The actor comes from
+the authenticated user: `{ kind: 'role', roles, userId }`, with `roles`
+read from `user.userRoles[].role.name`. With the default `appFilter`, a
+response omits fields the caller's grants cannot read, and a sort, filter or
+write naming one is refused with `403`.
+
+With `accessControl` configured, every route must carry a grant or
+`@AccessControlExempt` (the route audit's `requireAcl`, below). `acl: false`
+on a generated operation writes the exemption; the `/me` controller and the
+built-in auth and admin controllers carry it already.
 
 ### Assert what every route enforces (`routePolicy`)
 
@@ -1263,10 +1274,9 @@ the `/me` controller (`buildMeController` in `@concepta/rockets`) or the
 ```typescript
 RocketsCoreModule.forRoot({
   // ...
-  accessControl: { settings: { rules: acRules } },
+  accessControl: { settings: { grants } },
   routePolicy: {
     requireAuth: true,
-    requireAcl: true,
     allow: ['GET /health'],
   },
 });
@@ -1284,18 +1294,14 @@ Rockets route policy rejected 2 routes:
 | Rule | Default | Fails when |
 | --- | --- | --- |
 | `requireAuthGuard` | **on** | the app registers no guard recognised as authentication. Opt out with `{ requireAuthGuard: false }` |
-| `requireAclGuard` | **on when grant metadata exists** | a route carries `AccessControlGrant`, but no recognised global authorization guard reads it |
 | `requireAuth` | off | a route is `AuthPublic` |
-| `requireAcl` | off | an authenticated route carries no `AccessControlGrant` |
-| `requireAclQuery` | off | a granted route names no `CanAccess` service, so `own` possession widens to every row — declare it only once every resource's `acl` names a `query` service |
+| `requireAcl` | **on with `accessControl`** | an authenticated route carries neither an `AccessControlGrant` nor `@AccessControlExempt`. Opt out with `{ requireAcl: false }` |
+| `requireAclQuery` | off | a granted route names no `CanAccess` service, so no record-level check runs — declare it only once every resource's `acl` names a `query` service |
 
-"Recognised" is deliberate: `AuthServerGuard` and upstream
-`AccessControlGuard` count automatically for their respective boundaries.
-Other authentication guards belong in `routePolicy.authGuards`; separately
-registered authorization guards belong in `routePolicy.aclGuards`. The audit
-refuses to infer capabilities from the mere presence of a global guard — a
-throttler authorizes and authenticates nothing, while an authentication guard
-does not enforce grant metadata merely because it is global.
+"Recognised" is deliberate: `AuthServerGuard` counts automatically. Other
+authentication guards belong in `routePolicy.authGuards`. The audit refuses to
+infer capabilities from the mere presence of a global guard — a throttler
+authenticates nothing.
 
 Exemptions are explicit — `allow` takes route ids, `allowControllers`
 takes classes (matched by identity, so a same-named class from another
@@ -1327,12 +1333,11 @@ way through `allowUnvalidatedSchema`, not `allow`), and a hand-written
 as `requireClosedResponse`.
 
 ```typescript
-const { routes, globalGuards, authGuards, aclGuards } =
+const { routes, globalGuards, authGuards } =
   app.get(RouteAuditService).audit();
 ```
 
-`authGuards` — not `globalGuards` — is what decides `guarded`; `aclGuards`
-records which global guards can enforce grant metadata.
+`authGuards` — not `globalGuards` — is what decides `guarded`.
 
 Route ids are `METHOD /controller/handler` paths. Global prefix and Nest
 versioning are applied by the HTTP adapter after this runs, so ids stay
@@ -1456,7 +1461,7 @@ Two things to get right when registering it:
 
 | Motor (`@concepta/nestjs-*`)                     | Import path                                    | What core does with it                                                                            |
 | ------------------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `repository`                                     | `@concepta/rockets-core` (re-export)            | `buildAppRegistrationPlan` calls `repository.forRoot(entities)` and `forFeature` per resource row |
+| `repository`                                     | `@concepta/rockets-core` (re-export)            | `RepositoryModule.forRoot({ adapters })` calls each adapter's `register(rows)`; one `forFeature(keys)` exposes the tokens |
 | `crud`                                           | `@concepta/rockets-core` (re-export)            | Each `defineResource` becomes a `CrudModule.forFeature` import                                    |
 | `core`, `authentication`                         | `@concepta/rockets-core` (re-export)            | `CoreModule.forRoot` (hook resolution) in `createCoreImports`; swagger UI is core's own module    |
 | `access-control`                                 | `@concepta/nestjs-access-control` (direct)     | Opt-in: the `accessControl` option registers `AccessControlModule`; omitted → no ACL wiring       |
@@ -1470,11 +1475,11 @@ expect.
 | Option         | Type                                                 | Required  | Description                                                                                                                                                                                                                          |
 | -------------- | ---------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `auth`         | `AuthBootstrap` or array                             | optional† | Auth wiring from `defineFirebaseAuth()`, `defineRocketsAuth()`, or app-local helpers. Each entry supplies an `adapter` and optional `forRoot()`. `identity`/`contributes` are resolved only by `@concepta/rockets` (`createServer` / `RocketsModule`) — core rejects bootstraps that still carry them; pass `userMetadata`/`repository`/`resources` explicitly here instead. |
-| `repository`   | `RepositoryModuleInterface` or `RepositoryBootstrap` | optional  | Default persistence adapter. A bootstrap owns both `forRoot(entities)` and `forFeature(entities)`.                                                                                                                                   |
+| `repository`   | `RepositoryAdapterInterface` | optional  | Default persistence adapter. Its `register(entities)` receives every row routed to it. |
 | `userMetadata` | `RocketsUserMetadataConfig`                          | optional  | Entity + DTOs for the metadata table joined to external users.                                                                                                                                                                       |
 | `resources`    | `ReadonlyArray<ResourceInput>`                       | optional  | Mix of `defineResource`, `defineModuleResource`, and manual `RocketsResourceConfig`.                                                                                                                                                 |
 | `handlers`     | `{ upsertUserMetadata?, getUserMetadata? }`          | optional  | Override default metadata CQRS handlers.                                                                                                                                                                                             |
-| `accessControl` | `RocketsAccessControlConfig`                        | optional  | Opt-in ACL: `{ service, settings: { rules }, appGuard?, appFilter?, imports?, queryServices? }` forwarded to upstream `AccessControlModule.forRoot`. Omitted → no ACL wiring.                                                        |
+| `accessControl` | `RocketsAccessControlConfig` | optional  | Opt-in ACL: `{ settings: { grants }, actorResolver?, appFilter?, imports?, queryServices? }` forwarded to upstream `AccessControlModule.forRoot`. Turns on `requireAcl`. Omitted → no ACL wiring. |
 | `rowScope`     | `RocketsRowScopeResolver`                            | optional  | Maps the authenticated user to the values rows are scoped by (tenant ids from token claims). Attached to every request as the immutable `RowScopeCtx`; omitted → core attaches none. |
 | `providers`    | `Provider[]`                                         | optional  | Extra providers registered on the module.                                                                                                                                                                                            |
 | `global`       | `boolean` (default `true`)                           | optional  | Module is global — exports visible app-wide.                                                                                                                                                                                         |

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { f, rocketsFieldMeta, WireRow, SchemaPersistenceRow } from '@concepta/rockets-core/zod';
+import {
+  f,
+  rocketsFieldMeta,
+  WireRow,
+  SchemaPersistenceRow,
+} from '@concepta/rockets-core/zod';
 import { compileZodEntity } from '../../zod-bindings';
 import { ReminderEntity } from './reminder.schema';
 

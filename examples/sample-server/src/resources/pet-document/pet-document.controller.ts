@@ -117,7 +117,9 @@ export class PetDocumentController {
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(StandardSchemaSerializerInterceptor)
   @SerializeOptions({ schema: petDocumentArchiveResultSchema })
-  @ApiOperation({ summary: 'Move every live document of a pet to cold storage' })
+  @ApiOperation({
+    summary: 'Move every live document of a pet to cold storage',
+  })
   @ApiResponse({ status: 200, standardSchema: petDocumentArchiveResultSchema })
   async archive(
     @Ctx() ctx: AppContextInterface,

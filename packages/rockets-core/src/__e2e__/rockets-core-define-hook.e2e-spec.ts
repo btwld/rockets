@@ -27,7 +27,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import {
   getDynamicRepositoryToken,
@@ -152,7 +152,7 @@ const ThingHook = defineHook<ThingEntity>(ThingEntity, {
       name:
         typeof payload.name === 'string' ? payload.name.trim() : payload.name,
       ref,
-      ownerId: actor?.id ?? null,
+      ownerId: actor?.kind === 'role' ? actor.userId ?? null : null,
     };
   },
   afterCreate(entity) {
@@ -259,7 +259,7 @@ describe('defineHook — functional entity hook (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [thingResource, otherResource, widgetResource],
           global: true,
         }),

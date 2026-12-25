@@ -81,12 +81,49 @@ jobs:
             coverage-e2e/lcov.info
             coverage-e2e/coverage-final.json
 
-  # The one check the branch ruleset requires for the matrix above, so
-  # changing the Node versions never means editing the ruleset.
+  # Concurrency proofs that SQLite cannot give: it serialises every write.
+  # The specs throw without ROCKETS_TEST_POSTGRES_URL instead of skipping.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      ROCKETS_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable Corepack
+        run: corepack enable
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node24.x-modules-${{ hashFiles('yarn.lock') }}
+      - name: Install
+        run: yarn --immutable
+      - name: Build
+        run: yarn build
+      - name: Postgres specs
+        run: yarn test:postgres
+
+  # The one check the branch ruleset requires for the jobs above, so
+  # changing the Node versions or adding a job never means editing the
+  # ruleset.
   build-gate:
-    needs: [build]
+    needs: [build, postgres]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require every matrix leg
-        run: test "${{ needs.build.result }}" = "success"
+      - name: Require every matrix leg and the Postgres job
+        run: |
+          test "${{ needs.build.result }}" = "success"
+          test "${{ needs.postgres.result }}" = "success"

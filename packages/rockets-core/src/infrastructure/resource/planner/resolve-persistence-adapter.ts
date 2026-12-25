@@ -1,10 +1,10 @@
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 
 export function resolvePersistenceAdapter(
-  override: RepositoryModuleInterface | undefined,
-  rootAdapter: RepositoryModuleInterface | undefined,
+  override: RepositoryAdapterInterface | undefined,
+  rootAdapter: RepositoryAdapterInterface | undefined,
   origin: string,
-): RepositoryModuleInterface {
+): RepositoryAdapterInterface {
   const adapter = override ?? rootAdapter;
   if (!adapter) {
     throw new Error(

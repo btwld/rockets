@@ -15,7 +15,7 @@ import {
   ROLE_CRUD_ENTITY_KEY,
   USER_ROLE_ENTITY_KEY,
 } from '@concepta/rockets-auth';
-import { acRules } from '../src/app.acl';
+import { acGrants } from '../src/app.acl';
 
 // `AppContextHost.from()` only accepts `AppContextHost | null | undefined | {}`.
 // A non-empty plain object — such as the `{ entity: KEY }` this file used to
@@ -41,25 +41,36 @@ class LoggingExceptionsFilter implements ExceptionFilter {
   }
 }
 
-describe('ACL rules (static)', () => {
+/** Whether `role` holds a grant for `action` on `subject`. */
+function granted(role: string, action: string, subject: string): boolean {
+  return (acGrants[`role:${role}`] ?? []).some(
+    (rule) =>
+      rule.subject === subject &&
+      (Array.isArray(rule.action)
+        ? rule.action.includes(action)
+        : rule.action === action),
+  );
+}
+
+describe('ACL grants (static)', () => {
   it('should verify manager cannot delete pets', () => {
-    const permission = acRules.can('manager').deleteAny('pet');
-    expect(permission.granted).toBe(false);
+    expect(granted('manager', 'delete', 'pet')).toBe(false);
   });
 
   it('should verify manager can create, read, and update pets', () => {
-    expect(acRules.can('manager').createAny('pet').granted).toBe(true);
-    expect(acRules.can('manager').readAny('pet').granted).toBe(true);
-    expect(acRules.can('manager').updateAny('pet').granted).toBe(true);
+    expect(granted('manager', 'create', 'pet')).toBe(true);
+    expect(granted('manager', 'read', 'pet')).toBe(true);
+    expect(granted('manager', 'update', 'pet')).toBe(true);
   });
 
   it('should verify admin can delete pets', () => {
-    expect(acRules.can('admin').deleteAny('pet').granted).toBe(true);
+    expect(granted('admin', 'delete', 'pet')).toBe(true);
   });
 
-  it('should verify user can only delete own pets', () => {
-    expect(acRules.can('user').deleteOwn('pet').granted).toBe(true);
-    expect(acRules.can('user').deleteAny('pet').granted).toBe(false);
+  // Ownership is the record check's job (PetAccessQueryService); the
+  // e2e suite below proves a user cannot delete another user's pet.
+  it('should verify user may attempt to delete pets', () => {
+    expect(granted('user', 'delete', 'pet')).toBe(true);
   });
 });
 
@@ -307,6 +318,13 @@ describe('Role-Based Access Control (e2e)', () => {
       // Try to access it as regular user - should fail
       await request(app.getHttpServer())
         .get(`/pets/${adminOnlyPetId}`)
+        .set('Authorization', `Bearer ${regularUserToken}`)
+        .expect(403);
+
+      // The `user` grant includes delete; the record check refuses it on
+      // someone else's pet.
+      await request(app.getHttpServer())
+        .delete(`/pets/${adminOnlyPetId}`)
         .set('Authorization', `Bearer ${regularUserToken}`)
         .expect(403);
 

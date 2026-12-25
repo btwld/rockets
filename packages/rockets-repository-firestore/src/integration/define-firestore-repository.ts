@@ -1,18 +1,22 @@
-import type { DynamicModule, PlainLiteralObject, Type } from '@nestjs/common';
-import type { RepositoryBootstrap } from '@concepta/rockets-core';
 import type {
   DynamicRepositoryModule,
-  RepositoryProviderOptions,
+  RepositoryAdapterInterface,
 } from '@concepta/nestjs-repository';
 
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
+import type { FirestoreProviderOptions } from '../interfaces/firestore-provider-options.interface';
 import { resolveFirestoreBackend } from '../utils/firestore-repository.util';
 import type { DefineFirestoreRepositoryOptions } from './define-firestore-repository.config';
 
+/** The Firestore adapter for one database, with its backend bound. */
+export type FirestoreRepositoryAdapter =
+  RepositoryAdapterInterface<FirestoreProviderOptions>;
+
 /**
- * Same contract as `defineTypeOrmRepository` from the TypeORM adapter: returns a
- * {@link RepositoryBootstrap} Rockets calls `forRoot` / `forFeature`.
+ * Same contract as `defineTypeOrmRepository` from the TypeORM adapter: the
+ * adapter Rockets registers every entity routed to it with, in one
+ * `RepositoryModule.forRoot()`.
  *
  * Does not read environment variables — the app must initialize Firebase
  * Admin before boot. Collection ids belong on the entity registration row
@@ -24,7 +28,7 @@ import type { DefineFirestoreRepositoryOptions } from './define-firestore-reposi
  */
 export function defineFirestoreRepository(
   options: DefineFirestoreRepositoryOptions = {},
-): RepositoryBootstrap {
+): FirestoreRepositoryAdapter {
   if (options.backend !== undefined && options.databaseId !== undefined) {
     throw new Error(
       'defineFirestoreRepository: pass a backend or a databaseId, not both.',
@@ -36,22 +40,16 @@ export function defineFirestoreRepository(
     (backend ??= resolveFirestoreBackend(undefined, options.databaseId));
 
   return {
-    // A getter: an Admin backend names its database only once Firebase
-    // Admin is initialized, and upstream reads the name after `forFeature`.
+    // A getter: an Admin backend names its database once Firebase Admin is
+    // initialized, so nothing is resolved until the name is first read,
+    // when the app's modules are composed.
     get name(): string {
       return `firestore:${resolve().identity}`;
     },
 
-    forFeature(entities: RepositoryProviderOptions[]): DynamicRepositoryModule {
-      return FirestoreRepositoryModule.forFeature(entities, {
+    register(entities: FirestoreProviderOptions[]): DynamicRepositoryModule {
+      return FirestoreRepositoryModule.register(entities, {
         backend: resolve(),
-      });
-    },
-
-    forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule {
-      return FirestoreRepositoryModule.forRoot({
-        backend: resolve(),
-        entities: [...entities],
       });
     },
   };

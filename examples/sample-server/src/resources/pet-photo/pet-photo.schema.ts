@@ -4,7 +4,11 @@ import { withOpenApi } from '@concepta/rockets-core';
 /** 2 MB of raw bytes; base64 inflates by ~4/3, so the encoded cap is higher. */
 export const PET_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
-const ALLOWED_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+const ALLOWED_CONTENT_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const;
 
 /**
  * `rockets-storage` deliberately ships no `multipart/form-data` parsing, so
@@ -18,13 +22,13 @@ export const petPhotoUploadSchema = withOpenApi(
       .string()
       .min(1)
       .max(255)
-      .meta({ description: 'Original file name, used only for the extension.' }),
+      .meta({
+        description: 'Original file name, used only for the extension.',
+      }),
     contentType: z.enum(ALLOWED_CONTENT_TYPES).meta({
       description: 'Declared media type; stored with the object.',
     }),
-    data: z
-      .base64()
-      .meta({ description: 'Base64-encoded image bytes.' }),
+    data: z.base64().meta({ description: 'Base64-encoded image bytes.' }),
   }),
   'PetPhotoUploadDto',
 );
@@ -50,7 +54,9 @@ export const petPhotoListResponseSchema = withOpenApi(
 
 export const petPhotoDownloadUrlSchema = withOpenApi(
   z.object({
-    url: z.string().meta({ description: 'URL the client can fetch the bytes from.' }),
+    url: z
+      .string()
+      .meta({ description: 'URL the client can fetch the bytes from.' }),
     expiresIn: z
       .int()
       .nullable()

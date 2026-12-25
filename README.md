@@ -281,7 +281,7 @@ Rockets publishes to npm under the `alpha` dist-tag:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core \
   reflect-metadata rxjs zod jsonwebtoken
@@ -808,10 +808,10 @@ turns it off for a public parent. The complete version, compiled by
 ### Wire TypeORM without hand-registering entities
 
 Import `defineTypeOrmRepository` from
-`@concepta/rockets-repository-typeorm`. It implements `RepositoryBootstrap`
-and keeps TypeORM connection concerns in the adapter package while core stays
-storage-agnostic. Firestore-only apps skip it and use
-`@concepta/rockets-repository-firestore` instead.
+`@concepta/rockets-repository-typeorm`. It implements upstream's
+`RepositoryAdapterInterface` and keeps TypeORM connection concerns in the
+adapter package while core stays storage-agnostic. Firestore-only apps skip
+it and use `@concepta/rockets-repository-firestore` instead.
 
 #### What you declare vs what the framework registers
 
@@ -979,7 +979,7 @@ import { getActor } from '@concepta/rockets-core';
 export class PetCreateHandler extends CrudWithBodyCommandHandler {
   async execute(cmd: CrudCreateCommand) {
     const actor = getActor(cmd.context);
-    // actor.id, actor.email, actor.userRoles
+    // { kind: 'role', roles: ['admin'], userId: 'user-1' }
     return super.execute(cmd);
   }
 }
@@ -994,23 +994,27 @@ In controllers you own, import `@AuthUser()` from `@concepta/rockets-core`
 The ACL primitives live upstream in `@concepta/nestjs-access-control`. ACL is
 **opt-in**: pass the `accessControl` option to `RocketsModule.forRoot` (type
 `RocketsAccessControlConfig`, exported from `@concepta/rockets-core`) and core
-registers the upstream `AccessControlModule` — guard, grant table, and query
-services included. When the option is omitted, no ACL wiring is registered.
-Define a grant table, implement `AccessControlServiceInterface` to feed the
-guard with user + roles, then decorate routes:
+registers the upstream `AccessControlModule` with your grants and query
+services. When the option is omitted, no ACL wiring is registered. Grants are
+CASL rules keyed by role; the caller's roles are read from
+`user.userRoles[].role.name`. Declare the grants, then decorate routes:
 
 ```typescript
 import {
   AccessControlReadOne,
-  AccessControlServiceInterface,
+  type AccessGrants,
 } from '@concepta/nestjs-access-control';
+
+const grants: AccessGrants = {
+  'role:admin': [{ action: ['create', 'read', 'update', 'delete'], subject: 'pet' }],
+  'role:user': [{ action: 'read', subject: 'pet' }],
+};
 
 RocketsModule.forRoot({
   // ...auth, repository, resources
   accessControl: {
-    service: new AcService(), // AccessControlServiceInterface
-    settings: { rules: APP_ACL },
-    // optional: appGuard, appFilter, imports, queryServices (CanAccess)
+    settings: { grants },
+    // optional: actorResolver, appFilter, imports, queryServices (CanAccess)
   },
 });
 
@@ -1022,9 +1026,11 @@ class PetController {
 }
 ```
 
-`AccessControlServiceInterface.getUserRoles()` typically returns
-`user.userRoles?.map(ur => ur.role.name) ?? []` — the same shape
-`AuthorizedUser.userRoles` carries.
+Each grant decorator attaches upstream's `AccessControlGuard` to its route.
+With `accessControl` configured, the boot fails when an authenticated route
+carries neither a grant nor `@AccessControlExempt`; `acl: false` on a
+generated operation writes the exemption. See
+[CONFIGURATION §5a](CONFIGURATION.md#5a-acl--access-control-on-resources-and-operations-issue-51).
 
 ### Disable the global guard or the `/me` controller
 
@@ -1136,7 +1142,7 @@ configuration façade** — not a fork.
 | Topic                           | Current decision                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Your modules stay the motor** | `RepositoryInterface`, `CrudModule`, `HookModule`, RBAC, and identity domains are unchanged upstream; Rockets calls them through `buildAppRegistrationPlan`.                                                                                                                                                                                                                                    |
-| **What Rockets owns**           | `defineResource`, `defineModuleResource`, `defineSubResource`, `defineOperationResource` / `operationResource`, `AuthAdapterInterface` + guard chain, `RepositoryBootstrap`, swagger registration, `/me` (server), `defineRocketsAuth()` (auth bundle).                                                                                                                                                                                                               |
+| **What Rockets owns**           | `defineResource`, `defineModuleResource`, `defineSubResource`, `defineOperationResource` / `operationResource`, `AuthAdapterInterface` + guard chain, root repository adapter, swagger registration, `/me` (server), `defineRocketsAuth()` (auth bundle).                                                                                                                                                                                                               |
 | **Core re-exports (former `@concepta/rockets-common`)** | `@concepta/rockets-common` was deleted; its helpers (`AuthUser`, `InjectDynamicRepository`, `SwaggerUiModule`, `deriveEntityKey`, …) and upstream re-exports now live inside `@concepta/rockets-core`. This is **not** a replacement for the upstream **app-module** composition pattern — that wiring still lives in Concepta; Rockets adds a **second** entry point (`RocketsModule.forRoot`) that feeds the same motors. |
 | **Port backlog (server path)**  | On v8 today: `core`, `repository`, `crud`, `hook`, `common`, `authentication`, `access-control`. Still on v7 in this monorepo: `swagger-ui` (and `email` / `event` on the auth path) — version-mismatched intentionally and tested in CI.                                                                                                                                                                          |
 | **Repo migration**              | Moving all of `nestjs-modules` into this git repo is **optional** for product validation. Shipping fixes against published `@concepta/*` alphas is fine; monorepo colocation is for AI context and version lock, not a prerequisite to use Rockets.                                                                                                                                             |
@@ -1185,10 +1191,10 @@ rockets/
   `0.x` on purpose: breaking changes still land between alphas, which is
   what `0.x` allows and `1.0.0-alpha` would misreport. Monorepo packages
   keep `workspace:^` for local development.
-- **Upstream Concepta packages**: v8 modules are pinned to `8.0.0-alpha.13`.
+- **Upstream Concepta packages**: v8 modules are pinned to `8.0.0-alpha.16`.
   `@concepta/rockets-core` declares `@concepta/nestjs-core` as an exact
-  peer, so npm installs the one `8.0.0-alpha.13` copy every v8 module
-  shares; with Yarn or pnpm, add `@concepta/nestjs-core@8.0.0-alpha.13`
+  peer, so npm installs the one `8.0.0-alpha.16` copy every v8 module
+  shares; with Yarn or pnpm, add `@concepta/nestjs-core@8.0.0-alpha.16`
   yourself.
   Two modules remain on v7 (`@concepta/nestjs-email`,
   `@concepta/nestjs-event`) pending the v8 port.

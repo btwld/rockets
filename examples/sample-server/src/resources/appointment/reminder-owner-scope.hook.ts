@@ -1,10 +1,15 @@
 import { Injectable, PlainLiteralObject } from '@nestjs/common';
-import { type RepositoryFindOneOptions, type RepositoryFindOptions, type RepositoryInterface, Where } from '@concepta/nestjs-repository';
+import {
+  type RepositoryFindOneOptions,
+  type RepositoryFindOptions,
+  type RepositoryInterface,
+  Where,
+} from '@concepta/nestjs-repository';
 import {
   EntityHook,
   type EntityHookContext,
   PassthroughEntityHookBase,
-  getActor,
+  getActorUserId,
 } from '@concepta/rockets-core';
 import { ReminderEntity } from './reminder.schema';
 import { AppointmentEntity, type AppointmentRow } from './appointment.entity';
@@ -58,13 +63,13 @@ export class ReminderOwnerScopeHook extends PassthroughEntityHookBase<PlainLiter
       | RepositoryFindOptions<PlainLiteralObject>
       | RepositoryFindOneOptions<PlainLiteralObject>,
   >(options: T, ctx?: EntityHookContext): Promise<T> {
-    const actor = getActor(ctx);
-    if (!actor?.id) return options;
+    const userId = getActorUserId(ctx);
+    if (!userId) return options;
 
     // `ctx` forwarded: the lookup joins the surrounding operation's
     // transaction and keeps entity hooks on (rule 16).
     const appointments = await this.apptRepo.find({
-      where: Where.eq<AppointmentRow>('userId', actor.id),
+      where: Where.eq<AppointmentRow>('userId', userId),
       ctx,
     });
     const appointmentIds = appointments.map((a) => a.id);
@@ -72,7 +77,10 @@ export class ReminderOwnerScopeHook extends PassthroughEntityHookBase<PlainLiter
     // No appointments → no reminders. `Where.in('id', [])` is treated as
     // a "match nothing" clause by the upstream repository, so the result
     // set is empty rather than unscoped.
-    const clause = Where.in<PlainLiteralObject>('appointmentId', appointmentIds);
+    const clause = Where.in<PlainLiteralObject>(
+      'appointmentId',
+      appointmentIds,
+    );
 
     return {
       ...options,

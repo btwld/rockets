@@ -7,10 +7,6 @@
 /* eslint-disable @darraghor/nestjs-typed/controllers-should-supply-api-tags --
  * ApiTags is applied immediately below from definition.tags (with a default).
  */
-import {
-  AccessControlGrant,
-  AccessControlQuery,
-} from '@concepta/nestjs-access-control';
 import { inspect } from 'node:util';
 import {
   applyDecorators,
@@ -76,6 +72,7 @@ import {
   unwrapToHttpException,
 } from '../../filters/exceptions.filter';
 import { getHandlerClass, isHandlerFunction } from './is-handler-class';
+import { aclMetadataKeys } from '../../audit/acl-metadata-keys';
 
 const logger = new Logger('OperationResource');
 const SWAGGER_API_SECURITY_METADATA = 'swagger/apiSecurity';
@@ -1018,16 +1015,13 @@ function attachOperationMethod(
     // AccessControlQuery — a deliberately TIGHTER row filter — was
     // still silently replaced when only the grant key was read back.
     // Same defect, sibling slot.
-    const grantKey = AccessControlGrant().KEY;
-    const queryKey = AccessControlQuery().KEY;
+    const keys = aclMetadataKeys();
     const manualGrant: unknown =
-      (typeof grantKey === 'string'
-        ? Reflect.getMetadata(grantKey, descriptor.value)
-        : undefined) ??
-      (typeof queryKey === 'string'
-        ? Reflect.getMetadata(queryKey, descriptor.value)
-        : undefined);
-    if (manualGrant !== undefined) {
+      Reflect.getMetadata(keys.grant, descriptor.value) ??
+      Reflect.getMetadata(keys.query, descriptor.value);
+    // `acl: false` writes only `@AccessControlExempt`, a key of its own,
+    // so hand-written grants are then the only writer and stand.
+    if (manualGrant !== undefined && operation.acl !== false) {
       throw new Error(
         `operationResource: operation "${operation.key}" declares \`acl\` ` +
           'AND carries a hand-written AccessControl* decorator. Grant ' +

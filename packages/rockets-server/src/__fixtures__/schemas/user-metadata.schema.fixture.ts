@@ -3,7 +3,7 @@ import {
   type RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
 import { z } from 'zod';
-import { StubUserMetadataEntity } from '../entities/stub-user-metadata.entity';
+import { UserMetadataTableFixture } from '../entities/user-metadata-table.entity.fixture';
 
 /**
  * `PATCH /me` userMetadata body — the writable columns of
@@ -26,20 +26,20 @@ export const userMetadataUpdateSchemaFixture = withOpenApi(
 );
 
 /**
- * `/me` userMetadata projection. Deliberately omits `version`, `dateDeleted`
- * and the other columns the in-memory row carries: specs assert those never
- * reach the wire.
+ * `/me` userMetadata projection. Deliberately omits `version` and
+ * `dateDeleted`: specs assert those never reach the wire. An unset column
+ * reads back as `null`.
  */
 export const userMetadataResponseSchemaFixture = withOpenApi(
   z.object({
     id: z.string(),
     userId: z.string(),
-    firstName: z.string().optional(),
-    lastName: z.string().optional(),
-    email: z.string().optional(),
-    bio: z.string().optional(),
-    location: z.string().optional(),
-    username: z.string().optional(),
+    firstName: z.string().nullish(),
+    lastName: z.string().nullish(),
+    email: z.string().nullish(),
+    bio: z.string().nullish(),
+    location: z.string().nullish(),
+    username: z.string().nullish(),
     dateCreated: z.date(),
     dateUpdated: z.date(),
   }),
@@ -47,7 +47,7 @@ export const userMetadataResponseSchemaFixture = withOpenApi(
 );
 
 export const userMetadataConfigFixture: RocketsUserMetadataConfig = {
-  entity: StubUserMetadataEntity,
+  entity: UserMetadataTableFixture,
   updateSchema: userMetadataUpdateSchemaFixture,
   responseSchema: userMetadataResponseSchemaFixture,
 };

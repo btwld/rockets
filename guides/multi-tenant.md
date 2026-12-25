@@ -20,9 +20,9 @@ start if any route is left unguarded.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
-  @nestjs/common @nestjs/core @concepta/nestjs-access-control accesscontrol \
+  @nestjs/common @nestjs/core @concepta/nestjs-access-control \
   jsonwebtoken reflect-metadata rxjs zod
 ```
 
@@ -122,6 +122,10 @@ export class JwtAdapter implements AuthAdapterInterface {
           id: payload.sub,
           sub: payload.sub,
           email: payload.email,
+          // Access control reads the caller's roles from `userRoles`.
+          userRoles: (payload.roles ?? ['user']).map((name) => ({
+            role: { name },
+          })),
           // Keep the raw claims. A hook never sees the user, so it will not
           // see them unless `rowScope` maps them across.
           claims: {
@@ -129,7 +133,6 @@ export class JwtAdapter implements AuthAdapterInterface {
             // this guide runs before you wire a real IdP. Delete the fallback
             // once yours issues `shelters`.
             shelters: payload.shelters ?? ['shelter-demo'],
-            roles: payload.roles ?? ['user'],
           },
         },
       };
@@ -173,35 +176,20 @@ table instead of the token and looks them up by user id.
 
 ## 5. Access control: who may call what
 
-Rules are the `accesscontrol` library's; the service tells the guard which
-roles the caller has. Both are app-owned — Rockets registers them, it does
-not invent a role model.
+Grants are app-owned CASL rules keyed by role. Rockets registers them; it does
+not invent a role model. The caller's roles are the `userRoles` the adapter
+put on the user.
 
 ```typescript
 // src/access-control.ts
-import { ExecutionContext, Injectable } from '@nestjs/common';
-import type { AccessControlServiceInterface } from '@concepta/nestjs-access-control';
-import { AccessControl } from 'accesscontrol';
-import type { AuthorizedUser } from '@concepta/rockets-core';
+import type { AccessGrants } from '@concepta/nestjs-access-control';
 
-export const acRules = new AccessControl();
-acRules.grant('user').resource('pet').createOwn().readAny();
-acRules.grant('admin').resource('pet').createAny().readAny().updateAny().deleteAny();
-
-@Injectable()
-export class AcService implements AccessControlServiceInterface {
-  async getUser(context: ExecutionContext): Promise<unknown> {
-    return context.switchToHttp().getRequest().user;
-  }
-
-  async getUserRoles(context: ExecutionContext): Promise<string[]> {
-    const request = context.switchToHttp().getRequest() as {
-      user?: AuthorizedUser;
-    };
-    const roles = request.user?.claims?.roles;
-    return Array.isArray(roles) ? (roles as string[]) : [];
-  }
-}
+export const grants: AccessGrants = {
+  'role:user': [{ action: ['create', 'read'], subject: 'pet' }],
+  'role:admin': [
+    { action: ['create', 'read', 'update', 'delete'], subject: 'pet' },
+  ],
+};
 ```
 
 ## 6. Wire it
@@ -222,7 +210,7 @@ import {
   defineResource,
 } from '@concepta/rockets-core';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
-import { AcService, acRules } from './access-control';
+import { grants } from './access-control';
 import { JwtAdapter, jwtAuth } from './auth/jwt.adapter';
 import { PetEntity } from './pet.entity';
 import { petCreateSchema, petResponseSchema } from './pet.schemas';
@@ -245,7 +233,7 @@ const ShelterScope = TenantScopeHook.for<PetEntity>(PetEntity, {
   imports: [
     RocketsCoreModule.forRoot({
       auth: jwtAuth,
-      providers: [JwtAdapter, AcService],
+      providers: [JwtAdapter],
       repository: defineTypeOrmRepository({
         type: 'better-sqlite3',
         database: ':memory:',
@@ -257,16 +245,12 @@ const ShelterScope = TenantScopeHook.for<PetEntity>(PetEntity, {
       // Without this the hooks' resolver sees an empty scope, and every
       // scoped list comes back empty.
       rowScope,
-      accessControl: {
-        service: new AcService(),
-        settings: { rules: acRules },
-        // Refuse to boot if a generated authenticated route carries no
-        // grant. Upstream's default answer for a missing grant is "allow".
-        enforceGrants: true,
-      },
+      // With access control on, the boot fails if any authenticated route
+      // carries neither a grant nor `@AccessControlExempt`.
+      accessControl: { settings: { grants } },
       // Checked over every discovered route at boot, including controllers
       // this app did not generate.
-      routePolicy: { requireAuth: true, requireAcl: true },
+      routePolicy: { requireAuth: true },
       resources: [
         defineResource({
           entity: PetEntity,
@@ -313,7 +297,7 @@ if (require.main === module) void bootstrap();
 | `POST /pets` with someone else's `shelterId` in the body | the field is not in the create schema; the stamp writes the token's tenant | `petCreateSchema` + `TenantStampHook` |
 | `GET /pets` from a caller in no tenant | `200` with an empty list — never the whole table | `TenantScopeHook` |
 | `GET /pets/:id` for another tenant's row | `404` | `TenantScopeHook` |
-| A new route with no grant | the app does not start | `enforceGrants` + `routePolicy` |
+| A new route with no grant | the app does not start | `accessControl` (route audit `requireAcl`) |
 
 ## 8. Where this stops
 

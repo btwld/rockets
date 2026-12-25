@@ -4,25 +4,32 @@
  *
  * Validates that:
  *  - `extras.repository` registers the user-metadata entity through
- *    `RepositoryModule.forFeature`.
+ *    `RepositoryModule.forRoot`.
  *  - `defineModuleResource({ entities: [...] })` rows are folded into the
  *    same registration plan as CRUD bundles.
  *  - CQRS handlers can resolve the registered repositories.
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import {
-  Global,
   INestApplication,
   Injectable,
-  Module,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { APP_GUARD } from '@nestjs/core';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { withOpenApi } from '@concepta/nestjs-core';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
+import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  DeleteDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+  VersionColumn,
+} from 'typeorm';
 import type {
   AuthAdapterInterface,
   AuthAttemptResult,
@@ -53,89 +60,32 @@ class MockAuthAdapter implements AuthAdapterInterface {
   }
 }
 
-class InMemoryMetadataRepo {
-  private store = new Map<string, Record<string, unknown>>();
-  private counter = 0;
-
-  async findOne(options: {
-    where: Record<string, unknown>;
-  }): Promise<Record<string, unknown> | null> {
-    const where = options.where;
-    const field = (where as Record<string, unknown>)['field'] as
-      | string
-      | undefined;
-    const value = (where as Record<string, unknown>)['value'] as
-      | string
-      | undefined;
-    if (field === 'userId' && value) {
-      for (const entry of this.store.values()) {
-        if (entry['userId'] === value) return entry;
-      }
-    }
-    return null;
-  }
-
-  async create(
-    data: Partial<Record<string, unknown>>,
-  ): Promise<Record<string, unknown>> {
-    const id = `meta-${++this.counter}`;
-    const record = {
-      id,
-      dateCreated: new Date(),
-      dateUpdated: new Date(),
-      dateDeleted: null,
-      version: 1,
-      ...data,
-    };
-    this.store.set(id, record);
-    return record;
-  }
-
-  async update(
-    existing: Record<string, unknown>,
-    data: Partial<Record<string, unknown>>,
-  ): Promise<Record<string, unknown>> {
-    const updated = { ...existing, ...data, dateUpdated: new Date() };
-    this.store.set(existing['id'] as string, updated);
-    return updated;
-  }
+@Entity('persistence_user_metadata')
+class UserMetadataEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column() userId!: string;
+  @Column({ type: 'varchar', nullable: true }) firstName?: string | null;
+  @Column({ type: 'varchar', nullable: true }) bio?: string | null;
+  @CreateDateColumn() dateCreated!: Date;
+  @UpdateDateColumn() dateUpdated!: Date;
+  @DeleteDateColumn() dateDeleted!: Date | null;
+  @VersionColumn() version!: number;
 }
 
-class InMemoryExtraRepo {
-  async findOne(): Promise<null> {
-    return null;
-  }
+@Entity('persistence_audit')
+class AuditEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
 }
 
-/**
- * Fake repository adapter module that provides in-memory repositories.
- * Mimics the contract of TypeOrmRepositoryModule without a database.
- */
-const FakeRepositoryModule: RepositoryModuleInterface = {
-  name: 'FakeRepositoryModule',
-  forFeature(entities) {
-    const providers = entities.map((e) => ({
-      provide: getDynamicRepositoryToken(e.key),
-      useValue:
-        e.key === USER_METADATA_MODULE_ENTITY_KEY
-          ? new InMemoryMetadataRepo()
-          : new InMemoryExtraRepo(),
-    }));
-
-    @Global()
-    @Module({ providers, exports: providers.map((p) => p.provide) })
-    class FakeRepoFeatureModule {}
-
-    return {
-      module: FakeRepoFeatureModule,
-      providers,
-      exports: providers.map((p) => p.provide),
-    };
-  },
-};
-
-class UserMetadataEntity {}
-class AuditEntity {}
+/** A fresh in-memory database per test. */
+function sqliteRepository() {
+  return defineTypeOrmRepository({
+    type: 'better-sqlite3',
+    database: ':memory:',
+    synchronize: true,
+    dropSchema: true,
+  });
+}
 
 const coreE2eUserMetadataConfig = {
   entity: UserMetadataEntity,
@@ -172,7 +122,7 @@ describe('RocketsCoreModule — top-level repository + module resources (e2e)', 
           auth: defineAuthAdapter(MockAuthAdapter),
           providers: [MockAuthAdapter],
           userMetadata: coreE2eUserMetadataConfig,
-          repository: FakeRepositoryModule,
+          repository: sqliteRepository(),
           global: true,
         }),
       ],
@@ -202,7 +152,7 @@ describe('RocketsCoreModule — top-level repository + module resources (e2e)', 
           auth: defineAuthAdapter(MockAuthAdapter),
           providers: [MockAuthAdapter],
           userMetadata: coreE2eUserMetadataConfig,
-          repository: FakeRepositoryModule,
+          repository: sqliteRepository(),
           resources: [
             defineModuleResource({
               entities: [{ key: 'audit', entity: AuditEntity }],
@@ -234,7 +184,7 @@ describe('RocketsCoreModule — top-level repository + module resources (e2e)', 
           auth: defineAuthAdapter(MockAuthAdapter),
           providers: [MockAuthAdapter],
           userMetadata: coreE2eUserMetadataConfig,
-          repository: FakeRepositoryModule,
+          repository: sqliteRepository(),
           global: true,
         }),
       ],

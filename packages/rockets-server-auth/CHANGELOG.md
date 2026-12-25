@@ -4,6 +4,15 @@
 
 ### Changed
 
+- **Breaking:** Concepta `8.0.0-alpha.16`. `accessControl` takes CASL grants
+  (`settings: { grants }`); `PossessionEnum` and `AccessControlRecoverOne`
+  are no longer re-exported, `AccessControlSoftDeleteOne` and
+  `AccessControlRestoreOne` are. `defineRocketsAuth({ accessControl })` now
+  hands access control to core, so `requireAcl` and the CRUD field policy
+  apply. The built-in auth, `/me/password` and admin controllers carry
+  `@AccessControlExempt`. A federated identity entity needs a `userId`
+  column.
+
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 

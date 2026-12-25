@@ -11,7 +11,7 @@ import {
   PrimaryGeneratedColumn,
   PrimaryColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { AppContextHost } from '@concepta/nestjs-core';
 import {
   getDynamicRepositoryToken,
@@ -267,7 +267,7 @@ describe('rate limiting (e2e, issue #56) — shared-backend store on a real data
           dropSchema: true,
         }),
         RocketsCoreModule.forRoot({
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [rateLimitEventResource],
           // The only global guard here is `RateLimitGuard`, which shapes
           // traffic and authenticates nobody — the audit is right to not
@@ -455,7 +455,7 @@ describe('rate limiting (e2e, issue #56) — ctx forwarding is what puts a store
           dropSchema: true,
         }),
         RocketsCoreModule.forRoot({
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [ctxProbeResource],
           routePolicy: { requireAuthGuard: false },
           global: true,

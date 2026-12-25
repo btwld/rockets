@@ -26,6 +26,7 @@ function report(overrides: Partial<RouteAuditReport>): RouteAuditReport {
         aclAction: null,
         aclResource: null,
         aclQuery: null,
+        aclExempt: null,
         unvalidatedSchemaParams: [],
         openResponseSchema: null,
         hiddenResponseField: false,
@@ -35,7 +36,6 @@ function report(overrides: Partial<RouteAuditReport>): RouteAuditReport {
     ],
     globalGuards: ['SomeAuthGuard'],
     authGuards: ['SomeAuthGuard'],
-    aclGuards: [],
     csrfGuards: [],
     ...overrides,
   };
@@ -161,39 +161,39 @@ describe('evaluateRoutePolicy — requireCsrf', () => {
   });
 });
 
-describe('evaluateRoutePolicy — ACL guard reach', () => {
-  const granted = (): RouteAuditReport => {
+describe('evaluateRoutePolicy — requireAcl', () => {
+  const withRoute = (
+    route: Partial<RouteAuditReport['routes'][number]>,
+  ): RouteAuditReport => {
     const base = report({});
     return {
       ...base,
-      routes: base.routes.map((route) => ({
-        ...route,
-        aclAction: 'read',
-        aclResource: 'thing',
-      })),
+      routes: base.routes.map((each) => ({ ...each, ...route })),
     };
   };
 
-  it('rejects inert grant metadata even when requireAcl is not declared', () => {
-    const violations = evaluateRoutePolicy(granted(), {});
-    expect(violations).toEqual([
-      expect.objectContaining({ rule: 'requireAclGuard', routeId: '*' }),
+  it('refuses an authenticated route with no grant', () => {
+    expect(evaluateRoutePolicy(withRoute({}), { requireAcl: true })).toEqual([
+      expect.objectContaining({ rule: 'requireAcl', routeId: 'GET /things' }),
     ]);
-    expect(violations[0].detail).toContain(
-      'no recognised GLOBAL authorization guard',
-    );
   });
 
-  it('accepts grant metadata when a recognised ACL guard is global', () => {
+  it('accepts a granted route', () => {
     expect(
       evaluateRoutePolicy(
+        withRoute({ aclAction: 'read', aclResource: 'thing' }),
         {
-          ...granted(),
-          globalGuards: ['SomeAuthGuard', 'AccessControlGuard'],
-          aclGuards: ['AccessControlGuard'],
+          requireAcl: true,
         },
-        {},
       ),
+    ).toEqual([]);
+  });
+
+  it('accepts a route marked @AccessControlExempt', () => {
+    expect(
+      evaluateRoutePolicy(withRoute({ aclExempt: 'serves only the caller' }), {
+        requireAcl: true,
+      }),
     ).toEqual([]);
   });
 });
@@ -260,6 +260,7 @@ describe('schemaPipeViolations (always on)', () => {
         path: '/things',
         controller: 'ProbeController',
         controllerRef: ProbeController,
+        aclExempt: null,
         handler: 'create',
         authentication: 'guarded',
         sessionAuth: false,

@@ -5,7 +5,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { RepositoryInterface, SortOrder, Where } from '@concepta/nestjs-repository';
+import {
+  RepositoryInterface,
+  SortOrder,
+  Where,
+} from '@concepta/nestjs-repository';
 import type { AppContextInterface } from '@concepta/nestjs-core';
 
 import {
@@ -56,34 +60,40 @@ export class AnalysisService {
     const repos = await this.githubService.listRepositories(ctx, userId);
     const selected = this.findRepo(repos, owner, repo);
 
-    const report = await this.reportRepo.create({
-      userId,
-      owner: selected.owner,
-      repo: selected.name,
-      fullName: selected.fullName,
-      status: CodeReviewReportStatus.QUEUED,
-      summary: 'Review queued',
-      progressMessage: 'Waiting to start…',
-      scorecard: [],
-      findings: [],
-      promptUsed: '',
-      dateCreated: new Date(),
-    });
+    const report = await this.reportRepo.create(
+      {
+        userId,
+        owner: selected.owner,
+        repo: selected.name,
+        fullName: selected.fullName,
+        status: CodeReviewReportStatus.QUEUED,
+        summary: 'Review queued',
+        progressMessage: 'Waiting to start…',
+        scorecard: [],
+        findings: [],
+        promptUsed: '',
+        dateCreated: new Date(),
+      },
+      { ctx },
+    );
     const { connection, accessToken } =
       await this.githubService.requireAccessToken(ctx, userId);
-    const execution = await this.executionRepo.create({
-      reportId: report.id,
-      userId: report.userId,
-      githubLogin: connection.githubLogin,
-      reviewEngine: null,
-      reviewModel: null,
-      defaultBranch: selected.defaultBranch,
-      repositoryLanguage: selected.language,
-      sourceFilesCount: 0,
-      sourceFilesTruncated: false,
-      durationMs: null,
-      dateCompleted: null,
-    });
+    const execution = await this.executionRepo.create(
+      {
+        reportId: report.id,
+        userId: report.userId,
+        githubLogin: connection.githubLogin,
+        reviewEngine: null,
+        reviewModel: null,
+        defaultBranch: selected.defaultBranch,
+        repositoryLanguage: selected.language,
+        sourceFilesCount: 0,
+        sourceFilesTruncated: false,
+        durationMs: null,
+        dateCompleted: null,
+      },
+      { ctx },
+    );
 
     this.progressStore.set({
       reportId: report.id,
@@ -423,7 +433,9 @@ export class AnalysisService {
       where: Where.eq<CodeReviewReportExecutionEntity>('userId', userId),
     });
     const executionByReportId = new Map(
-      executionRows.map((execution) => [execution.reportId, execution] as const),
+      executionRows.map(
+        (execution) => [execution.reportId, execution] as const,
+      ),
     );
 
     return rows.map((row) =>

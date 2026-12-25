@@ -20,11 +20,11 @@ module options and must stay swappable. Flag and fix anything that nails the cod
 
 - `@InjectDynamicRepository(KEY)` + `RepositoryInterface<Entity>`. Feature/server code imports these from
   `@concepta/rockets-core` (it re-exports `InjectDynamicRepository`, `RepositoryInterface`,
-  `RepositoryModuleInterface`, `Where`, `getDynamicRepositoryToken`). Only core/lower packages import from
+  `RepositoryAdapterInterface`, `Where`, `getDynamicRepositoryToken`). Only core/lower packages import from
   `@concepta/rockets-repository` directly.
 - Entity registration through bundles in `resources[]`: `defineResource()` auto-contributes its entity row;
   `defineModuleResource({ entities: [...] })` contributes extra rows; `userMetadata.entity` for the metadata row.
-- A single top-level `repository: RepositoryModuleInterface` (default adapter) at the module root; per-entity
+- A single top-level `repository: RepositoryAdapterInterface` (default adapter) at the module root; per-entity
   `repository` override only when one table needs a different backend. No `repositories.entities[]` block.
 - For the zod layer: entity generation goes through a `SchemaEntityCompiler` adapter (e.g.
   `typeOrmZodEntityCompiler`), never TypeORM imported directly into `rockets-zod`.

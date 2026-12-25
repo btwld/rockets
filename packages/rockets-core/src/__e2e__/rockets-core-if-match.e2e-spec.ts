@@ -29,7 +29,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn, VersionColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import { z } from 'zod';
@@ -159,7 +159,7 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [widgetResource, strictResource, plainResource],
           global: true,
         }),
@@ -336,6 +336,35 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
       .set('If-Match', 'not-an-etag')
       .send({ name: 'second' })
       .expect(400);
+  });
+
+  // Interim, until upstream checks the version in the write statement:
+  // the version read and the write share a transaction only when the
+  // operation is transactional.
+  it('makes the writes of a versioned resource transactional by default', () => {
+    const transactional = (resource: typeof widgetResource) => {
+      const { crud } = resource.core;
+      if (!('operations' in crud)) throw new Error('expected generated CRUD');
+      return Object.fromEntries(
+        crud.operations.map((op) => [op.operation, op.transactional]),
+      );
+    };
+
+    expect(transactional(widgetResource)).toMatchObject({
+      update: true,
+      replace: true,
+      delete: true,
+    });
+    expect(transactional(plainResource).update).toBeUndefined();
+
+    const optedOut = zodResource({
+      name: 'IfMatchOptOut',
+      schema: z.object({ id: f.pk(), name: f.string(), version: f.version() }),
+      entity: WidgetEntity,
+      path: 'if-match-opt-out',
+      operations: { update: { transactional: false } },
+    });
+    expect(transactional(optedOut).update).toBe(false);
   });
 
   it('refuses requireVersion on an operation that reads no precondition', () => {

@@ -34,7 +34,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   getDynamicRepositoryToken,
   RepositoryInterface,
@@ -64,7 +64,7 @@ import {
   type EntityHookContext,
   PassthroughEntityHookBase,
 } from '../infrastructure/hooks/entity-hook';
-import { getActor, getCrudContext } from '../utils/get-actor.helper';
+import { getActorUserId, getCrudContext } from '../utils/get-actor.helper';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 
 // ── Auth fixture ──
@@ -404,7 +404,7 @@ class ParentRetentionHook extends PassthroughEntityHookBase<ParentEntity> {
  * Second half of #45: a parent hook gated on the ACTOR, not on the CRUD
  * context.
  *
- * The guard runs BEFORE `ActorOverlay` (an `APP_INTERCEPTOR`), so the
+ * The guard runs BEFORE `AccessContextOverlay` (an `APP_INTERCEPTOR`), so the
  * request's own actor overlay does not exist yet when the parent lookup
  * happens. The guard therefore defines `ActorCtx` on its detached host —
  * and `host.with(CrudCtx)` must keep that reachable through the
@@ -424,9 +424,9 @@ class ParentActorScopeHook extends PassthroughEntityHookBase<ParentEntity> {
     options: RepositoryFindOneOptions<ParentEntity>,
     ctx?: EntityHookContext,
   ): RepositoryFindOneOptions<ParentEntity> {
-    const actor = getActor(ctx);
-    const clause = actor?.id
-      ? Where.eq<ParentEntity>('userId', actor.id)
+    const userId = getActorUserId(ctx);
+    const clause = userId
+      ? Where.eq<ParentEntity>('userId', userId)
       : Where.eq<ParentEntity>('id', '__no_actor__');
     return {
       ...options,
@@ -677,7 +677,7 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [categoryResource, parentResource, plainItemResource],
           global: true,
         }),
@@ -1245,7 +1245,7 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
 
     // `ParentActorScopeHook` fails closed without an actor, so a 200
     // here is only reachable if the guard's detached context exposed
-    // one. Guards run before `ActorOverlay`, so this cannot come from
+    // one. Guards run before `AccessContextOverlay`, so this cannot come from
     // the request's own overlay.
     it('an actor-scoped parent hook resolves the actor during the lookup', async () => {
       await request(app.getHttpServer())

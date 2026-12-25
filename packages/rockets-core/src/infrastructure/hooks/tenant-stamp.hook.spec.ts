@@ -5,12 +5,15 @@ import {
   type PlainLiteralObject,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { OverlayRef } from '@concepta/nestjs-core';
+import {
+  ActorCtx,
+  type OverlayRef,
+  type RoleActorInterface,
+} from '@concepta/nestjs-core';
 import { RowScopeCtx } from '@concepta/nestjs-repository';
 import type { TenantIdsResolver } from './tenant-scope.hook';
 import { TenantStampHook } from './tenant-stamp.hook';
 import { getEntityHookBinding } from './entity-hook';
-import { ActorCtx } from '../interceptors/actor.overlay';
 import type { EntityHookContext } from './entity-hook';
 
 interface Pet extends PlainLiteralObject {
@@ -27,7 +30,7 @@ class PetEntity {
 
 function fakeCtx(
   args: {
-    actor?: { id: string; type: 'user' };
+    actor?: RoleActorInterface;
     scope?: Record<string, unknown>;
   } = {},
 ): EntityHookContext {
@@ -49,7 +52,9 @@ function fakeCtx(
   return ctx as unknown as EntityHookContext;
 }
 
-const u1 = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+const u1 = fakeCtx({
+  actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+});
 
 function hookFor(resolve: TenantIdsResolver) {
   const Hook = TenantStampHook.for<Pet>(PetEntity, {
@@ -138,11 +143,14 @@ describe('TenantStampHook — create', () => {
 
   it('hands resolve() the row scope and the actor', async () => {
     const hook = hookFor(({ scope, actor }) => [
-      `${String(scope.region)}-${actor.id}`,
+      `${String(scope.region)}-${actor.kind === 'role' ? actor.userId : ''}`,
     ]);
     const result = await hook.beforeCreate(
       payload(),
-      fakeCtx({ actor: { id: 'u1', type: 'user' }, scope: { region: 'eu' } }),
+      fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+        scope: { region: 'eu' },
+      }),
     );
     expect(result.shelterId).toBe('eu-u1');
   });

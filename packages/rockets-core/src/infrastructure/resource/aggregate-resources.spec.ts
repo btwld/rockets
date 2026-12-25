@@ -1,8 +1,8 @@
 import { defineSubResource } from './define-sub-resource';
 import { describe, it, expect } from 'vitest';
 import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import { z } from 'zod';
 import type { RepositoryPersistenceConfig } from '../../domain/interfaces/repository-persistence.interface';
@@ -111,7 +111,7 @@ describe('buildAppRegistrationPlan', () => {
       });
       const result = buildAppRegistrationPlan({
         resources: [pet],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
       expect(result.crudResources).toHaveLength(1);
       expect(result.crudResources[0]).toBe(pet.core);
@@ -132,13 +132,13 @@ describe('buildAppRegistrationPlan', () => {
       });
       const result = buildAppRegistrationPlan({
         resources: [pet, vac],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
 
       expect(result.entityRegistrations).toHaveLength(1);
       const persistence = result
         .entityRegistrations[0] as RepositoryPersistenceConfig;
-      expect(persistence.module).toBe(TypeOrmRepositoryModule);
+      expect(persistence.adapter).toBe(TypeOrmSqliteRepositoryModule);
       expect(persistence.entities).toHaveLength(2);
       const keys = persistence.entities.map((e) => e.key);
       expect(keys).toEqual(expect.arrayContaining(['pet', 'vaccination']));
@@ -169,7 +169,7 @@ describe('buildAppRegistrationPlan', () => {
       };
       const result = buildAppRegistrationPlan({
         resources: [pet, raw],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
 
       expect(result.crudResources[0]).toBe(pet.core);
@@ -199,7 +199,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [first, second],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(
         /registered twice.*defineResource\(pet\).*defineResource\(pet\)/,
@@ -240,7 +240,7 @@ describe('buildAppRegistrationPlan', () => {
         buildAppRegistrationPlan({
           resources: [pet, petAlsoOwned],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(
         /registered twice.*defineResource\(pet\).*defineModuleResource\(pet\)/,
@@ -258,7 +258,7 @@ describe('buildAppRegistrationPlan', () => {
         buildAppRegistrationPlan({
           resources: [ownerOne, ownerTwo],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(
         /registered twice.*defineModuleResource\(owner\).*defineModuleResource\(owner\)/,
@@ -281,7 +281,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [first, second],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(/@InjectDynamicRepository/);
     });
@@ -290,9 +290,14 @@ describe('buildAppRegistrationPlan', () => {
       // Distinct adapter reference — mixed-store apps where one entity
       // lives on a non-default adapter must still be allowed. This is
       // not a duplicate, it is an explicit per-entity routing.
-      const altAdapter: RepositoryModuleInterface = {
+      const altAdapter: RepositoryAdapterInterface = {
         name: 'AltAdapter',
-        forFeature: () => ({ module: class AltModule {} }),
+        register: () => ({
+          module: class AltModule {},
+          imports: [],
+          providers: [],
+          transactionFactories: [],
+        }),
       };
       const moduleA = defineModuleResource({
         entities: [{ key: 'pet', entity: PetEntity }],
@@ -309,7 +314,7 @@ describe('buildAppRegistrationPlan', () => {
         buildAppRegistrationPlan({
           resources: [moduleA, moduleB],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(/registered twice/);
     });
@@ -333,7 +338,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [pet, vac],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).not.toThrow();
     });
@@ -355,7 +360,7 @@ describe('buildAppRegistrationPlan', () => {
             }),
           ],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).not.toThrow();
     });
@@ -379,7 +384,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [pet, vac],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).not.toThrow();
     });
@@ -395,7 +400,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [pet],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).not.toThrow();
     });
@@ -411,7 +416,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [pet],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(
         /relation "history".*targets entity `AuditEntity` which is not registered/,
@@ -439,7 +444,7 @@ describe('buildAppRegistrationPlan', () => {
             }),
           ],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(
         /registered twice.*defineResource\(pet\).*defineModuleResource\(animal\)/,
@@ -462,7 +467,7 @@ describe('buildAppRegistrationPlan', () => {
             }),
           ],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(/registered twice/);
     });
@@ -491,7 +496,7 @@ describe('buildAppRegistrationPlan', () => {
       const plan = buildAppRegistrationPlan({
         resources: [parent],
         userMetadata: aggregateUserMetadataConfig,
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
       // Both parent and sub appear as top-level CRUD configs.
       expect(plan.crudResources).toHaveLength(2);
@@ -529,7 +534,7 @@ describe('buildAppRegistrationPlan', () => {
       const plan = buildAppRegistrationPlan({
         resources: [parent],
         userMetadata: aggregateUserMetadataConfig,
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
       // pet + tag + comment = 3 peer resources after flattening.
       expect(plan.crudResources).toHaveLength(3);
@@ -552,7 +557,7 @@ describe('buildAppRegistrationPlan', () => {
       const plan = buildAppRegistrationPlan({
         resources: [parent],
         userMetadata: aggregateUserMetadataConfig,
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
       const persistence =
         plan.entityRegistrations as RepositoryPersistenceConfig[];
@@ -595,7 +600,7 @@ describe('buildAppRegistrationPlan', () => {
         buildAppRegistrationPlan({
           resources: [parent],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow(/UnregisteredEntity.*not registered/);
     });
@@ -626,7 +631,7 @@ describe('buildAppRegistrationPlan', () => {
       const plan = buildAppRegistrationPlan({
         resources: [withSubs, withoutSubs],
         userMetadata: aggregateUserMetadataConfig,
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
       // pet + tag (sub) + vacc = 3 peer resources.
       expect(plan.crudResources).toHaveLength(3);
@@ -670,19 +675,24 @@ describe('buildAppRegistrationPlan', () => {
         buildAppRegistrationPlan({
           resources: [parentA, parentB],
           userMetadata: aggregateUserMetadataConfig,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).toThrow();
     });
   });
 
   describe('per-entity adapter overrides', () => {
-    // Stub adapter — distinct reference from `TypeOrmRepositoryModule`.
+    // Stub adapter — distinct reference from `TypeOrmSqliteRepositoryModule`.
     // The aggregator groups by reference identity; it never calls
-    // `forFeature` itself (that runs in module-definition).
-    const altAdapter: RepositoryModuleInterface = {
+    // `register` itself (that runs in module-definition).
+    const altAdapter: RepositoryAdapterInterface = {
       name: 'AltAdapter',
-      forFeature: () => ({ module: class AltModule {} }),
+      register: () => ({
+        module: class AltModule {},
+        imports: [],
+        providers: [],
+        transactionFactories: [],
+      }),
     };
 
     class AltUserMetadataEntity {
@@ -692,7 +702,7 @@ describe('buildAppRegistrationPlan', () => {
     it('routes `userMetadata.entity` through `userMetadata.repository` when the override is set', () => {
       const plan = buildAppRegistrationPlan({
         resources: [],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
         userMetadata: {
           ...aggregateUserMetadataConfig,
           entity: AltUserMetadataEntity,
@@ -706,7 +716,7 @@ describe('buildAppRegistrationPlan', () => {
       // entry, and that entry's `module` is the override.
       expect(plan.entityRegistrations).toHaveLength(1);
       const entry = plan.entityRegistrations[0] as RepositoryPersistenceConfig;
-      expect(entry.module).toBe(altAdapter);
+      expect(entry.adapter).toBe(altAdapter);
       expect(entry.entities).toEqual([
         expect.objectContaining({ entity: AltUserMetadataEntity }),
       ]);
@@ -729,7 +739,7 @@ describe('buildAppRegistrationPlan', () => {
       const plan = buildAppRegistrationPlan({
         resources: [analyticsFeature],
         userMetadata: aggregateUserMetadataConfig,
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
 
       // Two adapter groups: TypeORM (for the userMetadata row) and
@@ -738,10 +748,10 @@ describe('buildAppRegistrationPlan', () => {
       expect(plan.entityRegistrations).toHaveLength(2);
 
       const altGroup = plan.entityRegistrations.find(
-        (g) => g.module === altAdapter,
+        (g) => g.adapter === altAdapter,
       );
       const rootGroup = plan.entityRegistrations.find(
-        (g) => g.module === TypeOrmRepositoryModule,
+        (g) => g.adapter === TypeOrmSqliteRepositoryModule,
       );
 
       expect(altGroup?.entities).toEqual([
@@ -763,13 +773,13 @@ describe('buildAppRegistrationPlan', () => {
       const plan = buildAppRegistrationPlan({
         resources: [tagFeature],
         userMetadata: aggregateUserMetadataConfig,
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
 
       // One group only — both rows share the root adapter.
       expect(plan.entityRegistrations).toHaveLength(1);
       const entry = plan.entityRegistrations[0] as RepositoryPersistenceConfig;
-      expect(entry.module).toBe(TypeOrmRepositoryModule);
+      expect(entry.adapter).toBe(TypeOrmSqliteRepositoryModule);
       expect(entry.entities).toHaveLength(2);
     });
 
@@ -791,11 +801,16 @@ describe('buildAppRegistrationPlan', () => {
   });
 
   describe('CRUD adapter inheritance from root', () => {
-    // Distinct reference from TypeOrmRepositoryModule: lets us tell whether
+    // Distinct reference from TypeOrmSqliteRepositoryModule: lets us tell whether
     // the aggregator routed through the root adapter or fell back somewhere.
-    const altAdapter: RepositoryModuleInterface = {
+    const altAdapter: RepositoryAdapterInterface = {
       name: 'AltCrudAdapter',
-      forFeature: () => ({ module: class AltModule {} }),
+      register: () => ({
+        module: class AltModule {},
+        imports: [],
+        providers: [],
+        transactionFactories: [],
+      }),
     };
 
     it('routes a CRUD bundle (no `persistence.module`) through the root `repository`', () => {
@@ -813,7 +828,7 @@ describe('buildAppRegistrationPlan', () => {
 
       expect(plan.entityRegistrations).toHaveLength(1);
       const entry = plan.entityRegistrations[0] as RepositoryPersistenceConfig;
-      expect(entry.module).toBe(altAdapter);
+      expect(entry.adapter).toBe(altAdapter);
       expect(entry.entities).toEqual([
         expect.objectContaining({ entity: PetEntity }),
       ]);
@@ -836,16 +851,16 @@ describe('buildAppRegistrationPlan', () => {
 
       const plan = buildAppRegistrationPlan({
         resources: [pet, vac],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
 
       // Two adapter groups: pet under altAdapter, vaccination under root.
       expect(plan.entityRegistrations).toHaveLength(2);
       const altGroup = plan.entityRegistrations.find(
-        (g) => g.module === altAdapter,
+        (g) => g.adapter === altAdapter,
       );
       const rootGroup = plan.entityRegistrations.find(
-        (g) => g.module === TypeOrmRepositoryModule,
+        (g) => g.adapter === TypeOrmSqliteRepositoryModule,
       );
       expect(altGroup?.entities).toEqual([
         expect.objectContaining({ entity: PetEntity }),
@@ -888,7 +903,7 @@ describe('buildAppRegistrationPlan', () => {
       expect(() =>
         buildAppRegistrationPlan({
           resources: [pet, vac],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
         }),
       ).not.toThrow();
     });

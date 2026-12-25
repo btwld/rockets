@@ -27,7 +27,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import {
   CrudAdapter,
@@ -195,7 +195,7 @@ describe('repository channels are scoped and stamped (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(TwoUserAdapter),
           providers: [TwoUserAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [
             defineResource<NoteEntity>({
               entity: NoteEntity,

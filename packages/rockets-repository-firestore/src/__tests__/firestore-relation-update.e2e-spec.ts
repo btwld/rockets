@@ -34,6 +34,9 @@ class RelationNoteEntity {
 }
 defineFirestoreEntity(RelationNoteEntity, {
   columns: ['id', 'body', 'authorId'],
+  relations: {
+    author: { target: () => RelationAuthorEntity, from: 'authorId' },
+  },
 });
 
 const authorResponseSchema = withOpenApi(

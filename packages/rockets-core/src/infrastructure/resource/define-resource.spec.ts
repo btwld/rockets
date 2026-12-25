@@ -8,7 +8,7 @@ import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 import { Operation, withOpenApi } from '@concepta/nestjs-core';
 import { Where } from '@concepta/nestjs-repository';
 import { z } from 'zod';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   CrudOperationResolver,
   paginatedSchema,
@@ -251,9 +251,9 @@ describe('defineResource', () => {
         entity: WidgetEntity,
         path: 'widget',
         tags: ['widget'],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       });
-      expect(bundle.persistence.module).toBe(TypeOrmRepositoryModule);
+      expect(bundle.persistence.module).toBe(TypeOrmSqliteRepositoryModule);
     });
 
     it('persistence.entity has { key, entity } from the definition', () => {
