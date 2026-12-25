@@ -665,6 +665,31 @@ describe('projectSchema response exposure', () => {
     });
   });
 
+  it('joins an exposed relation by default and rejects one never joined', () => {
+    const target = z.object({ id: f.pk(), name: f.string() });
+    const exposed = z.object({
+      id: f.pk(),
+      ownerId: f.fk(() => target, { expose: true }),
+      kids: f.hasMany(target, { mappedBy: 'parentId', expose: true }),
+      hidden: f.hasMany(target, { mappedBy: 'parentId' }),
+    });
+    const { relations } = projectSchema('Pet', exposed, entity, noOwner);
+    expect(
+      relations.map(({ propertyName, include }) => [propertyName, include]),
+    ).toEqual([
+      ['owner', 'default'],
+      ['kids', 'default'],
+    ]);
+
+    const never = z.object({
+      id: f.pk(),
+      ownerId: f.fk(() => target, { expose: true, include: 'never' }),
+    });
+    expect(() => projectSchema('Pet', never, entity, noOwner)).toThrow(
+      `"Pet.ownerId" sets expose: true with include: 'never'.`,
+    );
+  });
+
   it('a compute value that violates its declared schema is a validation issue, not a coerced payload', async () => {
     const schema = z.object({
       id: f.pk(),

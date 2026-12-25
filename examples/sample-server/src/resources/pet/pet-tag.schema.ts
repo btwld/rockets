@@ -24,7 +24,8 @@ import type { Tag } from '../tag/tag.schema';
  *   it). `tagId` can target the schema because tag has no back-reference.
  * - `tagId` — FK to the zod `tagSchema`; `expose: true` projects the
  *   tag's response shape into the junction response (the old
- *   handwritten `tag?: TagResponseDto` eager preview).
+ *   handwritten `tag?: TagResponseDto` preview) and joins it on list
+ *   and read.
  */
 export const petTagSchema = z
   .object({
@@ -43,7 +44,7 @@ export const petTagSchema = z
   })
   .register(rocketsEntityMeta, { unique: [['petId', 'tagId']] });
 
-/** Wire row type. Eager rows additionally carry the loaded relation. */
+/** Wire row type. Joined rows additionally carry the loaded relation. */
 export type PetTag = z.infer<typeof petTagSchema>;
 export type PetTagRow = PetTag & { readonly tag?: Tag };
 

@@ -29,8 +29,8 @@ export enum PetStatus {
  * | soft delete (`dateDeleted`)      | `db.deletedAt` → `@DeleteDateColumn`         |
  * | optimistic `version`             | `z.int().default(1)`, response-only          |
  * | `vaccinations` (classic entity)  | `hasMany` + `shape` (zod mirror for docs)    |
- * | `petTags` junction rows          | `hasMany` (eager, not exposed)               |
- * | flat `tags` array                | `compute` over the eager `petTags` rows      |
+ * | `petTags` junction rows          | `hasMany` (joined, not exposed)              |
+ * | flat `tags` array                | `compute` over `petTags[].tag` (see hook)    |
  */
 export const vaccinationResponseShape = z.object({
   id: f.pk(),
@@ -66,7 +66,7 @@ export const petSchema = auditableEntity({
    */
   userId: f.owner(),
   /**
-   * Eager join rows from the classic `PetVaccinationEntity`. The entity
+   * Joined rows from the classic `PetVaccinationEntity`. The entity
    * gains the `@OneToMany`; the response projects the explicit zod
    * mirror (`shape`) since a classic entity has no schema of its own.
    */
@@ -75,11 +75,9 @@ export const petSchema = auditableEntity({
     shape: (): unknown => vaccinationResponseShape,
     mappedBy: 'petId',
     expose: true,
-    eager: true,
-    include: 'default',
   }),
   /**
-   * Eager-loaded junction rows. Not exposed — the flat `tags` computed
+   * Joined junction rows. Not exposed — the flat `tags` computed
    * field below is the public projection. Mutations go through the
    * dedicated sub-resource (`/pets/:petId/tags`), never the parent
    * payload.
@@ -87,12 +85,12 @@ export const petSchema = auditableEntity({
   petTags: f.hasMany(petTagSchema, {
     target: (): unknown => PetTagEntity,
     mappedBy: 'petId',
-    eager: true,
     include: 'default',
   }),
   /**
-   * Flat tag projection derived from the eager-loaded `petTags`
-   * collection. Kept for response-shape compatibility with clients that
+   * Flat tag projection derived from the joined `petTags` collection.
+   * A join reaches one level, so `PetTagsLoadHook` loads each junction
+   * row's `tag` in one query per read. Kept for response-shape compatibility with clients that
    * consumed the previous M:N `@JoinTable` mapping.
    */
   tags: f

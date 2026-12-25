@@ -30,6 +30,8 @@ import {
   defaultTagFromKey,
 } from './defaults';
 import { validateDefinition } from './validate-definition';
+import { Operation } from '@concepta/nestjs-core';
+import { AfterUpdateReloadHook } from '../../hooks/after-update-reload.hook';
 import { resolveRelations } from './resolve-relations';
 import { normalizeOperationsInput } from './normalize-operations';
 import { buildResponse } from './build-response';
@@ -155,10 +157,27 @@ export function defineResource<E extends PlainLiteralObject>(
   const operations = normalized.operations;
   const dto = normalized.dto;
   const handlers = normalized.handlers;
-  const operationOverrides = normalized.operationOverrides;
-  const hooks = hooksInput;
-
   const relations = resolveRelations(key, entity, relationsInput);
+  const controllerJoins = buildControllerJoins(relations);
+
+  // A repository may answer an update with a row re-read without its
+  // relations, so a resource that joins relations re-reads its update
+  // and replace results with those joins. The reload is the first hook on
+  // those two routes: upstream runs method hooks before controller hooks,
+  // so a method-level reload runs ahead of the operation's own hooks and
+  // the resource's, and every after-write hook sees, and keeps, the
+  // reloaded row.
+  const reloadsWrites =
+    controllerJoins !== undefined &&
+    (operations.includes(Operation.Update) ||
+      operations.includes(Operation.Replace));
+  const reloadHook = reloadsWrites
+    ? AfterUpdateReloadHook.for(entity, key, controllerJoins)
+    : undefined;
+  const operationOverrides = reloadHook
+    ? withReloadHook(normalized.operationOverrides, reloadHook)
+    : normalized.operationOverrides;
+  const hooks = hooksInput;
 
   const bearerAuth = !isPublic;
   const response = buildResponse(key, dto, undefined);
@@ -211,8 +230,6 @@ export function defineResource<E extends PlainLiteralObject>(
         : { ...rocketsSchemaValidation, ...controllerRequest?.validation },
   };
 
-  const controllerJoins = buildControllerJoins(relations);
-
   // Access control is materialised here rather than inside
   // `buildOperation` so the collected `CanAccess` services can travel on
   // the bundle: the planner registers them with `AccessControlModule`,
@@ -253,7 +270,10 @@ export function defineResource<E extends PlainLiteralObject>(
   const resourceProviders = mergeProviders<E>({
     handlers,
     hooks,
-    extra: providers,
+    // The reload is the framework's, not the consumer's, so it is
+    // registered whatever `autoRegisterHandlers` says. Listed before the
+    // consumer's providers, which still win for the same token.
+    extra: reloadHook ? [reloadHook, ...providers] : providers,
     autoRegisterHandlers,
   });
 
@@ -287,8 +307,9 @@ export function defineResource<E extends PlainLiteralObject>(
         parentPath: path,
         parentTags: tags,
         parentPersistenceModule: repository,
-        parentHooks: hooks,
+        parentHooks: hooksInput,
         parentPrimaryParam: primaryParamName(controllerRequest),
+        parentJoins: controllerJoins ?? [],
         segment,
         sub,
       });
@@ -325,6 +346,21 @@ export function defineResource<E extends PlainLiteralObject>(
   };
 
   return bundle;
+}
+
+/**
+ * The overrides with `reload` first among the update and replace hooks.
+ */
+function withReloadHook(
+  overrides: Partial<Record<ResourceOperationName, InternalOperationOverride>>,
+  reload: Type,
+): Partial<Record<ResourceOperationName, InternalOperationOverride>> {
+  const next = { ...overrides };
+  for (const op of [Operation.Update, Operation.Replace] as const) {
+    const override = overrides[op] ?? {};
+    next[op] = { ...override, hooks: [reload, ...(override.hooks ?? [])] };
+  }
+  return next;
 }
 
 /**

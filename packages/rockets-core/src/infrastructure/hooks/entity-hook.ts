@@ -546,9 +546,9 @@ export abstract class EntityHookBase<E extends PlainLiteralObject> {
   ): number | Promise<number>;
 
   abstract afterFindAndCount(
-    result: { data: E[]; total: number },
+    result: [E[], number],
     ctx?: EntityHookContext,
-  ): { data: E[]; total: number } | Promise<{ data: E[]; total: number }>;
+  ): [E[], number] | Promise<[E[], number]>;
 
   // ---------- Write lifecycle ----------
 
@@ -645,9 +645,9 @@ export abstract class PassthroughEntityHookBase<
     return total;
   }
   afterFindAndCount(
-    result: { data: E[]; total: number },
+    result: [E[], number],
     _ctx?: EntityHookContext,
-  ): { data: E[]; total: number } | Promise<{ data: E[]; total: number }> {
+  ): [E[], number] | Promise<[E[], number]> {
     return result;
   }
   beforeCreate(payload: E, _ctx?: EntityHookContext): E | Promise<E> {

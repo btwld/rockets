@@ -73,10 +73,10 @@ export interface EntityHookFns<E extends PlainLiteralObject> {
     tools: EntityHookTools<E>,
   ): number | Promise<number>;
   afterFindAndCount?(
-    result: { data: E[]; total: number },
+    result: [E[], number],
     ctx: Ctx,
     tools: EntityHookTools<E>,
-  ): { data: E[]; total: number } | Promise<{ data: E[]; total: number }>;
+  ): [E[], number] | Promise<[E[], number]>;
   beforeCreate?(
     payload: E,
     ctx: Ctx,

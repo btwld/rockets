@@ -279,8 +279,8 @@ const enumField = <const T extends Record<string, string>>(
 };
 
 /**
- * Response-only COMPUTED field. `fn` receives the raw row (after eager
- * relations load) and returns the projected value; the passed `schema`
+ * Response-only COMPUTED field. `fn` receives the raw row (after its
+ * joined relations load, one level deep) and returns the projected value; the passed `schema`
  * documents its shape in OpenAPI AND validates the value at
  * serialization time. The `row` parameter is typed here, so the callback
  * needs no annotation — unlike a raw `rocketsFieldMeta` registration with

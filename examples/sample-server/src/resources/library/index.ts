@@ -9,9 +9,9 @@ import { zodResource } from '../../zod-bindings';
  * - `dto` field roles: `isbn` is create-only (immutable on PATCH),
  *   `internalNote` is write-only (never serialized in responses).
  * - `relation` meta: `book.authorId` references {@link authorSchema};
- *   the generated entity gains the FK column + eager `@ManyToOne`, and
+ *   the generated entity gains the FK column + `@ManyToOne`, and
  *   `expose: true` projects the author's response shape into the book
- *   response document.
+ *   response document and joins the author on list and read.
  * - keyed `operations` form with full defineResource parity:
  *   soft delete (`dateDeleted` via `db.deletedAt`), restore, replace.
  *

@@ -16,7 +16,7 @@ export class UserRoleEntity extends AuditedSqliteEntity {
   @JoinColumn({ name: 'assigneeId' })
   user!: UserEntity;
 
-  @ManyToOne(() => RoleEntity, { eager: true })
+  @ManyToOne(() => RoleEntity)
   @JoinColumn({ name: 'roleId' })
   role!: RoleEntity;
 }
