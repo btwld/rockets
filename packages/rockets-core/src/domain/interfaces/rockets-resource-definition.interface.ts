@@ -2,7 +2,7 @@ import type { PlainLiteralObject, Provider, Type } from '@nestjs/common';
 import type { z } from 'zod';
 import type { RocketsEntityHookForResource } from '../../infrastructure/hooks/entity-hook';
 import type { Operation } from '@concepta/nestjs-core';
-import type { RocketsRepositoryModuleInterface } from '../../common';
+import type { RocketsRepositoryAdapterInterface } from '../../common';
 import type { ResourceKind } from './resource-kind.enum';
 import type {
   CrudRequestConfig,
@@ -525,11 +525,11 @@ export interface RocketsResourceDefinition<E extends PlainLiteralObject> {
     | ReadonlyArray<ResourceRelationEntry<E>>
     | ((relation: BoundRelation<E>) => ReadonlyArray<ResourceRelationEntry<E>>);
   /**
-   * Repository adapter for this resource's entity (e.g. `TypeOrmRepositoryModule`).
+   * Repository adapter for this resource's entity (e.g. `defineTypeOrmRepository(...)`).
    * Overrides the root `repository` adapter for this one table — provide for
    * multi-adapter apps. Relation-level flags live on `relations`.
    */
-  readonly repository?: RocketsRepositoryModuleInterface;
+  readonly repository?: RocketsRepositoryAdapterInterface;
   /** Repository hook classes applied via `@UseHooks` at the controller level. */
   readonly hooks?: readonly RocketsEntityHookForResource<E>[];
   /** Custom handler class per operation (overrides the defaults). */
@@ -610,21 +610,21 @@ export interface RocketsResourceDefinition<E extends PlainLiteralObject> {
    *
    * Declaring it makes every operation carry an `AccessControlGrant`
    * for the action it implies — `list`/`read` → read, `create` →
-   * create, `update`/`replace` → update, `delete`/`restore` → delete —
+   * create, `update`/`replace` → update, `delete` → delete, a soft
+   * `delete` → softDelete, `restore` → restore —
    * plus an `AccessControlQuery` naming the `CanAccess` service for
    * that route. Per-operation `acl` overrides the action, the query
    * service, or opts out with `false`.
    *
    * Both decorators are stamped per ROUTE, never on the controller
-   * class. Upstream merges query metadata with
-   * `getAllAndMerge([getClass(), getHandler()])` and breaks on the
-   * first service returning `true`, class-first — so a class-level
-   * default plus a method-level override would be an OR in which the
-   * permissive one wins and an operation could never tighten.
+   * class. Upstream reads query metadata with
+   * `getAllAndOverride([handler, class])`, so a class-level default would
+   * be replaced wholesale by any route-level entry; one entry per route
+   * keeps what each route runs explicit.
    *
    * Rules stay app-owned: this wires the decorators, it does not
-   * generate `acRules` or decide possession (`own` vs `any`). Ownership
-   * still lives in the `CanAccess` query service.
+   * generate grants. Ownership still lives in the `CanAccess` query
+   * service.
    *
    * A bundle that declares `acl` while the app configures no root
    * `accessControl` fails at boot, as does an authenticated operation

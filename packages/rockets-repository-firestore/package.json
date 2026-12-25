@@ -1,7 +1,7 @@
 {
   "name": "@concepta/rockets-repository-firestore",
   "version": "0.1.0-alpha.3",
-  "description": "Firestore repository adapter for Rockets — implements RepositoryModuleInterface and RepositoryAdapter from @concepta/nestjs-repository",
+  "description": "Firestore repository adapter for Rockets — implements RepositoryAdapterInterface and RepositoryAdapter from @concepta/nestjs-repository",
   "author": "Thiago Ramalho <thiago.ramalho@concepta.com>",
   "license": "BSD-3-Clause",
   "main": "dist/index.js",
@@ -53,8 +53,8 @@
     "test": "cd ../.. && ./node_modules/.bin/vitest run --project unit packages/rockets-repository-firestore"
   },
   "dependencies": {
-    "@concepta/nestjs-core": "8.0.0-alpha.13",
-    "@concepta/nestjs-repository": "8.0.0-alpha.13",
+    "@concepta/nestjs-core": "8.0.0-alpha.16",
+    "@concepta/nestjs-repository": "8.0.0-alpha.16",
     "@concepta/rockets-core": "workspace:^"
   },
   "devDependencies": {

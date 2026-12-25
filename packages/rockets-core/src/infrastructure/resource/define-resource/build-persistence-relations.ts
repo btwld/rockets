@@ -1,13 +1,13 @@
-import type { RelationActionConfig } from '@concepta/nestjs-repository';
+import type { RelationConfig } from '@concepta/nestjs-repository';
 import type { ResourceRelationEntry } from '../../../domain/interfaces/rockets-resource-definition.interface';
 
 export function buildPersistenceRelations(
   relations: readonly ResourceRelationEntry[] | undefined,
-): Record<string, RelationActionConfig> | undefined {
+): Record<string, RelationConfig> | undefined {
   if (!relations?.length) return undefined;
-  const map: Record<string, RelationActionConfig> = {};
+  const map: Record<string, RelationConfig> = {};
   for (const entry of relations) {
-    const cfg: RelationActionConfig = {};
+    const cfg: RelationConfig = {};
     if (entry.federated !== undefined) cfg.federated = entry.federated;
     if (entry.distinctFilter !== undefined)
       cfg.distinctFilter = entry.distinctFilter;

@@ -46,7 +46,7 @@ export interface RocketsSubResourceInput<E extends PlainLiteralObject>
   readonly segment?: string;
   /**
    * Ownership column the auto-injected `PathScopeGuard` checks on the
-   * parent (the parent row must have `<owner> === actor.id`).
+   * parent (the parent row must have `<owner> === actor.userId`).
    *
    * Default: `'userId'` — secure by default. Set `owner: false` to drop
    * the ownership guard entirely (public parent); the path-scope FK

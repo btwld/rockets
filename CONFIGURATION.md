@@ -87,7 +87,7 @@ buckets with very different lifecycles:
 | Field | Type | Req? | Default | Purpose |
 |---|---|---|---|---|
 | `resources` | `ReadonlyArray<ResourceInput>` | optional | `[]` | The feature bundles (CRUD + module + sub flattened). |
-| `repository` | `RepositoryModuleInterface \| RepositoryBootstrap` | optional† | — | Root persistence adapter (TypeORM/Firestore/…). |
+| `repository` | `RepositoryAdapterInterface` | optional† | — | Root persistence adapter (TypeORM/Firestore/…). |
 | `userMetadata` | `RocketsUserMetadataConfig` | optional | — | `/me` entity + DTOs. When omitted, Rockets does not mount `/me` or register metadata handlers/providers. |
 | `auth` | `AuthBootstrap \| AuthBootstrap[]` | optional | `[]` | Auth chain (external adapter and/or built-in). |
 | `swagger` | `SwaggerUiOptionsInterface` | optional | — | Doc builder + UI. The **only** runtime field forwarded to core. |
@@ -193,8 +193,8 @@ flowchart TD
 
   CR --> IMP_C["CrudModule.forFeature → IMPORTS (controllers)"]
   CR --> PROV["extractResourceProviders → PROVIDERS (CQRS + providers)"]
-  ER --> IMP_R["RepositoryModule.forFeature → IMPORTS (repo tokens)"]
-  ER --> BOOT["bootstrap.forRoot(allEntities) → IMPORTS"]
+  ER --> BOOT["RepositoryModule.forRoot({ adapters }) → IMPORTS"]
+  ER --> IMP_R["RepositoryModule.forFeature(keys) → IMPORTS (repo tokens)"]
   NM --> IMP_M["IMPORTS + EXPORTS"]
 ```
 
@@ -206,7 +206,8 @@ Where artifacts land in the final `DynamicModule`:
 | Module-resource controllers | `imports` | inside each materialised slice |
 | Core's own `controllers` | always `[]` | core emits none directly |
 | CQRS handlers + resource `providers` | `providers` | `extractResourceProviders()` (deduped) |
-| Entities → repo tokens | `imports` | `RepositoryModule.forFeature(group)` per adapter |
+| Entities → repositories | `imports` | one `RepositoryModule.forRoot({ adapters })`, each adapter's `register(rows)` |
+| Repo tokens | `imports` | one `RepositoryModule.forFeature(keys)` |
 | Swagger | `imports` | one `SwaggerUiModule.registerAsync` |
 | Re-exports | `exports` | tokens, `AuthServerGuard`, resource providers, module slices |
 
@@ -223,7 +224,7 @@ flowchart LR
   subgraph REGISTER["Registration side"]
     DR["defineResource({ entity: UserEntity })"]
     DK1["deriveEntityKey(UserEntity) = 'user'"]
-    FF["adapter.forFeature(entities)"]
+    FF["adapter.register(entities)"]
     TOK1["provider: DYNAMIC_REPOSITORY_TOKEN_user"]
     DR --> DK1 --> FF --> TOK1
   end
@@ -245,7 +246,7 @@ flowchart LR
 - String form (`@InjectDynamicRepository('billing/invoice')`) is the escape
   hatch for namespaced keys.
 
-> **Branch note.** `InjectDynamicRepository` and `RepositoryModuleInterface` are
+> **Branch note.** `InjectDynamicRepository` and `RepositoryAdapterInterface` are
 > provided by `@concepta/rockets-repository`, which this branch treats as the
 > active repository abstraction (`rockets-core` re-exports them so features
 > import from core). No decorator-to-core migration is pending. The dynamic
@@ -323,7 +324,7 @@ export const petResource = defineResource({
 | | `operations.delete` | `+ { soft?, returnDeleted? }` | `soft=false` |
 | | `operations.restore` | `+ { returnRestored? }` — only valid with `delete.soft` | — |
 | **Relations** | `relations` | array or `(rel) => entries[]` | — |
-| **Persistence** | `repository` | `RepositoryModuleInterface` | root `repository` adapter |
+| **Persistence** | `repository` | `RepositoryAdapterInterface` | root `repository` adapter |
 | **Hooks** | `hooks` | `RocketsEntityHookForResource<E>[]` | — (auto-registered) |
 | **Handlers** | `handlers` | `{ list?, read?, create?, … }` of `Type` | — (auto-registered) |
 | | `autoRegisterHandlers` | `boolean` | `true` |
@@ -522,15 +523,35 @@ Other constraints worth knowing:
 
 ## 5a. `acl` — access control on resources and operations (issue #51)
 
-Upstream's check-access handler returns `true` for any route with **no
-grant metadata**. A forgotten `AccessControl*` decorator is therefore not
-a broken route — it is an *open* one, authenticated but ungranted, and no
-test notices. `acl` moves that from a per-route chore to a bundle-level
+Access control is upstream's `@concepta/nestjs-access-control`, wired
+through the root `accessControl` option. Grants are CASL rules keyed by
+role (`'role:<name>'`) or system actor (`'system:<name>'`), and each
+grant decorator attaches upstream's `AccessControlGuard` to its own
+route. `acl` moves the per-route grant from a chore to a bundle-level
 declaration the framework materialises and validates.
 
-Rules stay app-owned. This wires decorators and registers query services;
-it does not generate `acRules`, and possession (`own` vs `any`) is still
-decided by your `CanAccess` service.
+```ts
+import { type AccessGrants } from '@concepta/nestjs-access-control';
+
+const grants: AccessGrants = {
+  'role:admin': [{ action: ['create', 'read', 'update', 'delete'], subject: 'pet' }],
+  'role:user': [
+    { action: 'read', subject: 'pet', fields: ['id', 'name'] },
+    { action: 'create', subject: 'pet' },
+  ],
+};
+
+RocketsModule.forRoot({
+  // …
+  accessControl: { settings: { grants }, queryServices: [PetAccessQueryService] },
+});
+```
+
+The actor is resolved from the authenticated user:
+`{ kind: 'role', roles: user.userRoles[].role.name, userId: user.id }`.
+Override `actorResolver` in `accessControl` to change that. Rules stay
+app-owned; record-level questions (ownership) are decided by your
+`CanAccess` services.
 
 ```ts
 defineResource({
@@ -542,16 +563,34 @@ defineResource({
     read: {},                 // → read
     create: {},               // → create
     update: {},               // → update
-    delete: {},               // → delete
-    // restore: { acl: false } // authenticated, deliberately ungranted
+    delete: { soft: true },   // → softDelete
+    restore: {},              // → restore
+    // or { acl: false }      // authenticated, deliberately ungranted
   },
 });
 ```
 
 Action per operation: `list`/`read` → **read**, `create` → **create**,
-`update`/`replace` → **update**, `delete`/`restore` → **delete**.
-(`AccessControlReadMany` and `AccessControlReadOne` emit the same grant
-upstream, so there is one action per verb, not one per decorator.)
+`update`/`replace` → **update**, `delete` → **delete**, a soft
+`delete` → **softDelete**, `restore` → **restore**. Soft delete and
+restore have their own actions, so a role can archive rows without being
+able to destroy them.
+
+### Field-level grants
+
+A grant's `fields` limits what the caller sees and sends. With the
+default `appFilter`, a response omits every field the caller cannot
+read, and upstream's CRUD policy refuses with `403` a sort, a filter or
+a write that names a hidden field. Pass `appFilter: false` to keep the
+grants and skip the response filter.
+
+### `acl: false`
+
+`acl: false` on an operation stamps `@AccessControlExempt` on the route.
+The route audit then reads the gap as written down, not forgotten. The
+`/me` controller and the built-in auth and admin controllers carry the
+same exemption: they decide access by the caller's own identity or by
+the admin guard.
 
 ### `operationResource`
 
@@ -578,81 +617,46 @@ operationResource({
 | `operations.X.acl` action with no resource-level `acl` | **throw** |
 | `op.write` with no `acl` on an ACL-enabled operation resource | **throw** |
 | `public: true` on an operation that also carries a grant | **throw** |
-| `accessControl.enforceGrants: true` and a **generated** authenticated op carries no grant | **throw** |
-| `accessControl.enforceGrants: true` with no root `accessControl` | **throw** |
+| `accessControl` configured and a route has neither a grant nor `@AccessControlExempt` | **throw** (route audit `requireAcl`) |
+
+`requireAcl` is on whenever `accessControl` is configured. It runs at
+bootstrap over every discovered route — generated CRUD, operation
+resources, module-resource controllers and controllers owned by other
+packages alike. Turn it off with `routePolicy: { requireAcl: false }`.
 
 `acl.query` services are collected across every bundle and merged into
-`AccessControlModule.forRoot({ queryServices })` — they must land on that
-module specifically, because the upstream guard strict-resolves from its
-own host module. You no longer declare a query service and then 500 at
-request time because nobody registered it.
+`AccessControlModule.forRoot({ queryServices })`. You no longer declare a
+query service and then fail at request time because nobody registered
+it.
 
-### One `CanAccess` per route, and why `query` really overrides
+### One `CanAccess` per route
 
 The service is stamped on the **route**, never on the controller: the
 operation's own `query` when it declares one, otherwise the
-resource-level default.
+resource-level default. Upstream reads query metadata with
+`getAllAndOverride([handler, class])` and passes when **any** listed
+service returns `true`, so one entry per route keeps what each route runs
+explicit.
 
-That is not a style choice. Upstream reads query metadata with
-`getAllAndMerge([getClass(), getHandler()])` and then loops the resulting
-services, **breaking on the first one that returns `true`** — class-level
-first. A class-level default plus a method-level "override" is therefore
-an OR in which the *permissive* service wins, and an operation could
-never tighten. Stamping exactly one entry per route is what makes
-`acl: { action, query }` mean what it says.
+A resource-level `query` is consulted on **every** route of the
+resource, including collection routes that have no row to own. Read the
+request with `context.getQuery()` and return early there.
 
-A consequence worth knowing: a resource-level `query` is consulted on
-**every** route of the resource, including collection routes that have no
-row to own. Return early there (`if (!params.id) return true`).
+### Sub-resources
 
-### Sub-resources do not inherit `acl`
+A sub-resource is a different resource in your grants. It declares its
+own `acl: { resource: 'widget-note' }`; nothing is taken from the
+parent's `acl.resource`. Its grant runs **before** the parent lookup, so
+an ungranted caller gets `403` without learning whether the parent
+exists.
 
-A sub-resource is a different resource in your `acRules`. It declares its
-own `acl: { resource: 'widget-note' }`; nothing is taken from the parent's
-`acl.resource`. If it declares none, it has no grants — and shows up in
-the `enforceGrants` report under its own key.
+### Manual grants
 
-### `enforceGrants` — scope and why it is opt-in
-
-With it on, a route the planner generates that is authenticated and
-carries no grant fails the boot instead of serving.
-
-**It covers exactly what the planner generates:** CRUD bundles (including
-sub-resources, which are flattened recursively) and operation resources.
-It does **not** cover:
-
-- `defineModuleResource({ module: { controllers } })` controllers
-- hand-built `RocketsResourceConfig` entries
-- controllers owned by other packages — the `/me` controller
-  (`buildMeController`) in `rockets-server`, every `rockets-server-auth`
-  controller
-
-Those routes never reach the planner, so a passing boot says nothing
-about them. Treat `enforceGrants` as "the generated surface is covered",
-not "the app is covered".
-
-It defaults to **off** because a hand-written `AccessControl*` entry in a
-bundle's `decorators` cannot be detected **at plan time**: the CRUD
-controller is built downstream of the planner, so the grant metadata does
-not exist yet, and the only way to read it early would be to apply the
-consumer's opaque decorator list a second time. Turning the default on
-would reject every working manual-grant app. A bootstrap-time sweep over
-discovered routes would close both this and the scope gap above.
-
-`acl` plus a manual `AccessControl*` decorator on the same operation is
-**not** detected either, but for a different reason, and the outcome is
-not a coin flip. Upstream's grant metadata is a plain `SetMetadata` write
-read with `reflector.get(...)`, so the two never merge — the last write
-wins. The generated route applies the operation's own `decorators` first
-and the `acl`-derived grant last, so **`acl` overwrites a hand-written
-`AccessControlGrant`**, and a manual grant deliberately tighter than the
-inferred action is discarded silently.
-
-For operation resources this is decidable: the route builder owns the
-single `applyDecorators` call and could read the metadata back between
-the two pushes, with no re-application of consumer code. It is simply not
-implemented. For CRUD resources the plan-time argument above still holds.
-Either way: use one or the other per bundle.
+`acl` plus a hand-written `AccessControlGrant` on the same operation is
+not detected. Upstream's grant metadata is a plain `SetMetadata` write,
+so the last write wins: the generated route applies the operation's own
+`decorators` first and the `acl`-derived grant last, so **`acl`
+overwrites a hand-written grant**. Use one or the other per bundle.
 
 ### `public` and `acl` do not mix
 
@@ -681,7 +685,7 @@ tenant's rows on `GET /pets` — there is nothing in the grant that says
 
 `OwnerScopeHook` (§3, "Scope rows to the authenticated user" in the
 README) already solves the SINGLE-owner case: a column equals
-`actor.id`. `TenantScopeHook` is for an actor who belongs to a set of
+`actor.userId`. `TenantScopeHook` is for an actor who belongs to a set of
 tenants resolved at request time — and, unlike `OwnerScopeHook`, is
 **fail-closed**: `OwnerScopeHook` deliberately leaves options unchanged
 when there is no actor (an unauthenticated request on a protected route
@@ -778,13 +782,13 @@ on every write channel — `beforeCreate`, `beforeUpdate`, `beforeReplace`,
 
 A forbidden value is **rejected, not overwritten** — the opposite of
 `OwnerStampHook`, deliberately. There is exactly one legal owner id
-(`actor.id`), so silently correcting it is unambiguous; there can be
+(`actor.userId`), so silently correcting it is unambiguous; there can be
 several legal tenant ids, so silently picking one would persist the row
 somewhere the caller neither asked for nor learned about. On `update` an
 absent tenant key is left absent rather than stamped, since the scoped
 `findOne` already proved the row is inside the actor's set.
 
-> **`OwnerStampHook` is not a substitute here.** It stamps `actor.id`. An
+> **`OwnerStampHook` is not a substitute here.** It stamps `actor.userId`. An
 > actor's user id is not one of their tenant ids, so aiming it at a tenant
 > column writes the wrong value and corrupts the column. Earlier revisions
 > of this section advised exactly that; it was wrong.
@@ -1280,6 +1284,24 @@ without `If-Match`, and 30 of 30 on two rows. The version rose once per
 normally run one after the other instead of overlapping. Without `If-Match`
 both then answer `200`, because the second read the first one's commit. Send
 the header when a client must not overwrite a version it has not seen.
+
+**Versioned writes are transactional by default.** On a zod resource
+whose schema carries `f.version()`, `update`, `replace`, `delete` and
+`restore` run with `transactional: true`; so does any operation that sets
+`requireVersion`. An operation that sets `transactional: false` keeps
+it off.
+The version check and the write then hold one row lock. Without it, two
+overlapping writes on a database with real concurrency (Postgres) both
+read the same version, both pass the check, and both answer `200`: one
+update is lost. `transactional: false` restores that behavior; keep it
+only for a store that serializes writes itself.
+
+**Postgres:** with the default, two overlapping writes to one row answer
+one `200` and one `409`, and the version rises once; writes to two rows
+both answer `200`.
+`packages/rockets-core/src/__e2e__/rockets-core-versioned-writes.postgres-spec.ts`
+pins this against a real server (`yarn test:postgres`, with
+`ROCKETS_TEST_POSTGRES_URL` set; CI runs it on every pull request).
 
 Pinned end to end in
 `packages/rockets-core/src/__e2e__/rockets-core-if-match.e2e-spec.ts`.
@@ -1843,7 +1865,7 @@ interface AuthBootstrap<A extends AuthAdapterInterface = AuthAdapterInterface> {
   identity?: {                    // singular user-space ownership
     resources?: ReadonlyArray<ResourceInput>;
     userMetadata?: RocketsUserMetadataConfig;
-    repository?: RepositoryModuleInterface | RepositoryBootstrap;
+    repository?: RepositoryAdapterInterface;
   };
   contributes?: {                 // integration-owned guard defaults
     enableGlobalGuard?: boolean;
@@ -1930,7 +1952,7 @@ an `AuthBootstrap` (adapter defaults to `RocketsJwtAuthAdapter`).
 
 ```ts
 type DefineRocketsAuthInput = RocketsAuthAsyncOptions & {
-  persistence: { module: RepositoryModuleInterface; entities: { user, userCredentials, userOtp, role, userRole, federatedIdentity } };
+  persistence: { module: RepositoryAdapterInterface; entities: { user, userCredentials, userOtp, role, userRole, federatedIdentity } };
   userMetadata: RocketsUserMetadataConfig;
   userCrud: { model?; dto?: { createOne?; updateOne? }; handlers? };   // signup/admin CRUD — named zod schemas, derived from userMetadata when omitted
   invitationEntity?: Type;
@@ -2651,18 +2673,23 @@ never the guard's default.
 
 ## 8. Repository (root adapter) — database-agnostic
 
-The `repository` field is the default persistence adapter. Core only knows two
-contracts; the concrete backend is selected in your factory and is swappable.
+The `repository` field is the default persistence adapter. Core knows one
+contract; the concrete backend is selected in your factory and is swappable.
 
 ```ts
-interface RepositoryModuleInterface {                    // upstream minimal contract
-  name: string;
-  forFeature(entities: RepositoryProviderOptions[]): DynamicRepositoryModule;
-}
-interface RepositoryBootstrap extends RepositoryModuleInterface {
-  forRoot(entities: ReadonlyArray<Type>): DynamicModule; // creates the root connection
+interface RepositoryAdapterInterface {                    // upstream contract
+  readonly name: string;
+  // Receives every row routed to this adapter; returns the module that
+  // opens the connection, the per-entity repositories and the
+  // transaction factories.
+  register(entities: RepositoryProviderOptions[]): DynamicRepositoryModule;
 }
 ```
+
+Core registers every adapter in one `RepositoryModule.forRoot({ adapters })`,
+so an adapter that owns the connection builds it once with the full entity
+set. Every repository an adapter registers must extend upstream's
+`RepositoryAdapter`, or the boot fails.
 
 Minimum:
 
@@ -2748,24 +2775,26 @@ RepositoryAdapter.entityCtx(ctx)      // returns undefined when ctx is undefined
 
 Some work needs the database client the transaction runs on — setting a
 session variable for row-level security, for example. It is reached
-through the context overlay, and the client type is the caller's to name:
+through the context overlay, and the caller checks the client it expects:
 
 ```ts
 import { AppContextHost, TrxCtx } from '@concepta/rockets-core';
-import type { EntityManager } from 'typeorm';
+import { EntityManager } from 'typeorm';
 
 const host = AppContextHost.from(ctx);
 if (host.supports(TrxCtx)) {
   const { trx } = host.with(TrxCtx);
-  // Key: `typeorm:<data source name>` (`typeorm:default` for the default
-  // data source); the Firestore adapter registers `firestore:default`.
-  const transaction = await trx.getOrStart('typeorm:default');
-  // Untyped by contract: `getClient<T = unknown>()` on
-  // `TransactionInterface` — you name the client. (The TypeORM
-  // implementation happens to default `T` to `EntityManager`, but the
-  // value you hold here is the interface.) It throws when no transaction
-  // is active.
-  const manager = transaction.getClient<EntityManager>();
+  // Key: `typeorm-<type>:<data source name>`, here SQLite on the default
+  // data source (`typeorm-postgres:default` on Postgres); the Firestore
+  // adapter registers `firestore:default:<project>/<database>`.
+  const transaction = await trx.getOrStart('typeorm-sqlite:default');
+  // `getClient()` returns `unknown` on `TransactionInterface`: check the
+  // client you expect before using it. It throws when no transaction is
+  // active.
+  const manager = transaction.getClient();
+  if (!(manager instanceof EntityManager)) {
+    throw new Error('expected a TypeORM EntityManager');
+  }
   await manager.query(`SELECT set_config('app.tenant_id', $1, true)`, [
     tenantId,
   ]);
@@ -2980,7 +3009,7 @@ interface RocketsUserMetadataConfig {
   entity: Type;                       // dynamic-repo row (key 'userMetadata') + /me route
   updateSchema: z.ZodType;            // named schema of `PATCH /me` `userMetadata` (`UserMetadataUpdateDto`)
   responseSchema: z.ZodType;          // named response projection — hidden columns never leave
-  repository?: RepositoryModuleInterface; // per-entity adapter override
+  repository?: RepositoryAdapterInterface; // per-entity adapter override
 }
 ```
 
@@ -3053,7 +3082,7 @@ flowchart TD
 1. **Repository import source** — on this branch
    `@concepta/rockets-repository` is
    full self-contained source (no longer a thin `@concepta/nestjs-repository`
-   wrapper). `RepositoryModuleInterface` / `InjectDynamicRepository` resolve from
+   wrapper). `RepositoryAdapterInterface` / `InjectDynamicRepository` resolve from
    it directly; no decorator-to-core migration is pending here.
 2. ✅ **Stale `defineResource` docstring fixed** (now "Required: `entity`; the
    rest derived"). Note: `authFeature` in the `defineModuleResource` docstring is
@@ -3103,7 +3132,7 @@ metadata (`join-clause.interface.ts`, `repository-relation-metadata.interface.ts
 | `key` (or derived) | controller `entity` string key | `.key` → `DYNAMIC_REPOSITORY_TOKEN_<key>` |
 | `path` | `@CrudController({ path })` | — |
 | `tags` | `@ApiTags` | — |
-| `repository` | — | `RepositoryModuleInterface.forFeature` (root or per-resource) |
+| `repository` | — | `RepositoryAdapterInterface.forFeature` (root or per-resource) |
 | `operations.create.input` | `@CrudCreate({ request: { body } })` | — |
 | `operations.read.output` | `response: { resource }` | — |
 | `operations.list.paginated` | `response: { paginated }` | — |
@@ -3230,7 +3259,7 @@ relations: (rel) => [
 
 | Today | v2 | Note |
 |---|---|---|
-| `persistence.module` / `repository` (mixed) | `repository` everywhere | unify; → `RepositoryModuleInterface.forFeature` |
+| `persistence.module` / `repository` (mixed) | `repository` everywhere | unify; → `RepositoryAdapterInterface.forFeature` |
 | `operations.X.body` | `operations.X.input` | → `request.body` |
 | `operations.X.response` | `operations.X.output` | → `response.resource` |
 | `operations: [...]` string-array | keyed object (preferred) | **both still supported top-level**; keyed object preferred for customized ops; **sub-resources require the keyed object** (parent `@ApiParam` appended per op) |

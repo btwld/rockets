@@ -4,6 +4,7 @@ import {
   EntityAlreadyExistsException,
   SoftDeletedImmutableException,
   SortOrder,
+  UnknownColumnException,
   Where,
   getDynamicRepositoryToken,
 } from '@concepta/nestjs-repository';
@@ -13,6 +14,7 @@ import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backen
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { backfillSoftDeleteNull } from '../utils/backfill-soft-delete-null';
 import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
+import { firestoreRepositories } from '../__fixtures__/firestore-repositories.fixture';
 
 class WidgetEntity {
   id!: string;
@@ -56,38 +58,47 @@ defineFirestoreEntity(OrderedWidgetEntity, {
 describe(FirestoreRepositoryModule.name, () => {
   const backend = new InMemoryFirestoreBackend();
 
-  it('forRoot returns a global module after resolving the backend', () => {
-    const root = FirestoreRepositoryModule.forRoot({
-      entities: [WidgetEntity],
-      backend: new InMemoryFirestoreBackend(),
-    });
-
-    expect(root.global).toBe(true);
-    expect(root.module).toBe(FirestoreRepositoryModule);
-  });
-
-  it('forRoot fails fast when Firebase Admin is not initialized', () => {
+  it('register fails fast when Firebase Admin is not initialized', () => {
     expect(() =>
-      FirestoreRepositoryModule.forRoot({ entities: [WidgetEntity] }),
+      FirestoreRepositoryModule.register([
+        { key: 'widget', entity: WidgetEntity },
+      ]),
     ).toThrow(/initialize Firebase Admin/);
   });
 
-  it('registers a global dynamic module with a transaction factory', () => {
-    const dynModule = FirestoreRepositoryModule.forFeature(
+  it('registers a repository per entity and a transaction factory', () => {
+    const dynModule = FirestoreRepositoryModule.register(
       [{ key: 'widget', entity: WidgetEntity }],
       { backend },
     );
 
     expect(dynModule.module).toBe(FirestoreRepositoryModule);
     expect(dynModule.providers).toHaveLength(1);
-    expect(dynModule.exports).toHaveLength(1);
     expect(dynModule.transactionFactories).toHaveLength(1);
+  });
+
+  it('names the rows it reads by database and collection', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ...firestoreRepositories(
+          [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-urn' }],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<WidgetEntity>>(
+      getDynamicRepositoryToken('widget'),
+    );
+
+    expect(repo.metadata.urn).toBe(
+      `urn:firestore:${backend.identity}:widgets-urn`,
+    );
   });
 
   it('persists and reads through an explicit in-memory backend', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-test' }],
           { backend: new InMemoryFirestoreBackend() },
         ),
@@ -124,7 +135,7 @@ describe(FirestoreRepositoryModule.name, () => {
     const backend = new InMemoryFirestoreBackend();
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-cols' }],
           { backend },
         ),
@@ -154,7 +165,7 @@ describe(FirestoreRepositoryModule.name, () => {
     const backend = new InMemoryFirestoreBackend();
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -190,7 +201,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('applies take and skip', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -224,7 +235,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('soft-deletes and restores when dateRemoved is present on the entity', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -268,7 +279,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('findAndCount returns total without take', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -296,7 +307,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('applies every predicate when a branch also targets a document id', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'owned-widget',
@@ -328,7 +339,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('supports id IN together with additional predicates', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'owned-widget',
@@ -362,7 +373,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('returns no rows for an empty id IN without falling back to a collection scan', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'owned-widget',
@@ -389,7 +400,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('rejects an empty id instead of dropping the id predicate', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'owned-widget',
@@ -421,7 +432,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('distinguishes missing fields from null for isNull and nin', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -454,7 +465,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('returns the generated id from upsert', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -482,7 +493,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('merges repeated upserts with the same explicit id', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -519,7 +530,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('rejects create when the document id already exists', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',
@@ -551,7 +562,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('uses every order clause as a deterministic tie-breaker', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'ordered-widget',
@@ -581,10 +592,12 @@ describe(FirestoreRepositoryModule.name, () => {
     expect(rows.map((row) => row.id)).toEqual(['rank-1', 'rank-2']);
   });
 
-  it('orders descending by a nested field path', async () => {
+  // alpha.16 checks every ordered field against the entity's columns
+  // before the adapter sees the query, so a nested path is refused.
+  it('refuses to order by a nested field path', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'ordered-widget',
@@ -604,17 +617,17 @@ describe(FirestoreRepositoryModule.name, () => {
     await repo.create({ id: 'low', group: 'same', nested: { rank: 1 } });
     await repo.create({ id: 'high', group: 'same', nested: { rank: 2 } });
 
-    const rows = await repo.find({
-      order: [{ field: 'nested.rank', order: SortOrder.DESC }],
-    });
-
-    expect(rows.map((row) => row.id)).toEqual(['high', 'low']);
+    await expect(
+      repo.find({
+        order: [{ field: 'nested.rank', order: SortOrder.DESC }],
+      }),
+    ).rejects.toBeInstanceOf(UnknownColumnException);
   });
 
   it('excludes documents missing the ordered field', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'ordered-widget',
@@ -644,7 +657,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('materializes dateRemoved null on create so soft-delete lists stay server-pushable', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -671,7 +684,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('does not resurrect a soft-deleted row when update omits dateRemoved', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -693,9 +706,13 @@ describe(FirestoreRepositoryModule.name, () => {
     const created = await repo.findOne({ where: Where.eq('id', 'gone') });
     await repo.softDelete(created!);
 
-    await repo.update({ id: 'gone', title: 'patched' } as SoftWidgetEntity, {
-      title: 'patched',
-    });
+    // Upstream refuses a row that does not carry its delete date, before
+    // the adapter writes anything.
+    await expect(
+      repo.update({ id: 'gone', title: 'patched' } as SoftWidgetEntity, {
+        title: 'patched',
+      }),
+    ).rejects.toThrow(/holds no "dateRemoved"/);
 
     await expect(repo.find({ where: Where.eq('id', 'gone') })).resolves.toEqual(
       [],
@@ -705,7 +722,7 @@ describe(FirestoreRepositoryModule.name, () => {
     ).resolves.toEqual([
       expect.objectContaining({
         id: 'gone',
-        title: 'patched',
+        title: 'Gone',
         dateRemoved: expect.any(Date),
       }),
     ]);
@@ -714,7 +731,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('does not resurrect a soft-deleted row on upsert that omits dateRemoved', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -736,14 +753,11 @@ describe(FirestoreRepositoryModule.name, () => {
     const created = await repo.findOne({ where: Where.eq('id', 'gone') });
     await repo.softDelete(created!);
 
-    // Upstream refuses to mutate a soft-deleted row outright; `force: true`
-    // is the escape hatch, and that is the path this adapter still has to
-    // keep from resurrecting the row.
+    // Upstream refuses to mutate a soft-deleted row outright; there is no
+    // escape hatch any more, so the row stays as it was.
     await expect(
       repo.upsert({ id: 'gone', title: 'upserted' }),
     ).rejects.toBeInstanceOf(SoftDeletedImmutableException);
-
-    await repo.upsert({ id: 'gone', title: 'upserted' }, { force: true });
 
     await expect(repo.find({ where: Where.eq('id', 'gone') })).resolves.toEqual(
       [],
@@ -753,7 +767,7 @@ describe(FirestoreRepositoryModule.name, () => {
     ).resolves.toEqual([
       expect.objectContaining({
         id: 'gone',
-        title: 'upserted',
+        title: 'Gone',
         dateRemoved: expect.any(Date),
       }),
     ]);
@@ -762,7 +776,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('keeps an upserted new document visible in default lists', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -792,7 +806,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('keeps a live document visible when replace omits the soft-delete field', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -824,7 +838,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('keeps a soft-deleted document deleted when replace omits the field', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -850,22 +864,16 @@ describe(FirestoreRepositoryModule.name, () => {
       repo.replace(removed, { id: 'gone', title: 'Replaced' }),
     ).rejects.toBeInstanceOf(SoftDeletedImmutableException);
 
-    await repo.replace(
-      removed,
-      { id: 'gone', title: 'Replaced' },
-      { force: true },
-    );
-
     await expect(repo.find()).resolves.toEqual([]);
     await expect(repo.find({ withDeleted: true })).resolves.toEqual([
-      expect.objectContaining({ id: 'gone', title: 'Replaced' }),
+      expect.objectContaining({ id: 'gone', title: 'Gone' }),
     ]);
   });
 
   it('does not resurrect when replace passes dateRemoved: undefined', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -895,12 +903,6 @@ describe(FirestoreRepositoryModule.name, () => {
       }),
     ).rejects.toBeInstanceOf(SoftDeletedImmutableException);
 
-    await repo.replace(
-      removed,
-      { id: 'gone', title: 'Replaced', dateRemoved: undefined },
-      { force: true },
-    );
-
     await expect(repo.find()).resolves.toEqual([]);
     await expect(repo.find({ withDeleted: true })).resolves.toEqual([
       expect.objectContaining({
@@ -913,7 +915,7 @@ describe(FirestoreRepositoryModule.name, () => {
   it('does not resurrect when replace uses a hand-built entity without dateRemoved', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -935,16 +937,18 @@ describe(FirestoreRepositoryModule.name, () => {
     const created = await repo.findOne({ where: Where.eq('id', 'gone') });
     await repo.softDelete(created!);
 
-    await repo.replace({ id: 'gone' } as SoftWidgetEntity, {
-      id: 'gone',
-      title: 'Replaced',
-    });
+    await expect(
+      repo.replace({ id: 'gone' } as SoftWidgetEntity, {
+        id: 'gone',
+        title: 'Replaced',
+      }),
+    ).rejects.toThrow(/holds no "dateRemoved"/);
 
     await expect(repo.find()).resolves.toEqual([]);
     await expect(repo.find({ withDeleted: true })).resolves.toEqual([
       expect.objectContaining({
         id: 'gone',
-        title: 'Replaced',
+        title: 'Gone',
         dateRemoved: expect.any(Date),
       }),
     ]);
@@ -980,7 +984,7 @@ describe(FirestoreRepositoryModule.name, () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -1040,7 +1044,7 @@ describe(FirestoreRepositoryModule.name, () => {
     const backend = new InMemoryFirestoreBackend();
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'soft-widget',
@@ -1081,7 +1085,7 @@ describe(FirestoreRepositoryModule.name, () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'bucket',
@@ -1111,7 +1115,7 @@ describe(FirestoreRepositoryModule.name, () => {
 
   it('refuses composite uniqueConstraints at boot', () => {
     expect(() =>
-      FirestoreRepositoryModule.forFeature(
+      FirestoreRepositoryModule.register(
         [
           {
             key: 'widget',
@@ -1130,7 +1134,7 @@ describe(FirestoreRepositoryModule.name, () => {
 
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'widget',

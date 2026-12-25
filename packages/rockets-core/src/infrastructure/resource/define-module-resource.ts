@@ -28,7 +28,7 @@ import { resolveEntityKey } from '../../common';
  * normaliseModuleResourceEntity({ key: 'audit', entity: AuditEntity })
  * // → { key: 'audit', entity: AuditEntity }
  *
- * // RepositoryBootstrap override without explicit key → key derived from entity
+ * // Adapter override without explicit key → key derived from entity
  * normaliseModuleResourceEntity({
  *   entity: AnalyticsEntity,
  *   repository: defineFirestoreRepository(),

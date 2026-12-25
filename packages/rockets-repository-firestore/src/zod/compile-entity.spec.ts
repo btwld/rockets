@@ -37,7 +37,8 @@ describe('firestoreZodEntityCompiler', () => {
       defaults: { status: 'draft' },
     });
     expect(
-      buildFirestoreEntityMetadata(Entity, 'memos', shape).columns,
+      buildFirestoreEntityMetadata(Entity, 'memos', shape, 'memory/test')
+        .columns,
     ).toEqual([
       { name: 'id', isPrimary: true, isRemoveDate: false, isVersion: false },
       {

@@ -22,7 +22,7 @@ than hard-coding a path.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core jose jsonwebtoken reflect-metadata rxjs zod
 ```

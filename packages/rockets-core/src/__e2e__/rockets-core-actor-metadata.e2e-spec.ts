@@ -19,7 +19,7 @@ import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, DataSource, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   ContextOverlayInterceptor,
   getAppContext,
@@ -294,7 +294,7 @@ async function bootApp(
       RocketsCoreModule.forRoot({
         auth: defineAuthAdapter(ClaimsAuthAdapter),
         providers: [ClaimsAuthAdapter],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
         resources: [carResource, listingResource],
         ...(rowScope ? { rowScope } : {}),
         global: true,
@@ -453,7 +453,7 @@ describe('rowScope carries token claims to the tenant resolver (e2e, #119)', () 
           RocketsCoreModule.forRoot({
             auth: defineAuthAdapter(ClaimsAuthAdapter),
             providers: [ClaimsAuthAdapter],
-            repository: TypeOrmRepositoryModule,
+            repository: TypeOrmSqliteRepositoryModule,
             resources: [dealerResource],
             rowScope: dealerScope,
             global: true,

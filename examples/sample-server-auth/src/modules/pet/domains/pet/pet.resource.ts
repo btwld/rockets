@@ -83,7 +83,7 @@ export const petResource = defineResource({
   // these via `createCoreExports`, so it remains injectable from any other
   // module that needs it. `JwtAuthenticatedUserLocal` and `UseCrudLocals`
   // were removed: the v8 `CrudLocalsInterceptor` is broken upstream, so
-  // both handlers read the authenticated user from `ActorOverlay` instead.
+  // both handlers read the authenticated user from `AccessContextOverlay` instead.
   providers: [PetModelService],
 });
 

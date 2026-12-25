@@ -1,7 +1,6 @@
 import type { DynamicModule, Type } from '@nestjs/common';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import type { AuthAdapterInterface } from './auth-adapter.interface';
-import type { RepositoryBootstrap } from './repository-bootstrap.interface';
 import type { RocketsUserMetadataConfig } from './rockets-user-metadata-config.interface';
 import type { ResourceInput } from '../../infrastructure/resource/planner/app-registration-plan.types';
 
@@ -19,7 +18,7 @@ import type { ResourceInput } from '../../infrastructure/resource/planner/app-re
 export interface AuthBootstrapIdentity {
   readonly resources?: ReadonlyArray<ResourceInput>;
   readonly userMetadata?: RocketsUserMetadataConfig;
-  readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;
+  readonly repository?: RepositoryAdapterInterface;
 }
 
 /**
@@ -60,14 +59,6 @@ export interface AuthBootstrapContributions {
    * identity.
    */
   readonly authGuards?: readonly Type<unknown>[];
-  /**
-   * Authorization guard classes an integration installs globally.
-   *
-   * Used when an integration owns `AccessControlModule` and configures a
-   * custom `accessControl.appGuard`; server composition merges these into
-   * `routePolicy.aclGuards` before core audits the resolved global guards.
-   */
-  readonly aclGuards?: readonly Type<unknown>[];
 }
 
 /**

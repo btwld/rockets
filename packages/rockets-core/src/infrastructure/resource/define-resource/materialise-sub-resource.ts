@@ -1,5 +1,10 @@
-import type { PlainLiteralObject, Provider, Type } from '@nestjs/common';
-import { UseGuards } from '@nestjs/common';
+import type {
+  CanActivate,
+  PlainLiteralObject,
+  Provider,
+  Type,
+} from '@nestjs/common';
+import { applyDecorators, UseGuards } from '@nestjs/common';
 import { ApiParam } from '@nestjs/swagger';
 import type {
   CrudParamOptionInterface,
@@ -7,7 +12,7 @@ import type {
 } from '@concepta/nestjs-crud';
 import type {
   JoinClause,
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
 } from '@concepta/nestjs-repository';
 import type {
   RocketsResourceDefinition,
@@ -28,7 +33,7 @@ export function materialiseSubResource(args: {
   readonly parentKey: string;
   readonly parentPath: string | readonly string[];
   readonly parentTags: readonly string[];
-  readonly parentPersistenceModule: RepositoryModuleInterface | undefined;
+  readonly parentPersistenceModule: RepositoryAdapterInterface | undefined;
   /**
    * Parent resource's entity hooks. Handed to `PathScopeGuard` so the
    * parent lookup a nested route performs is filtered by the same hooks
@@ -193,7 +198,6 @@ export function materialiseSubResource(args: {
   );
 
   const composedDecorators: readonly ClassDecorator[] = [
-    ...(ScopeGuard ? [UseGuards(ScopeGuard) as ClassDecorator] : []),
     ...(def.decorators ?? []),
     parentApiParam,
   ];
@@ -216,7 +220,7 @@ export function materialiseSubResource(args: {
     request: composedRequest,
   };
 
-  const bundle = defineResource(materialised);
+  const bundle = scopeEachRoute(defineResource(materialised), ScopeGuard);
 
   // Both scoping classes are handed to `defineResource` as providers; a
   // regression in provider merging would silently unscope the nested
@@ -303,4 +307,37 @@ function composeSubResourceOperationsDecorators(
     } as ResourceOperationsObject[typeof k];
   }
   return composed;
+}
+
+/**
+ * Puts the scope guard on each route, after the route's own decorators.
+ * The grant's `AccessControlGuard` is a route guard, and a class guard
+ * would run before it: a caller without the grant would trigger the
+ * parent read and could get a 404. On the route and last, the grant
+ * answers 403 first and the parent is never read.
+ */
+function scopeEachRoute<E extends PlainLiteralObject>(
+  bundle: CrudResource<E>,
+  scopeGuard: Type<CanActivate>,
+): CrudResource<E> {
+  const { crud } = bundle.core;
+  if (!('operations' in crud)) {
+    throw new Error(
+      'defineResource returned a class-based CRUD config for a sub-resource.',
+    );
+  }
+  const scoped = applyDecorators(UseGuards(scopeGuard));
+  return {
+    ...bundle,
+    core: {
+      ...bundle.core,
+      crud: {
+        ...crud,
+        operations: crud.operations.map((operation) => ({
+          ...operation,
+          extraDecorators: [...(operation.extraDecorators ?? []), scoped],
+        })),
+      },
+    },
+  };
 }

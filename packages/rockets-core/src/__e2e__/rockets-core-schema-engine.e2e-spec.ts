@@ -29,7 +29,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import { z } from 'zod';
@@ -194,7 +194,7 @@ describe('schema engine — validation, serialization, OpenAPI (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [tagResource, strictTagResource],
           global: true,
         }),
@@ -515,7 +515,7 @@ describe('(f) a global StandardSchemaValidationPipe fails boot', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [],
           global: true,
         }),

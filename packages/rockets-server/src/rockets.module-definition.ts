@@ -12,8 +12,7 @@ import type {
   AuthBootstrap,
   AuthBootstrapContributions,
   AuthBootstrapIdentity,
-  RepositoryBootstrap,
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   ResourceInput,
   RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
@@ -57,7 +56,7 @@ export interface ResolvedRocketsComposition {
   readonly auth: ReadonlyArray<AuthBootstrap>;
   readonly resources: ReadonlyArray<ResourceInput>;
   readonly userMetadata?: RocketsUserMetadataConfig;
-  readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;
+  readonly repository?: RepositoryAdapterInterface;
   readonly enableGlobalGuard?: boolean;
 }
 
@@ -91,16 +90,15 @@ function resolveSingleContribution<
 // Composition is the only consumer of identity/contributes; core refuses
 // bootstraps that still carry them, so strip before handing down.
 /**
- * Merges authentication and authorization guard classes contributed by
- * integrations into the route policy's recognised guard lists.
+ * Merges authentication guard classes contributed by integrations into
+ * the route policy's recognised guard list.
  *
  * This is the only place it can happen: contributions are resolved by
  * THIS composition and stripped before bootstraps reach core (core
  * rejects contribution-carrying bootstraps outright). Without the
  * merge, a `defineRocketsAuth` composition — whose authentication guard is
  * upstream `JwtGuard`, not `AuthServerGuard` — reports every route as
- * `unguarded-app`; a custom authorization guard would likewise leave grant
- * metadata looking inert.
+ * `unguarded-app`.
  */
 function mergeContributedGuards(
   routePolicy: RoutePolicy | undefined,
@@ -109,10 +107,7 @@ function mergeContributedGuards(
   const contributedAuth = auth.flatMap(
     (bootstrap) => bootstrap.contributes?.authGuards ?? [],
   );
-  const contributedAcl = auth.flatMap(
-    (bootstrap) => bootstrap.contributes?.aclGuards ?? [],
-  );
-  if (contributedAuth.length === 0 && contributedAcl.length === 0) {
+  if (contributedAuth.length === 0) {
     return routePolicy;
   }
   // `undefined` no longer means "no policy" downstream — core merges
@@ -124,12 +119,7 @@ function mergeContributedGuards(
   const base = routePolicy ?? {};
   return {
     ...base,
-    ...(contributedAuth.length > 0
-      ? { authGuards: [...contributedAuth, ...(base.authGuards ?? [])] }
-      : {}),
-    ...(contributedAcl.length > 0
-      ? { aclGuards: [...contributedAcl, ...(base.aclGuards ?? [])] }
-      : {}),
+    authGuards: [...contributedAuth, ...(base.authGuards ?? [])],
   };
 }
 

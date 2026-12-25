@@ -22,6 +22,7 @@ import type { Request } from 'express';
 import type { z } from 'zod';
 import {
   AuthUser,
+  AccessControlExempt,
   getAppContext,
   GetUserMetadataQuery,
   rocketsSchemaValidation,
@@ -51,6 +52,7 @@ export function buildMeController(
   @ApiTags('user')
   @ApiBearerAuth()
   @Controller('me')
+  @AccessControlExempt("/me reads and writes only the caller's own record")
   @UsePipes(new StandardSchemaValidationPipe(rocketsSchemaValidation))
   @UseInterceptors(StandardSchemaSerializerInterceptor)
   @SerializeOptions({ schema: responseSchema })

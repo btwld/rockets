@@ -24,7 +24,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { getDynamicRepositoryToken, Where } from '@concepta/nestjs-repository';
 import { withOpenApi } from '@concepta/nestjs-core';
 import request from 'supertest';
@@ -222,7 +222,7 @@ describe('schema responses keep free-form JSON columns (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [petResource, zpetResource],
           global: true,
         }),

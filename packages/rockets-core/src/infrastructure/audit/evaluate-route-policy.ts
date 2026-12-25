@@ -77,40 +77,6 @@ export function evaluateRoutePolicy(
     ];
   }
 
-  // Grant metadata is a claim that authorization is enforced, but metadata
-  // executes nothing by itself. Reject it whenever no recognised GLOBAL ACL
-  // guard reaches the routes — independent of the optional completeness
-  // rules below (`requireAcl` is "every authenticated route has a grant";
-  // this is `requireAclGuard`, the sibling of `requireAuthGuard`). This
-  // keeps `accessControl.appGuard: false` from turning a fully decorated
-  // app into an authenticated allow-all surface.
-  const grantedRoutes = report.routes.filter(
-    (route) => route.aclAction !== null,
-  );
-  if (grantedRoutes.length > 0 && report.aclGuards.length === 0) {
-    const named = grantedRoutes
-      .slice(0, 5)
-      .map((route) => route.id)
-      .join(', ');
-    const rest =
-      grantedRoutes.length > 5 ? ` (+${grantedRoutes.length - 5} more)` : '';
-    return [
-      {
-        routeId: '*',
-        rule: 'requireAclGuard',
-        detail:
-          `${grantedRoutes.length} route` +
-          `${grantedRoutes.length === 1 ? ' carries' : 's carry'} ` +
-          `AccessControlGrant metadata — ${named}${rest} — but the ` +
-          'application registers no recognised GLOBAL authorization guard, ' +
-          'so those grants enforce nothing. Restore the default ' +
-          '`accessControl.appGuard`, configure a custom `appGuard`, or ' +
-          'register a replacement APP_GUARD and list its class in ' +
-          '`routePolicy.aclGuards`.',
-      },
-    ];
-  }
-
   // Stale `allow` ids fail the boot: an entry matching no route is
   // either a typo or a leftover from a removed route, and a list that
   // rots silently stops meaning anything. Two deliberate limits:
@@ -216,15 +182,21 @@ export function evaluateRoutePolicy(
     // the author deliberately opened is not also asked to authorise.
     const authenticated = route.authentication === 'guarded';
 
-    if (policy.requireAcl === true && authenticated && !route.aclAction) {
+    if (
+      policy.requireAcl === true &&
+      authenticated &&
+      !route.aclAction &&
+      route.aclExempt === null
+    ) {
       violations.push({
         routeId: route.id,
         rule: 'requireAcl',
         detail:
           `${route.controller}.${route.handler} carries no AccessControlGrant. ` +
           'Upstream returns true for a route with no grant metadata, so this ' +
-          'route is authenticated but open. Declare `acl` on the resource, or ' +
-          `add "${route.id}" to \`allow\` to record it as deliberate.`,
+          'route is authenticated but open. Declare `acl` on the resource, ' +
+          'mark it `@AccessControlExempt(reason)`, or add ' +
+          `"${route.id}" to \`allow\` to record it as deliberate.`,
       });
     }
 
@@ -239,8 +211,8 @@ export function evaluateRoutePolicy(
         rule: 'requireAclQuery',
         detail:
           `${route.controller}.${route.handler} grants "${route.aclAction}" but names ` +
-          'no CanAccess service, so `own` possession cannot be resolved and the ' +
-          'grant widens to every row.',
+          'no CanAccess service, so nothing checks which record is reached and ' +
+          'the grant covers every row.',
       });
     }
   }

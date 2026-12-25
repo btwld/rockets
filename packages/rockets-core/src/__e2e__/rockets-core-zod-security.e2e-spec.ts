@@ -30,7 +30,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import request from 'supertest';
@@ -177,7 +177,7 @@ describe('zod security HIGHs (e2e RED) — owner scope + response exposure', () 
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [noteResource],
           global: true,
         }),
@@ -368,7 +368,7 @@ describe('HIGH CWE-284 — PathScope with consumer hooks still enforces (e2e)', 
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [secParentResource],
           global: true,
         }),

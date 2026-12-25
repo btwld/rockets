@@ -27,7 +27,7 @@ import { z } from 'zod';
 import { Test } from '@nestjs/testing';
 import {
   getDynamicRepositoryToken,
-  RepositoryModule,
+  SoftDeletedImmutableException,
   Where,
   WhereCompoundOperator,
   type RepositoryInterface,
@@ -47,6 +47,10 @@ import type { FirestoreBranchQueryOptions } from '../interfaces/firestore-backen
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { isFirestoreRepository } from '../repository/firestore-repository';
 import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
+import {
+  firestoreRepositories,
+  repositoriesFor,
+} from '../__fixtures__/firestore-repositories.fixture';
 
 describe('Firestore backend emulator parity', () => {
   const collection = `parity-${randomUUID()}`;
@@ -418,12 +422,11 @@ describe('Firestore repository ambient transaction (emulator)', () => {
     const collection = `tx-repo-counter-${randomUUID()}`;
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -432,8 +435,8 @@ describe('Firestore repository ambient transaction (emulator)', () => {
                 { backend: admin },
               ),
           },
-          entities: [{ key: 'counter', entity: CounterEntity }],
-        }),
+          [{ key: 'counter', entity: CounterEntity }],
+        ),
       ],
     }).compile();
 
@@ -478,12 +481,11 @@ describe('Firestore repository ambient transaction (emulator)', () => {
     const collection = `tx-repo-increment-${randomUUID()}`;
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -492,8 +494,8 @@ describe('Firestore repository ambient transaction (emulator)', () => {
                 { backend: admin },
               ),
           },
-          entities: [{ key: 'counter', entity: CounterEntity }],
-        }),
+          [{ key: 'counter', entity: CounterEntity }],
+        ),
       ],
     }).compile();
 
@@ -520,7 +522,7 @@ describe('Firestore repository ambient transaction (emulator)', () => {
     });
   });
 
-  it('Admin soft-delete: create/upsert/replace keep visibility rules', async () => {
+  it('Admin soft-delete: create and upsert are visible, a removed row stays hidden', async () => {
     class SoftWidgetEntity {
       id!: string;
       title!: string;
@@ -534,12 +536,11 @@ describe('Firestore repository ambient transaction (emulator)', () => {
     const collection = `soft-parity-${randomUUID()}`;
     const wired = await Test.createTestingModule({
       imports: [
-        RepositoryModule.forRoot({}),
-        RepositoryModule.forFeature({
-          module: {
+        ...repositoriesFor(
+          {
             name: FirestoreRepositoryModule.name,
-            forFeature: (entities: RepositoryProviderOptions[]) =>
-              FirestoreRepositoryModule.forFeature(
+            register: (entities: RepositoryProviderOptions[]) =>
+              FirestoreRepositoryModule.register(
                 entities.map((entity) => ({
                   key: entity.key,
                   entity: entity.entity,
@@ -549,8 +550,8 @@ describe('Firestore repository ambient transaction (emulator)', () => {
                 { backend: admin },
               ),
           },
-          entities: [{ key: 'soft-widget', entity: SoftWidgetEntity }],
-        }),
+          [{ key: 'soft-widget', entity: SoftWidgetEntity }],
+        ),
       ],
     }).compile();
 
@@ -574,10 +575,15 @@ describe('Firestore repository ambient transaction (emulator)', () => {
       expect.objectContaining({ id: 'fresh' }),
     ]);
 
-    await repo.replace({ id: 'live' } as SoftWidgetEntity, {
-      id: 'live',
-      title: 'Still gone',
+    // A soft-deleted row cannot be replaced until it is restored, and the
+    // refused write leaves it hidden.
+    const removed = await repo.findOne({
+      where: Where.eq('id', 'live'),
+      withDeleted: true,
     });
+    await expect(
+      repo.replace(removed!, { id: 'live', title: 'Still gone' }),
+    ).rejects.toBeInstanceOf(SoftDeletedImmutableException);
     await expect(repo.find()).resolves.toEqual([
       expect.objectContaining({ id: 'fresh' }),
     ]);
@@ -585,7 +591,7 @@ describe('Firestore repository ambient transaction (emulator)', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: 'live',
-          title: 'Still gone',
+          title: 'Live',
           dateRemoved: expect.any(Date),
         }),
       ]),
@@ -639,7 +645,7 @@ describe('Firestore partial writes (emulator)', () => {
     const collection = `partial-${randomUUID()}`;
     const wired = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'note',
@@ -858,7 +864,9 @@ describe('Firestore partial writes (emulator)', () => {
     // and the transaction's other write is rolled back.
     await expect(
       repo.transaction(async () => {
-        await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+        await repo.update({ id: 'other', dateRemoved: null } as NoteEntity, {
+          title: 'After',
+        });
         await repo.updateWithPrecondition(
           stale,
           { title: 'Ghost' },
@@ -1007,7 +1015,9 @@ describe('Firestore partial writes (emulator)', () => {
 
     await repo.transaction(async () => {
       const row = await read();
-      await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+      await repo.update({ id: 'other', dateRemoved: null } as NoteEntity, {
+        title: 'After',
+      });
       await repo.update(row, {});
     });
     expect(await admin.get(collection, 'other')).toMatchObject({
@@ -1226,7 +1236,7 @@ describe('Firestore empty predicates (emulator)', () => {
     if (getApps().length === 0) initializeApp({ projectId: 'demo-rockets' });
     const wired = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'row',

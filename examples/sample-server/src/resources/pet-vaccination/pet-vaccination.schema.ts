@@ -18,7 +18,10 @@ import { PetEntity } from '../pet/pet.schema';
 export const petVaccinationSchema = z.object({
   id: f.pk(),
   name: f.string({ min: 1, max: 255, example: 'Rabies' }),
-  dateAdministered: f.string({ example: '2024-01-15', column: { type: 'date' } }),
+  dateAdministered: f.string({
+    example: '2024-01-15',
+    column: { type: 'date' },
+  }),
   dateExpires: f
     .string({ example: '2025-01-15', column: { type: 'date' } })
     .nullable()

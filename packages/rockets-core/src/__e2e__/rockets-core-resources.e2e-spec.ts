@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 import { withOpenApi } from '@concepta/nestjs-core';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
@@ -126,7 +126,7 @@ describe('RocketsCoreModule — resources + resourcePersistence (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(SimpleAuthProvider),
           providers: [SimpleAuthProvider],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [
             defineResource({
               key: 'widget',

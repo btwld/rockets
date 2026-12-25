@@ -3,7 +3,7 @@ import type { PlainLiteralObject } from '@nestjs/common';
 import { QueryBus } from '@nestjs/cqrs';
 import { ValidateAndVerifyAccessTokenQuery } from '@concepta/nestjs-authentication';
 import { UserInterface } from '@concepta/nestjs-user';
-import { DomainAggregate } from '@concepta/nestjs-core/aggregate';
+import { MutableAggregate } from '@concepta/nestjs-core/aggregate';
 import { GetUserBySubjectQuery } from '@concepta/nestjs-user';
 import type {
   AuthAdapterInterface,
@@ -61,7 +61,7 @@ export class RocketsJwtAuthAdapter implements AuthAdapterInterface {
 
     const userResult = await this.queryBus.execute<
       GetUserBySubjectQuery,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(new GetUserBySubjectQuery(ctx, payload.sub));
 
     if (!userResult) {

@@ -15,7 +15,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   defineFirestoreEntity,
   defineFirestoreRepository,
@@ -26,7 +26,7 @@ import {
   Where,
   WhereCompoundOperator,
   type RepositoryInterface,
-  type RepositoryModuleInterface,
+  type RepositoryAdapterInterface,
   type WhereClause,
 } from '@concepta/nestjs-repository';
 
@@ -80,18 +80,16 @@ const keepsOneRow: ReadonlyArray<[string, WhereClause, string]> = [
 
 interface AdapterCase {
   readonly name: string;
-  readonly repository: () => RepositoryModuleInterface;
+  readonly repository: () => RepositoryAdapterInterface;
   readonly imports: () => NonNullable<
     Parameters<typeof Test.createTestingModule>[0]['imports']
   >;
-  /** TypeORM 0.3.31 refuses an unfiltered `findOne`; Firestore returns a row. */
-  readonly unfilteredFindOne: 'row' | 'rejects';
 }
 
 const adapters: AdapterCase[] = [
   {
     name: 'TypeORM (SQLite)',
-    repository: () => TypeOrmRepositoryModule,
+    repository: () => TypeOrmSqliteRepositoryModule,
     imports: () => [
       TypeOrmModule.forRoot({
         type: 'better-sqlite3',
@@ -101,14 +99,12 @@ const adapters: AdapterCase[] = [
         dropSchema: true,
       }),
     ],
-    unfilteredFindOne: 'rejects',
   },
   {
     name: 'Firestore (in-memory)',
     repository: () =>
       defineFirestoreRepository({ backend: new InMemoryFirestoreBackend() }),
     imports: () => [],
-    unfilteredFindOne: 'row',
   },
 ];
 
@@ -152,16 +148,8 @@ describe.each(adapters)('empty predicates match nothing — $name', (adapter) =>
     const [page, total] = await repo.findAndCount({ ctx });
     expect(page).toHaveLength(2);
     expect(total).toBe(2);
-    if (adapter.unfilteredFindOne === 'row') {
-      const one = await repo.findOne({ ctx });
-      expect(['a', 'b']).toContain(one?.id);
-    } else {
-      await expect(repo.findOne({ ctx })).rejects.toMatchObject({
-        cause: {
-          message: expect.stringMatching(/must provide selection conditions/),
-        },
-      });
-    }
+    const one = await repo.findOne({ ctx });
+    expect(['a', 'b']).toContain(one?.id);
   });
 
   it.each(matchesNothing)('%s matches no row', async (_label, where) => {

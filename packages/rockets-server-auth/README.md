@@ -80,8 +80,8 @@ still come from core (which re-exports the `@concepta/nestjs-*` motors).
 yarn add @concepta/rockets-auth@alpha @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @concepta/nestjs-event@7.0.0-alpha.10 \
-  @concepta/nestjs-authentication@8.0.0-alpha.13 \
-  @concepta/nestjs-core@8.0.0-alpha.13 @concepta/nestjs-role@8.0.0-alpha.13 \
+  @concepta/nestjs-authentication@8.0.0-alpha.16 \
+  @concepta/nestjs-core@8.0.0-alpha.16 @concepta/nestjs-role@8.0.0-alpha.16 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger @nestjs/passport \
   reflect-metadata rxjs zod
 ```
@@ -594,39 +594,28 @@ Run it with `yarn sample-auth:dev` from the repository root.
 
 ## 3. How-to Guides
 
-### Reuse the user's roles inside Access Control
+### Grant access by the user's roles
 
-`AccessControlServiceInterface` comes from upstream
-`@concepta/nestjs-access-control` (not re-exported by this package — import it
-directly). Implement `getUserRoles` by reading `userRoles` off the request —
-`RocketsJwtAuthAdapter` populates that shape from the user-role join
-automatically.
+Access control reads the caller's roles from `user.userRoles[].role.name`, the
+shape `RocketsJwtAuthAdapter` populates from the user-role join. Declare grants
+keyed by role and pass them to `accessControl` inside `defineRocketsAuth`:
 
 ```typescript
-import {
-  Injectable,
-  ExecutionContext,
-  UnauthorizedException,
-} from '@nestjs/common';
-import { AccessControlServiceInterface } from '@concepta/nestjs-access-control';
+import type { AccessGrants } from '@concepta/nestjs-access-control';
 
-@Injectable()
-export class ACService implements AccessControlServiceInterface {
-  async getUser<T>(ctx: ExecutionContext): Promise<T> {
-    return ctx.switchToHttp().getRequest().user as T;
-  }
+export const grants: AccessGrants = {
+  'role:admin': [
+    { action: ['create', 'read', 'update', 'delete'], subject: 'pet' },
+  ],
+  'role:user': [{ action: ['create', 'read'], subject: 'pet' }],
+};
 
-  async getUserRoles(ctx: ExecutionContext): Promise<string[]> {
-    const user = await this.getUser<{
-      userRoles?: { role: { name: string } }[];
-    }>(ctx);
-    if (!user) throw new UnauthorizedException();
-    return user.userRoles?.map((ur) => ur.role.name) ?? [];
-  }
-}
+// defineRocketsAuth({ ..., accessControl: { settings: { grants } } })
 ```
 
-Pass it to `accessControl.service` inside `defineRocketsAuth({ ... })`.
+The built-in auth, `/me` and admin controllers carry `@AccessControlExempt`:
+they decide access by the caller's own identity or by the admin guard, so the
+route audit's `requireAcl` accepts them without a grant.
 
 ### Override a single admin handler (e.g. custom signup logic)
 
@@ -844,7 +833,7 @@ when you need built-in auth HTTP and `/me`.
 
 | Field                               | Type                                                                         | Required | Purpose                                                                                                                                                                                                    |
 | ----------------------------------- | ---------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `persistence.module`                | `RepositoryModuleInterface`                                                  | yes      | Repository contributed to the surrounding Rockets server — typically `defineTypeOrmRepository(...)`, or a lower-level repository module when the host owns root registration.                              |
+| `persistence.module`                | `RepositoryAdapterInterface`                                                  | yes      | Repository contributed to the surrounding Rockets server — typically `defineTypeOrmRepository(...)`, or a lower-level repository module when the host owns root registration.                              |
 | `persistence.entities`              | `{ user, userCredentials, userOtp?, role?, userRole?, federatedIdentity? }` | yes      | **Your** TypeORM entity classes for auth tables. `userCredentials` is required: passwords live in that table and its repository is resolved at boot, so a missing one fails to start rather than answering 401 at login. No `@concepta/nestjs-typeorm-ext` — declare columns explicitly (see `examples/sample-server-auth`).                                                       |
 | `invitationEntity`                  | `Type`                                                                       | optional | Adds an `invitation` repository row + enables invitation routes.                                                                                                                                           |
 | `userMetadata`                      | `RocketsUserMetadataConfig`                                                  | yes      | `{ entity, updateSchema, responseSchema }` — forwarded to `/me`; also the default `userCrud.userMetadataConfig` the signup/admin schemas derive from.                                                     |
@@ -868,18 +857,12 @@ when you need built-in auth HTTP and `/me`.
 
 | Field                                                                                 | Purpose                                                                                                                                                                                     |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accessControl`                                                                       | `AccessControlOptionsInterface` + `imports` + `queryServices` — enables the global ACL guard wiring.                                                                                        |
+| `accessControl`                                                                       | `AccessControlOptionsInterface` + `imports` + `queryServices` — registers `AccessControlModule` with your grants.                                                                                        |
 | `disableController`                                                                   | Drop built-in controllers (`recovery`, `otp`, `signup`, `admin`, `adminRoles`, `invitation`, `invitationAcceptance`, `invitationRevocation`, `invitationReattempt`, `mePassword`, `token`). |
 | `throttling`                                                                          | Request-throttling options for the guard scoped to the auth-owned public routes (signup, login, recovery, otp, invitation acceptance) — a coarse per-IP ceiling plus fine per-`(ip, account)` limits. No app-wide `APP_GUARD` is registered. Pass `false` to opt out.                                                           |
 | `ports`                                                                               | `RocketsAuthPortsConfigInterface` — per-handler overrides for cross-module Command/Query plumbing.                                                                                          |
 | `auth.appGuard`                                                                       | Override the global `APP_GUARD` from `AuthenticationModule`.                                                                                                                                |
 | `auth.controller` / `otp.controller` / `invitation.controllers.*` / `role.controller` | Per-controller decorator extras (`classDecorators`, `routes[*].decorators`).                                                                                                                |
-
-When composed through `defineRocketsAuth`, a custom
-`accessControl.appGuard` is contributed to core's authorization-guard audit
-automatically. Setting it to `false` while routes carry grant metadata
-requires a separately registered global replacement listed in
-`routePolicy.aclGuards`; otherwise bootstrap fails closed.
 
 Worked example of the extension points (handler override via
 `userCrud.handlers.signupHandler`, per-route decorators via
@@ -912,11 +895,11 @@ Saved here so consumers don't dual-import from
 
 `AccessControlModule`, `AccessControlGuard`, `AccessControlFilter`,
 `AccessControlContext`, `AccessControlService`, every
-`@AccessControl{Create,Read,Update,Replace,Delete,Recover}*` decorator,
-`@AccessControlGrant`, `@AccessControlQuery`, `ActionEnum`, `PossessionEnum`,
+`@AccessControl{Create,Read,Update,Replace,Delete,SoftDelete,Restore}*`
+decorator, `@AccessControlGrant`, `@AccessControlQuery`, `ActionEnum`,
 `CanAccess`, `AccessControlOptionsInterface`, `AccessControlContextInterface`.
-Other upstream symbols (e.g. `AccessControlServiceInterface`) are not
-re-exported — import them directly from `@concepta/nestjs-access-control`.
+Other upstream symbols (e.g. `AccessGrants`) are not re-exported — import them
+directly from `@concepta/nestjs-access-control`.
 
 The unused pre-1.0 `RocketsAuthUserMetadataCreateDtoInterface` alias has been
 removed. Use `RocketsAuthUserMetadataCreatableInterface`.

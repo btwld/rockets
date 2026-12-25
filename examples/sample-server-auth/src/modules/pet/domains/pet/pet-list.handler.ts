@@ -8,7 +8,7 @@ import {
   CrudQueryHandlerBase,
   type CrudQueryInterface,
 } from '@concepta/rockets-core';
-import { getActor } from '@concepta/rockets-core';
+import { getActorUserId } from '@concepta/rockets-core';
 import { WhereOperator, type EntityColumn } from '@concepta/nestjs-repository';
 import { PetEntity } from './pet.entity';
 import { InjectCrudAdapter } from '@concepta/rockets-core';
@@ -33,8 +33,8 @@ export class PetListHandler extends CrudQueryHandlerBase<PetEntity> {
     query: CrudQueryInterface<PetEntity>,
   ): Promise<CrudResponsePaginatedInterface<PetEntity>> {
     const listQuery = query as CrudListQuery<PetEntity>;
-    const actor = getActor(listQuery.context);
-    if (!actor?.id) {
+    const userId = getActorUserId(listQuery.context);
+    if (!userId) {
       return this.crudAdapter.list(listQuery.context);
     }
 
@@ -49,7 +49,7 @@ export class PetListHandler extends CrudQueryHandlerBase<PetEntity> {
       {
         field: 'userId' as EntityColumn<PetEntity>,
         operator: WhereOperator.EQ,
-        value: actor.id,
+        value: userId,
       },
     ];
     return this.crudAdapter.list(ctx);

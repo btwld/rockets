@@ -153,10 +153,9 @@ function assertSingleNestInstance(root, name) {
 /**
  * Every installed package that depends on `@concepta/nestjs-core` must load
  * the one copy `@concepta/rockets-core` pins. The coupled v8 packages ask
- * for `^8.0.0-alpha.13`, which also admits later alphas with a different
- * export surface (alpha.15 drops `domainAggregateSchema`, which federated
- * alpha.13 imports); the exact peer on rockets-core is what keeps npm on
- * one copy. Checked from each dependent's own location, the way Node
+ * for a caret range on an alpha, which also admits later alphas with a
+ * different export surface (alpha.15 dropped `domainAggregateSchema`); the
+ * exact peer on rockets-core is what keeps npm on one copy. Checked from each dependent's own location, the way Node
  * resolves it at runtime, not just by counting directories.
  */
 function assertConceptaCoreInstance(root) {
@@ -337,7 +336,7 @@ try {
     ['@concepta/rockets-core/zod', 'zodResource'],
     ['@concepta/rockets-core/zod', 'f'],
     ['@concepta/rockets-repository-firestore', 'FirestoreRepositoryModule'],
-    ['@concepta/rockets-repository-typeorm', 'TypeOrmRepositoryModule'],
+    ['@concepta/rockets-repository-typeorm', 'defineTypeOrmRepository'],
     ['@concepta/rockets-repository-typeorm/zod', 'typeOrmZodEntityCompiler'],
     ['@concepta/rockets-storage', 'StorageModule'],
     ['@concepta/rockets-storage/core', 'StorageClient'],
@@ -401,7 +400,7 @@ import {
 import { RocketsCoreModule, withOpenApi } from '@concepta/rockets-core';
 import { f, zodResource } from '@concepta/rockets-core/zod';
 import { FirestoreRepositoryModule } from '@concepta/rockets-repository-firestore';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { typeOrmZodEntityCompiler } from '@concepta/rockets-repository-typeorm/zod';
 import { StorageModule } from '@concepta/rockets-storage';
 import { StorageClient } from '@concepta/rockets-storage/core';
@@ -419,7 +418,7 @@ export const publicPackageSymbols = [
   RocketsAuthRecoveryController,
   RocketsAuthTokenController,
   RocketsCoreModule,
-  TypeOrmRepositoryModule,
+  defineTypeOrmRepository,
   typeOrmZodEntityCompiler,
   StorageClient,
   StorageModule,

@@ -313,12 +313,7 @@ export function defineResource<E extends PlainLiteralObject>(
 
   const aclPlan = buildAclPlan({
     resourceKey: key,
-    isPublic,
     resourceAcl: acl,
-    operations,
-    operationAcls: Object.fromEntries(
-      operations.map((op) => [op, operationOverrides[op]?.acl]),
-    ),
     operationQueries,
   });
 

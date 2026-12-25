@@ -4,7 +4,7 @@ import {
   type RepositoryFindOptions,
   Where,
 } from '@concepta/nestjs-repository';
-import { getActor } from '../../utils/get-actor.helper';
+import { getActor, getActorUserId } from '../../utils/get-actor.helper';
 import {
   EntityHook,
   type EntityHookContext,
@@ -41,6 +41,11 @@ export const DEFAULT_OWNER_COLUMN = 'userId';
  * upstream `AuthServerGuard` should have rejected unauthenticated
  * requests on protected routes, so reaching the hook without an actor
  * implies a public route that should not be owner-scoped.
+ *
+ * An actor with no user id — a system actor (`{ kind: 'system' }`), such
+ * as a job or an integration — owns nothing, so the read matches no row.
+ * Owning every row would be the wrong default for an actor this hook
+ * cannot place.
  *
  * @example Default `userId` column on PetEntity:
  * ```ts
@@ -132,10 +137,13 @@ export class OwnerScopeHook<
   private withOwnerFilter<
     T extends RepositoryFindOptions<E> | RepositoryFindOneOptions<E>,
   >(options: T, ctx?: EntityHookContext): T {
-    const actor = getActor(ctx);
-    if (!actor?.id) return options;
+    if (getActor(ctx) === undefined) return options;
+    const userId = getActorUserId(ctx);
 
-    const ownerClause = Where.eq<E>(this.ownerColumn, actor.id);
+    const ownerClause =
+      userId === undefined
+        ? Where.never()
+        : Where.eq<E>(this.ownerColumn, userId);
     return {
       ...options,
       where: options.where

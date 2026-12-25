@@ -2,9 +2,10 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { INestApplication, Injectable } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { E2eFakeRepositoryModule } from './__e2e__/helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './__e2e__/helpers/e2e-memory-repository';
 import { ServerAuthAdapterFixture } from './__fixtures__/providers/server-auth.adapter.fixture';
 import { UserMetadataEntityFixture } from './__fixtures__/entities/user-metadata.entity.fixture';
+import { UserMetadataTableFixture } from './__fixtures__/entities/user-metadata-table.entity.fixture';
 import {
   userMetadataResponseSchemaFixture,
   userMetadataUpdateSchemaFixture,
@@ -56,11 +57,11 @@ describe('RocketsModule user metadata handler overrides (e2e)', () => {
     settings: {},
     auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
     userMetadata: {
-      entity: UserMetadataEntityFixture,
+      entity: UserMetadataTableFixture,
       updateSchema: userMetadataUpdateSchemaFixture,
       responseSchema: userMetadataResponseSchemaFixture,
     },
-    repository: E2eFakeRepositoryModule,
+    repository: E2eMemoryRepository,
   };
 
   afterEach(async () => {

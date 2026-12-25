@@ -48,6 +48,7 @@ import {
   getAmbientFirestoreTransactionOwner,
 } from '../transaction/firestore-transaction-context';
 import { runInFirestoreTransaction } from '../transaction/run-in-firestore-transaction';
+import { FirestoreTransaction } from '../transaction/firestore-transaction';
 
 export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {
   readonly entityKey: string;
@@ -65,9 +66,8 @@ export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {
 }
 
 /** Firestore-only update options (CAS precondition). */
-export interface FirestoreRepositoryUpdateOptions<
-  Entity extends PlainLiteralObject = PlainLiteralObject,
-> extends RepositoryUpdateOptions<Entity> {
+export interface FirestoreRepositoryUpdateOptions
+  extends RepositoryUpdateOptions {
   readonly precondition?: FirestoreWritePrecondition;
 }
 
@@ -329,7 +329,7 @@ export class FirestoreRepository<
   protected async doUpdate(
     entity: Entity,
     data: DeepPartial<Entity>,
-    options?: FirestoreRepositoryUpdateOptions<Entity>,
+    options?: FirestoreRepositoryUpdateOptions,
   ): Promise<Entity> {
     const id = this.resolveId(entity);
     const { id: _documentId, ...patch } = this.toStore(data);
@@ -380,7 +380,7 @@ export class FirestoreRepository<
   protected async doReplace(
     entity: Entity,
     data: DeepPartial<Entity>,
-    options?: RepositoryUpdateOptions<Entity>,
+    options?: RepositoryUpdateOptions,
   ): Promise<Entity> {
     const id = this.resolveId(entity);
     // Replace overwrites the whole document (`merge: false`). Carry the
@@ -416,7 +416,7 @@ export class FirestoreRepository<
 
   protected async doDelete(
     entity: Entity,
-    options?: RepositoryDeleteOneOptions<Entity>,
+    options?: RepositoryDeleteOneOptions,
   ): Promise<Entity> {
     const client = await this.resolveClient(options?.ctx);
     const id = this.resolveId(entity);
@@ -459,7 +459,7 @@ export class FirestoreRepository<
 
   protected async doSoftDelete(
     entity: Entity,
-    options?: RepositoryDeleteOneOptions<Entity>,
+    options?: RepositoryDeleteOneOptions,
   ): Promise<Entity> {
     const field = this.requireSoftDeleteField();
     const id = this.resolveId(entity);
@@ -468,7 +468,7 @@ export class FirestoreRepository<
 
   protected async doRestore(
     entity: Entity,
-    options?: RepositoryRestoreOptions<Entity>,
+    options?: RepositoryRestoreOptions,
   ): Promise<Entity> {
     const field = this.requireSoftDeleteField();
     const id = this.resolveId(entity);
@@ -554,7 +554,15 @@ export class FirestoreRepository<
       return null;
     }
     const tx = await trx.getOrStart(this.transactionKey);
-    return tx.getClient<FirestoreTransactionHandle>();
+    // The key is this database's: only a Firestore transaction factory
+    // registers it, so anything else is a wiring defect, not a store.
+    if (!(tx instanceof FirestoreTransaction)) {
+      throw new Error(
+        `Firestore: transaction "${this.transactionKey}" is not a ` +
+          'Firestore transaction.',
+      );
+    }
+    return tx.getClient();
   }
 
   private buildQueryRequest(

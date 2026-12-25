@@ -11,7 +11,9 @@ import {
 } from '@nestjs/common';
 import {
   ActionEnum,
+  ActorCtx,
   AppContextHost,
+  frozenActor,
   HooksCtx,
   Operation,
 } from '@concepta/nestjs-core';
@@ -25,7 +27,7 @@ import {
 } from '@concepta/nestjs-repository';
 import type { AuthorizedUser } from '../../domain/interfaces/auth-user.interface';
 import { InjectDynamicRepository } from '../../common';
-import { ActorCtx, buildUserActor } from '../interceptors/actor.overlay';
+import { userToActor } from '../actor/user-to-actor';
 import {
   buildRowScope,
   ROCKETS_ROW_SCOPE_TOKEN,
@@ -56,7 +58,7 @@ interface RequestWithUserAndParams {
  *
  * **Only when `ownerColumn` is set — the actor owns the parent.**
  * 3. Authenticated actor (`401` otherwise).
- * 4. `ownerColumn === actor.id` (`404` — the same response as "missing"
+ * 4. `ownerColumn === actor.userId` (`404` — the same response as "missing"
  *    so a stranger cannot probe parent existence).
  *
  * `owner: false` / `scope: false` drop the OWNERSHIP half only. Dropping
@@ -249,7 +251,9 @@ export abstract class PathScopeGuard implements CanActivate {
     // request leaves it undeclared, which is the honest "no actor" —
     // `getActor()` would otherwise report a user with no id.
     if (user?.id !== undefined) {
-      host.defineOverlay(ActorCtx, buildUserActor(user));
+      host.defineOverlay(ActorCtx, frozenActor(userToActor(user)), {
+        immutable: true,
+      });
     }
     // Same terms as `RowScopeOverlay`: only when the app sets `rowScope`,
     // then always — empty without a user — and immutable.

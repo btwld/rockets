@@ -12,19 +12,19 @@ import {
   type RowScopeWriteParams,
   type WhereClause,
 } from '@concepta/nestjs-repository';
-import type { PlainLiteralObject } from '@nestjs/common';
+import { Injectable, Module, type PlainLiteralObject } from '@nestjs/common';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import { firestoreIncrement } from '../interfaces/firestore-write.interface';
 import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
 import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
-import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import {
   FirestoreRepository,
   isFirestoreRepository,
 } from '../repository/firestore-repository';
 import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
+import { firestoreRepositories } from '../__fixtures__/firestore-repositories.fixture';
 
 class NoteEntity {
   id!: string;
@@ -71,6 +71,7 @@ class RowScopeDeniedError extends RuntimeException {}
 /**
  * Records every write it scopes, stamps `body`, and denies a `Denied` title.
  */
+@Injectable()
 class StampingRowScope implements RowScopeInterface {
   readonly writes: RowScopeWriteParams[] = [];
 
@@ -101,17 +102,32 @@ function incrementBy(delta: number): number {
 
 const COLLECTION = 'partial-notes';
 
-async function setup() {
+@Module({ providers: [StampingRowScope], exports: [StampingRowScope] })
+class StampingRowScopeModule {}
+
+/**
+ * `scoped` registers `StampingRowScope` on the note repository, the way
+ * an app declares a row scope: on the entity row, resolved by forRoot.
+ */
+async function setup(options: { readonly scoped?: boolean } = {}) {
   const backend = new InMemoryFirestoreBackend();
   const moduleRef = await Test.createTestingModule({
     imports: [
-      FirestoreRepositoryModule.forFeature(
+      ...firestoreRepositories(
         [
           {
             key: 'note',
             entity: NoteEntity,
             collection: COLLECTION,
             softDeleteField: 'dateRemoved',
+            ...(options.scoped
+              ? {
+                  rowScope: {
+                    access: 'scoped' as const,
+                    resolver: StampingRowScope,
+                  },
+                }
+              : {}),
           },
           {
             key: 'slugged',
@@ -122,6 +138,7 @@ async function setup() {
           },
         ],
         { backend },
+        options.scoped ? [StampingRowScopeModule] : [],
       ),
     ],
   }).compile();
@@ -155,6 +172,7 @@ async function setup() {
     repo: repo as FirestoreRepository<NoteEntity>,
     slugged,
     read,
+    moduleRef,
   };
 }
 
@@ -226,7 +244,9 @@ describe('Firestore partial writes (e2e)', () => {
     });
     await expect(repo.find()).resolves.toEqual([]);
 
-    await repo.update(await read(), { body: 'Edited too' }, { force: true });
+    // A soft-deleted row refuses repository writes, so a concurrent
+    // writer edits the stored document directly.
+    await backend.set(COLLECTION, 'n1', { body: 'Edited too' }, true);
     const restored = await repo.restore(removed);
     expect(restored).toMatchObject({ title: 'Title', dateRemoved: null });
     expect(await backend.get(COLLECTION, 'n1')).toMatchObject({
@@ -358,7 +378,9 @@ describe('Firestore partial writes (e2e)', () => {
     // The other write in the same transaction is rolled back.
     await expect(
       repo.transaction(async () => {
-        await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+        await repo.update({ id: 'other', dateRemoved: null } as NoteEntity, {
+          title: 'After',
+        });
         await repo.updateWithPrecondition(
           stale,
           { title: 'Ghost' },
@@ -583,7 +605,9 @@ describe('Firestore partial writes (e2e)', () => {
 
     await repo.transaction(async () => {
       const row = await read();
-      await repo.update({ id: 'other' } as NoteEntity, { title: 'After' });
+      await repo.update({ id: 'other', dateRemoved: null } as NoteEntity, {
+        title: 'After',
+      });
       await repo.update(row, {});
     });
     expect(await backend.get(COLLECTION, 'other')).toMatchObject({
@@ -631,9 +655,10 @@ describe('Firestore partial writes (e2e)', () => {
   });
 
   it('runs the row scope once on a conditional update and keeps its precondition', async () => {
-    const { backend, repo, read } = await setup();
-    const scope = new StampingRowScope();
-    repo.setRowScope(scope);
+    const { backend, repo, read, moduleRef } = await setup({ scoped: true });
+    const scope = moduleRef.get(StampingRowScope);
+    // Forget the setup fixture's create; this test is about updates.
+    scope.writes.length = 0;
     const ctx = AppContextHost.from();
 
     await repo.updateWithPrecondition(

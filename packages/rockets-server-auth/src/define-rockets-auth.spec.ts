@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CanActivate } from '@nestjs/common';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import { createServer } from '@concepta/rockets';
 import { JwtGuard } from '@concepta/nestjs-authentication';
 import { withOpenApi } from '@concepta/rockets-core';
-import { AccessControl } from 'accesscontrol';
 import { z } from 'zod';
 
 import {
@@ -30,7 +29,7 @@ const userMetadataResponseSchema = withOpenApi(
 const repository = {
   name: 'test-repository',
   forFeature: vi.fn(),
-} as unknown as RepositoryModuleInterface;
+} as unknown as RepositoryAdapterInterface;
 
 /** Minimal but complete options: the module is never booted here. */
 function minimalOptions(): RocketsAuthOptionsInterface {
@@ -183,24 +182,5 @@ describe('defineRocketsAuth — contributed auth guards', () => {
       auth: { appGuard: false },
     });
     expect(bootstrap.contributes?.authGuards).toEqual([]);
-  });
-});
-
-describe('defineRocketsAuth — contributed ACL guards', () => {
-  it('contributes the constructor of a custom access-control appGuard', () => {
-    class CustomAclGuard implements CanActivate {
-      canActivate(): boolean {
-        return true;
-      }
-    }
-    const bootstrap = defineRocketsAuth({
-      ...input(),
-      accessControl: {
-        settings: { rules: new AccessControl() },
-        appGuard: new CustomAclGuard(),
-      },
-    });
-
-    expect(bootstrap.contributes?.aclGuards).toEqual([CustomAclGuard]);
   });
 });

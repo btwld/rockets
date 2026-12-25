@@ -383,10 +383,10 @@ function isEntityHookBinding(value: unknown): value is EntityHookBinding {
  * export class PetOwnerScopeHook extends EntityHookBase<PetEntity> {
  *   override beforeFindOne(options, ctx) {
  *     const actor = getActor(ctx);
- *     if (!actor?.id) return options;
+ *     if (actor?.kind !== 'role' || !actor.userId) return options;
  *     return {
  *       ...options,
- *       where: Where.and(options.where, Where.eq('userId', actor.id)),
+ *       where: Where.and(options.where, Where.eq('userId', actor.userId)),
  *     };
  *   }
  * }

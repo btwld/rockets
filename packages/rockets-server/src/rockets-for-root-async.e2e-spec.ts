@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { E2eFakeRepositoryModule } from './__e2e__/helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './__e2e__/helpers/e2e-memory-repository';
 import { ServerAuthAdapterFixture } from './__fixtures__/providers/server-auth.adapter.fixture';
 import type { RocketsOptionsInterface } from './infrastructure/config/interfaces/rockets-options.interface';
 import { userMetadataConfigFixture } from './__fixtures__/schemas/user-metadata.schema.fixture';
@@ -25,7 +25,7 @@ describe('RocketsModule.forRootAsync (e2e)', () => {
           useFactory: (): RocketsOptionsInterface => ({ settings: {} }),
           auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
           userMetadata: userMetadataConfigFixture,
-          repository: E2eFakeRepositoryModule,
+          repository: E2eMemoryRepository,
         }),
       ],
     }).compile();
@@ -54,7 +54,7 @@ describe('RocketsModule.forRootAsync (e2e)', () => {
           useFactory: (): RocketsOptionsInterface => ({ settings: {} }),
           auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
           userMetadata: userMetadataConfigFixture,
-          repository: E2eFakeRepositoryModule,
+          repository: E2eMemoryRepository,
         }),
       ],
     }).compile();

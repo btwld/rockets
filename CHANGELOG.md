@@ -7,6 +7,35 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ### Changed
 
+- **Breaking: Concepta `8.0.0-alpha.16`.** Every v8 module moves to
+  `8.0.0-alpha.16`. What changes for an app:
+  - Repository adapters implement `register(entities)`;
+    `RepositoryBootstrap` and the re-exported `TypeOrmRepositoryModule` are
+    gone. `defineTypeOrmRepository` and `defineFirestoreRepository` keep their
+    call shape. TypeORM transaction keys become `typeorm-<family>:<data
+    source>` (`typeorm-sqlite:default`, `typeorm-postgres:default`).
+  - Access control uses CASL grants. Replace `service` and
+    `settings: { rules }` with `settings: { grants }` keyed `role:<name>`
+    (CONFIGURATION §5a). Each grant decorator carries its own guard, so
+    `aclGuards` and `requireAclGuard` are gone, and `requireAcl` is on
+    whenever `accessControl` is set: an authenticated route needs a grant or
+    `@AccessControlExempt`. `acl: false` writes the exemption, and `/me` and
+    the built-in auth and admin controllers carry it. Soft delete and restore
+    grant their own actions. Field-level grants filter responses and refuse
+    sorts, filters and writes on hidden fields with `403`. A sub-resource
+    grant now answers `403` before the parent is read.
+  - The actor is upstream's `{ kind: 'role', roles, userId }`. Replace
+    `actor.id` with `getActorUserId(ctx)`.
+  - Versioned writes run in a transaction by default. Without it, two
+    overlapping writes on Postgres both passed the version check and one
+    update was lost; a new Postgres suite (`yarn test:postgres`, run in CI)
+    pins one `200` and one `409`.
+  - A write naming a property that is not a column answers `400`
+    (`UNKNOWN_COLUMN`). A TypeORM `findOne` with no `where` returns a row.
+    A federated identity entity needs a `userId` column. Firestore refuses
+    ordering by a nested path and hand-built soft-deleted rows, and its
+    relations are declared with `defineFirestoreEntity({ relations })`.
+
 - **Breaking: Firestore entities declare their stored fields.** The
   adapter listed prototype properties, which hold nothing for declared
   fields, and upstream's next release refuses unknown columns. Use

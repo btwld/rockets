@@ -32,7 +32,7 @@ import type { TenantScopeOptions } from './tenant-scope.hook';
  *   actor's own row out of their tenant — after which they can no longer
  *   see it, and the other tenant can.
  *
- * `OwnerStampHook` does NOT cover this case: it stamps `actor.id` into an
+ * `OwnerStampHook` does NOT cover this case: it stamps `actor.userId` into an
  * ownership column. A tenant id is a different value entirely (an actor
  * belongs to zero or more tenants, none of which is their user id), so
  * pointing `OwnerStampHook` at a tenant column writes the actor's user id
@@ -51,7 +51,7 @@ import type { TenantScopeOptions } from './tenant-scope.hook';
  *
  * A forbidden value is **rejected, not overwritten** — the opposite of
  * `OwnerStampHook`, deliberately. There is exactly one legal owner id
- * (`actor.id`), so silently correcting it is unambiguous; there can be
+ * (`actor.userId`), so silently correcting it is unambiguous; there can be
  * several legal tenant ids, so silently picking one would persist a row
  * somewhere the caller did not ask for and did not learn about.
  *
@@ -169,7 +169,7 @@ export abstract class TenantStampHook<
     stampWhenAbsent: boolean,
   ): Promise<E> {
     const actor = getActor(ctx);
-    if (!actor?.id) {
+    if (actor === undefined) {
       throw new UnauthorizedException(
         `${this.tenantKey} enforcement requires an authenticated actor`,
       );

@@ -9,9 +9,14 @@ import { APP_INTERCEPTOR, DiscoveryModule, Reflector } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
 import { RepositoryModule } from '@concepta/nestjs-repository';
 import { CrudModule } from '@concepta/nestjs-crud';
+import {
+  AccessContextOverlay,
+  AccessControlService,
+} from '@concepta/nestjs-access-control';
+import { AccessControlCrudPolicy } from '@concepta/nestjs-access-control/optional/crud';
+import { rocketsActorResolver } from './infrastructure/actor/user-to-actor';
 import { AuthUserContextOverlay } from '@concepta/nestjs-authentication';
 import type { RocketsResourceConfig } from './domain/interfaces/rockets-resource.interface';
-import { collectBootstrapForRootImports } from './infrastructure/repository/collect-bootstrap-for-root-imports';
 import {
   buildAppRegistrationPlan,
   type AppRegistrationPlan,
@@ -41,7 +46,6 @@ import {
   ROCKETS_ROUTE_POLICY_TOKEN,
   type RoutePolicy,
 } from './infrastructure/audit';
-import { ActorOverlay } from './infrastructure/interceptors/actor.overlay';
 import {
   ROCKETS_ROW_SCOPE_TOKEN,
   RowScopeOverlay,
@@ -108,11 +112,6 @@ function definitionTransform(
     repository: extras.repository,
     userMetadata: extras.userMetadata,
     accessControl: extras.accessControl !== undefined,
-    accessControlGuard:
-      extras.accessControl !== undefined &&
-      (extras.accessControl.appGuard !== false ||
-        (routePolicy.aclGuards?.length ?? 0) > 0),
-    enforceGrants: extras.accessControl?.enforceGrants === true,
   });
 
   return {
@@ -135,22 +134,23 @@ function createCoreImports(
     // won’t be wired and will quietly do nothing. RocketsAppModule provides
     // the hook feature (HookResolverService) globally.
     CoreModule.forRoot(),
-    RepositoryModule.forRoot({}),
   ];
 
-  // Bootstrap-aware adapters: call `forRoot` once per distinct bootstrap
-  // that owns entities in the plan (root SQL + per-entity Firestore, etc.).
-  for (const bootstrapImport of collectBootstrapForRootImports(plan)) {
-    imports.push(bootstrapImport);
-  }
-
-  // Single registration pipeline: every dynamic-repository row (from
-  // `defineResource()` bundles, `defineModuleResource()` bundles, and
-  // `extras.userMetadata.entity`) was already grouped per adapter inside
-  // `buildAppRegistrationPlan`. One `RepositoryModule.forFeature`
-  // import per adapter group.
-  for (const entry of plan.entityRegistrations) {
-    imports.push(RepositoryModule.forFeature(entry));
+  // One registration for every adapter: each adapter's `register()`
+  // receives every row the plan routed to it (`defineResource()` and
+  // `defineModuleResource()` bundles, `extras.userMetadata.entity`), so
+  // an adapter that owns the connection (TypeORM) builds it once with the
+  // full entity set. `forRoot` binds row scope, authority and hooks to
+  // every repository it registers; `forFeature` makes each key injectable
+  // through this global module.
+  imports.push(
+    RepositoryModule.forRoot({ adapters: [...plan.entityRegistrations] }),
+  );
+  const repositoryKeys = plan.entityRegistrations.flatMap((entry) =>
+    entry.entities.map((row) => row.key),
+  );
+  if (repositoryKeys.length > 0) {
+    imports.push(RepositoryModule.forFeature(repositoryKeys));
   }
 
   // Nest module slices contributed by `defineModuleResource()`. Each is an
@@ -166,10 +166,23 @@ function createCoreImports(
   // Upstream `CrudContextOverlay.attach()` no-ops on handlers without CRUD
   // metadata (nestjs-crud `5249672`), so mixed CRUD + custom controllers
   // share this one `CrudModule.forRoot()` safely.
+  //
+  // With access control on, CRUD's request policy is upstream's
+  // `AccessControlCrudPolicy`: it refuses a `filter`, `or`, `sort` or `s`
+  // naming a field the caller may not read, and a write body touching a
+  // field they may not write, under the grant the route let them in on.
   imports.push(
-    CrudModule.forRoot({
-      settings: {},
-    }),
+    extras.accessControl
+      ? CrudModule.forRootAsync({
+          inject: [AccessControlService],
+          useFactory: (accessControl: AccessControlService) => ({
+            settings: {},
+            requestPolicy: new AccessControlCrudPolicy(accessControl),
+          }),
+        })
+      : CrudModule.forRoot({
+          settings: {},
+        }),
   );
   for (const resource of plan.crudResources) {
     imports.push(CrudModule.forFeature(resource));
@@ -197,9 +210,7 @@ function createCoreImports(
   if (extras.accessControl) {
     // Bundle-declared `acl.query` services are merged with any the app
     // listed itself, so a resource cannot declare a query service and
-    // then 500 at request time because nobody registered it. They must
-    // land on `AccessControlModule` specifically: the upstream guard
-    // strict-resolves from its own host module.
+    // then 500 at request time because nobody registered it.
     imports.push(
       buildAccessControlImport(
         extras.accessControl,
@@ -305,8 +316,18 @@ function createCoreProviders(options: {
     // Makes the authenticated user available to the CRUD system (`@AuthUser()` in upstream v8).
     // (When you use the full auth module, that module may register the same thing — don’t double up.)
     { provide: APP_INTERCEPTOR, useClass: AuthUserContextOverlay },
-    // Adds a simple “who did this?” id for repository hooks/audit (not the full user profile).
-    { provide: APP_INTERCEPTOR, useClass: ActorOverlay },
+    // Defines upstream's `ActorCtx` ("who is acting") for hooks and audit.
+    // With access control on, `AccessControlModule` registers this same
+    // overlay from its `actorResolver`; registering it twice would define
+    // the overlay twice and fail the request.
+    ...(options.extras?.accessControl
+      ? []
+      : [
+          {
+            provide: APP_INTERCEPTOR,
+            useFactory: () => new AccessContextOverlay(rocketsActorResolver),
+          },
+        ]),
     // Rejects a global StandardSchemaValidationPipe at boot: every Rockets
     // route validates with its own per-route pipe, a global one would run
     // each body through the schema twice.
@@ -319,41 +340,19 @@ function createCoreProviders(options: {
 }
 
 /**
- * Builds the effective route policy and recognises an upstream custom
- * `accessControl.appGuard` automatically. A guard configured through that
- * field is already the application's explicit authorization replacement;
- * requiring the same class again in `routePolicy.aclGuards` would make the
- * two configuration surfaces drift.
+ * The effective route policy: the defaults, then `requireAcl` whenever
+ * `accessControl` is configured (a grant decorator guards only the route
+ * it is on, so a route without one is open), then what the app declared,
+ * which wins, so `routePolicy: { requireAcl: false }` turns it off.
  */
 function buildRoutePolicy(
   extras: RocketsCoreOptionsExtrasInterface,
 ): RoutePolicy {
-  const configuredGuard = extras.accessControl?.appGuard;
-  const configuredGuardType =
-    configuredGuard === undefined ||
-    configuredGuard === null ||
-    configuredGuard === false
-      ? undefined
-      : guardType(configuredGuard);
-  const aclGuards = [
-    ...(configuredGuardType === undefined ? [] : [configuredGuardType]),
-    ...(extras.routePolicy?.aclGuards ?? []),
-  ];
-
   return {
     ...DEFAULT_ROUTE_POLICY,
+    ...(extras.accessControl ? { requireAcl: true } : {}),
     ...extras.routePolicy,
-    ...(aclGuards.length > 0 ? { aclGuards: [...new Set(aclGuards)] } : {}),
   };
-}
-
-function guardType(guard: object): Type<unknown> | undefined {
-  const constructor: unknown = guard.constructor;
-  if (typeof constructor !== 'function') return undefined;
-  // `guard` is an instantiated CanActivate supplied to upstream's appGuard;
-  // its runtime constructor is therefore the exact class identity the audit
-  // must compare against, although TypeScript exposes it only as Function.
-  return constructor as Type<unknown>;
 }
 
 function createCoreExports(options: {

@@ -15,8 +15,8 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import type { EntityManager } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { EntityManager } from 'typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   AppContextHost,
   TransactionScope,
@@ -36,8 +36,14 @@ async function managerFromScope(txCtx: object): Promise<EntityManager> {
   const host = AppContextHost.from(txCtx);
   expect(host.supports(TrxCtx)).toBe(true);
   const { trx } = host.with(TrxCtx);
-  const transaction = await trx.getOrStart('typeorm:default');
-  return transaction.getClient<EntityManager>();
+  const transaction = await trx.getOrStart('typeorm-sqlite:default');
+  const client = transaction.getClient();
+  if (!(client instanceof EntityManager)) {
+    throw new Error(
+      'expected the TypeORM transaction to hold an EntityManager',
+    );
+  }
+  return client;
 }
 
 describe('reaching the transaction client (e2e, CONFIGURATION §8a)', () => {
@@ -55,7 +61,7 @@ describe('reaching the transaction client (e2e, CONFIGURATION §8a)', () => {
           dropSchema: true,
         }),
         RocketsCoreModule.forRoot({
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [defineModuleResource({ entities: [RowEntity] })],
           // No HTTP surface and no guard: this app exercises the
           // transaction client directly, so it opts out of the

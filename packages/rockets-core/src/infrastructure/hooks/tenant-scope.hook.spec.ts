@@ -1,10 +1,13 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import type { PlainLiteralObject } from '@nestjs/common';
-import type { OverlayRef } from '@concepta/nestjs-core';
+import {
+  ActorCtx,
+  type OverlayRef,
+  type RoleActorInterface,
+} from '@concepta/nestjs-core';
 import { RowScopeCtx, Where } from '@concepta/nestjs-repository';
 import { TenantScopeHook, type TenantIdsResolver } from './tenant-scope.hook';
 import { getEntityHookBinding } from './entity-hook';
-import { ActorCtx } from '../interceptors/actor.overlay';
 import type { EntityHookContext } from './entity-hook';
 
 interface Pet extends PlainLiteralObject {
@@ -39,7 +42,7 @@ const failOpenEmptyIn = Where.in<Pet>('shelterId', []);
 
 function fakeCtx(
   args: {
-    actor?: { id: string; type: 'user' };
+    actor?: RoleActorInterface;
     scope?: Record<string, unknown>;
   } = {},
 ): EntityHookContext {
@@ -129,7 +132,9 @@ describe('TenantScopeHook.for() factory', () => {
         resolve: () => [],
       });
       const instance = new Hook();
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const result = await instance.beforeFindOne({}, ctx);
 
       expect(result.where).toEqual(denyAll);
@@ -142,7 +147,9 @@ describe('TenantScopeHook.for() factory', () => {
         resolve: () => [],
       });
       const instance = new Hook();
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const existing = Where.eq<Pet>('name', 'Rex');
       const result = await instance.beforeFindOne({ where: existing }, ctx);
 
@@ -158,7 +165,9 @@ describe('TenantScopeHook.for() factory', () => {
         },
       });
       const instance = new Hook();
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const result = await instance.beforeFindOne({}, ctx);
 
       expect(result.where).toEqual(Where.in<Pet>('shelterId', ['s1', 's2']));
@@ -179,7 +188,7 @@ describe('TenantScopeHook.for() factory', () => {
     }
 
     it('the row scope and the actor', async () => {
-      const actor = { id: 'u1', type: 'user' as const };
+      const actor = { kind: 'role' as const, roles: [], userId: 'u1' };
       await hook().beforeFindOne(
         {},
         fakeCtx({ actor, scope: { shelterIds: ['s1'] } }),
@@ -192,7 +201,7 @@ describe('TenantScopeHook.for() factory', () => {
     });
 
     it('an empty row scope when the context carries none', async () => {
-      const actor = { id: 'u1', type: 'user' as const };
+      const actor = { kind: 'role' as const, roles: [], userId: 'u1' };
       await hook().beforeFindOne({}, fakeCtx({ actor }));
 
       expect(resolve).toHaveBeenCalledExactlyOnceWith({ scope: {}, actor });
@@ -216,7 +225,9 @@ describe('TenantScopeHook.for() factory', () => {
         resolve: () => ['s1', 's2'],
       });
       const instance = new Hook();
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const result = await instance.beforeFindOne({}, ctx);
 
       expect(result.where).toEqual(Where.in<Pet>('shelterId', ['s1', 's2']));
@@ -228,7 +239,9 @@ describe('TenantScopeHook.for() factory', () => {
         resolve: () => ['s1'],
       });
       const instance = new Hook();
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const result = await instance.beforeFindAndCount({}, ctx);
 
       expect(result.where).toEqual(Where.in<Pet>('shelterId', ['s1']));
@@ -240,7 +253,9 @@ describe('TenantScopeHook.for() factory', () => {
         resolve: () => ['s1'],
       });
       const instance = new Hook();
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const existing = Where.eq<Pet>('name', 'Rex');
       const original = { where: existing };
       const result = await instance.beforeFindOne(original, ctx);
@@ -262,7 +277,9 @@ describe('TenantScopeHook.for() factory', () => {
         tenantKey: 'orgId',
         resolve: () => ['o1'],
       });
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const result = await new Hook().beforeFindOne({}, ctx);
 
       expect(result.where).toEqual(Where.in<Doc>('orgId', ['o1']));
@@ -277,7 +294,9 @@ describe('TenantScopeHook.for() factory', () => {
         tenantKey: 'shelterId',
         resolve: () => ['s2'],
       });
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const a = await new HookA().beforeFindOne({}, ctx);
       const b = await new HookB().beforeFindOne({}, ctx);
 
@@ -291,7 +310,9 @@ describe('TenantScopeHook.for() factory', () => {
         tenantKey: 'shelterId',
         resolve: () => resolved,
       });
-      const ctx = fakeCtx({ actor: { id: 'u1', type: 'user' } });
+      const ctx = fakeCtx({
+        actor: { kind: 'role' as const, roles: [], userId: 'u1' },
+      });
       const result = await new Hook().beforeFindOne({}, ctx);
 
       resolved.push('s2');

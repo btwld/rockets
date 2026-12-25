@@ -16,7 +16,7 @@ import { AuthorizedUser } from './domain/interfaces/auth-user.interface';
 import { FirebaseAuthAdapterFixture } from './__fixtures__/providers/firebase-auth.adapter.fixture';
 import { ServerAuthAdapterFixture } from './__fixtures__/providers/server-auth.adapter.fixture';
 import { FailingAuthAdapterFixture } from './__fixtures__/providers/failing-auth.adapter.fixture';
-import { E2eFakeRepositoryModule } from './__e2e__/helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './__e2e__/helpers/e2e-memory-repository';
 import type { RocketsOptions } from './rockets.module-definition';
 import { userMetadataConfigFixture } from './__fixtures__/schemas/user-metadata.schema.fixture';
 import { RocketsModule } from './rockets.module';
@@ -88,7 +88,7 @@ describe('RocketsModule (e2e)', () => {
     settings: {},
     auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
     userMetadata: userMetadataConfigFixture,
-    repository: E2eFakeRepositoryModule,
+    repository: E2eMemoryRepository,
   };
 
   afterEach(async () => {

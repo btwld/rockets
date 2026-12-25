@@ -10,6 +10,24 @@
     "*": {
       "zod": [
         "dist/zod/index.d.ts"
+      ],
+      "sqlite": [
+        "dist/sqlite.d.ts"
+      ],
+      "postgres": [
+        "dist/postgres.d.ts"
+      ],
+      "mysql": [
+        "dist/mysql.d.ts"
+      ],
+      "mariadb": [
+        "dist/mariadb.d.ts"
+      ],
+      "oracle": [
+        "dist/oracle.d.ts"
+      ],
+      "sqlserver": [
+        "dist/sqlserver.d.ts"
       ]
     }
   },
@@ -18,6 +36,36 @@
       "types": "./dist/index.d.ts",
       "require": "./dist/index.js",
       "import": "./dist/index.js"
+    },
+    "./sqlite": {
+      "types": "./dist/sqlite.d.ts",
+      "require": "./dist/sqlite.js",
+      "import": "./dist/sqlite.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "require": "./dist/postgres.js",
+      "import": "./dist/postgres.js"
+    },
+    "./mysql": {
+      "types": "./dist/mysql.d.ts",
+      "require": "./dist/mysql.js",
+      "import": "./dist/mysql.js"
+    },
+    "./mariadb": {
+      "types": "./dist/mariadb.d.ts",
+      "require": "./dist/mariadb.js",
+      "import": "./dist/mariadb.js"
+    },
+    "./oracle": {
+      "types": "./dist/oracle.d.ts",
+      "require": "./dist/oracle.js",
+      "import": "./dist/oracle.js"
+    },
+    "./sqlserver": {
+      "types": "./dist/sqlserver.d.ts",
+      "require": "./dist/sqlserver.js",
+      "import": "./dist/sqlserver.js"
     },
     "./zod": {
       "types": "./dist/zod/index.d.ts",
@@ -52,7 +100,7 @@
     "test": "cd ../.. && ./node_modules/.bin/vitest run --project unit packages/rockets-repository-typeorm"
   },
   "dependencies": {
-    "@concepta/nestjs-repository-typeorm": "8.0.0-alpha.13",
+    "@concepta/nestjs-repository-typeorm": "8.0.0-alpha.16",
     "@concepta/rockets-core": "workspace:^"
   },
   "devDependencies": {

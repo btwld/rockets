@@ -10,13 +10,13 @@ import {
 } from '@concepta/nestjs-crud';
 import { CrudCommandHandlerBase } from '@concepta/rockets-core';
 import type { CrudCommandInterface } from '@concepta/rockets-core';
-import { getActor } from '@concepta/rockets-core';
+import { getActorUserId } from '@concepta/rockets-core';
 import { PetEntity } from './pet.entity';
 import { PetCreatableInterface } from './pet.interface';
 import { InjectCrudAdapter } from '@concepta/rockets-core';
 
 /**
- * Stamps `userId` from the authenticated actor that `ActorOverlay`
+ * Stamps `userId` from the authenticated actor that `AccessContextOverlay`
  * publishes on the CRUD context. Replaces the v7 `UseCrudLocals` flow,
  * which is broken in v8 `@concepta/rockets-crud`
  * (`CrudLocalsInterceptor.reflectionService.getLocals` is no longer a
@@ -42,13 +42,13 @@ export class PetCreateHandler extends CrudCommandHandlerBase<PetEntity> {
       PetCreatableInterface
     >;
     const body = withBody.dto as PetCreatableInterface;
-    const actor = getActor(withBody.context);
-    if (!actor?.id) {
+    const userId = getActorUserId(withBody.context);
+    if (!userId) {
       throw new UnauthorizedException();
     }
     const dto: PetCreatableInterface = {
       ...body,
-      userId: actor.id,
+      userId,
     };
     try {
       return await this.crudAdapter.create(withBody.context, dto);

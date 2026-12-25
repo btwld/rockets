@@ -54,10 +54,10 @@
     "test:e2e": "cd ../.. && ./node_modules/.bin/vitest run --project e2e-packages packages/rockets-core"
   },
   "dependencies": {
-    "@concepta/nestjs-access-control": "8.0.0-alpha.13",
-    "@concepta/nestjs-authentication": "8.0.0-alpha.13",
-    "@concepta/nestjs-crud": "8.0.0-alpha.13",
-    "@concepta/nestjs-repository": "8.0.0-alpha.13",
+    "@concepta/nestjs-access-control": "8.0.0-alpha.16",
+    "@concepta/nestjs-authentication": "8.0.0-alpha.16",
+    "@concepta/nestjs-crud": "8.0.0-alpha.16",
+    "@concepta/nestjs-repository": "8.0.0-alpha.16",
     "@nestjs/common": "12.0.1",
     "@nestjs/core": "12.0.1",
     "@nestjs/cqrs": "^12.0.0",
@@ -68,20 +68,21 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@concepta/nestjs-core": "8.0.0-alpha.13",
+    "@concepta/nestjs-core": "8.0.0-alpha.16",
     "@concepta/rockets-repository-firestore": "workspace:^",
     "@concepta/rockets-repository-typeorm": "workspace:^",
     "@nestjs/testing": "12.0.1",
     "@nestjs/typeorm": "12.0.1",
+    "@types/pg": "^8.23.1",
     "@types/pluralize": "^0.0.33",
-    "accesscontrol": "^2.2.1",
     "better-sqlite3": "^12.11.1",
+    "pg": "^8.23.1",
     "supertest": "^6.3.4",
     "typeorm": "^0.3.31",
     "vitest": "^4.1.10"
   },
   "peerDependencies": {
-    "@concepta/nestjs-core": "8.0.0-alpha.13",
+    "@concepta/nestjs-core": "8.0.0-alpha.16",
     "rxjs": "^7.1.0"
   },
   "homepage": "https://github.com/btwld/rockets/tree/main/packages/rockets-core#readme",

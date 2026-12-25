@@ -34,7 +34,11 @@ import {
   SendInvitationCommand,
   type Invitation,
 } from '@concepta/nestjs-invitation';
-import { getAppContext, rocketsSchemaValidation } from '@concepta/rockets-core';
+import {
+  AccessControlExempt,
+  getAppContext,
+  rocketsSchemaValidation,
+} from '@concepta/rockets-core';
 import type { Request } from 'express';
 import type { z } from 'zod';
 
@@ -70,6 +74,7 @@ export function buildInvitationController(
 ): Type<unknown> {
   @Controller('admin/invitations')
   @UseGuards(AdminGuard)
+  @AccessControlExempt('admin route: AdminGuard restricts it to administrators')
   @UsePipes(new StandardSchemaValidationPipe(rocketsSchemaValidation))
   @ApiBearerAuth()
   @ApiTags('admin')
@@ -184,6 +189,7 @@ export function buildInvitationRevocationController(
 ): Type<unknown> {
   @Controller('admin/invitations')
   @UseGuards(AdminGuard)
+  @AccessControlExempt('admin route: AdminGuard restricts it to administrators')
   @UsePipes(new StandardSchemaValidationPipe(rocketsSchemaValidation))
   @ApiBearerAuth()
   @ApiTags('admin')
@@ -221,6 +227,7 @@ export function buildInvitationReattemptController(
 ): Type<unknown> {
   @Controller('admin/invitations')
   @UseGuards(AdminGuard)
+  @AccessControlExempt('admin route: AdminGuard restricts it to administrators')
   @UsePipes(new StandardSchemaValidationPipe(rocketsSchemaValidation))
   @ApiBearerAuth()
   @ApiTags('admin')

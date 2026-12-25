@@ -51,7 +51,7 @@ The actual isolation boundaries are three, in order:
 repository hooks from `@bitwild/rockets-core`:
 
 - `OwnerScopeHook.for(Entity)` — read path. `beforeFindAndCount` /
-  `beforeFindOne` inject `Where.eq(ownerColumn, actor.id)`, covering
+  `beforeFindOne` inject `Where.eq(ownerColumn, actor.userId)`, covering
   list/read/update/delete (update and delete route through `findOne`). Create is
   not scoped here.
 - `OwnerStampHook.for(Entity)` — write path. `beforeCreate` / `beforeUpdate`
@@ -79,7 +79,7 @@ route that actually reaches it — the branch existing is not itself the bug.
 
 Third, the actor overlay **narrows `AuthorizedUser` to `{ id, type }`** before
 hooks see it; roles and claims are intentionally dropped so hooks compile
-outside HTTP. Full chain: `AuthServerGuard` sets `request.user` → `ActorOverlay`
+outside HTTP. Full chain: `AuthServerGuard` sets `request.user` → `AccessContextOverlay`
 derives the `Actor` → `getActor(ctx)` in the hook → `Where` clause.
 
 Zod resources auto-wire **both** owner hooks from field metadata
@@ -110,19 +110,19 @@ intended behavior, not a missing guard.
 
 Access control is **not roles-only**; it is two cooperating layers:
 
-- **RBAC** via the `accesscontrol` library's grant grammar, where the
-  *possession* axis (`readAny` vs `readOwn`, etc.) is where ownership enters.
-  Typical grants: `admin` → `*Any`; `user` → `*Own`.
+- **RBAC** via upstream's CASL grants keyed by role (`role:admin`,
+  `role:user`), with optional `fields` for field-level access. Grants say
+  which actions a role may attempt; ownership is not part of the grant.
 - **Ownership / attribute checks** via `CanAccess` query services, wired per
   route with `AccessControlQuery({ service })` and registered through
-  `queryServices: [...]`. On `possession === 'any'` they allow; on `'own'` they
-  load the row and compare the owner column to the actor. **For list
+  `queryServices: [...]`. They load the row and compare the owner column to
+  the actor where the role is limited to its own rows. **For list
   operations they return `true` and delegate filtering to the hook layer** —
   the query service authorizes, `OwnerScopeHook` filters. A query service that
   doesn't filter lists is therefore *correct*, not a hole.
 
 Roles come from `AuthorizedUser.userRoles` (`{ role: { name: string } }[]`),
-surfaced to the guard via `AccessControlServiceInterface.getUserRoles()`. On the
+surfaced to the guard by `rocketsActorResolver` as the actor's `roles`. On the
 built-in path they are resolved **from the database per request** via CQRS, and
 the JWT's own roles claim is **deliberately ignored** so revocation takes effect
 immediately — do not flag that as a redundant lookup or an unused claim. The

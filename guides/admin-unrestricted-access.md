@@ -18,7 +18,7 @@ framework treats like any other.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core jsonwebtoken reflect-metadata rxjs zod
 ```
@@ -129,7 +129,7 @@ untouched* — there is nothing to subtract.
 import {
   Where,
   defineHook,
-  getActor,
+  getActorUserId,
   getRowScope,
   type EntityHookContext,
 } from '@concepta/rockets-core';
@@ -147,8 +147,8 @@ function isAdmin(ctx?: EntityHookContext): boolean {
 }
 
 function ownerId(ctx?: EntityHookContext): string {
-  const id = getActor(ctx)?.id;
-  if (typeof id !== 'string' || id === '') {
+  const id = getActorUserId(ctx);
+  if (id === undefined || id === '') {
     // Fail closed. An unauthenticated request should have been stopped by
     // the guard; if it reaches here, scope to nobody rather than everybody.
     throw new Error('No actor — refusing to run an unscoped query.');
@@ -274,13 +274,15 @@ Grants answer *may this caller call this route*; the hook answers *which
 rows come back*. They are different questions and you usually want both:
 
 ```typescript
-acRules.grant('user').resource('pet').readAny().createOwn();
-acRules.grant('admin').resource('pet').readAny().createAny().deleteAny();
+const grants: AccessGrants = {
+  'role:user': [{ action: ['read', 'create'], subject: 'pet' }],
+  'role:admin': [{ action: ['read', 'create', 'delete'], subject: 'pet' }],
+};
 ```
 
-`readAny` on both roles is correct here — the row filtering is the hook's
-job, not the grant's. Reserve `readOwn` for the case where you want
-upstream's possession check to refuse the route outright. Full rules:
+A plain `read` grant on both roles is correct here — the row filtering is the
+hook's job, not the grant's. Add a `CanAccess` query service to the resource's
+`acl` when a record-level check should refuse the route outright. Full rules:
 [CONFIGURATION §5a](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md#5a-acl--access-control-on-resources-and-operations-issue-51).
 
 ## 8. Where this stops

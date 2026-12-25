@@ -1,9 +1,9 @@
-import { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 
 import { SchemaEntityCompiler } from './schema-entity-compiler.interface';
 
 /**
- * Rockets extension of the upstream {@link RepositoryModuleInterface}.
+ * Rockets extension of the upstream {@link RepositoryAdapterInterface}.
  *
  * Adds the optional schema-first capability: compile a declarative
  * validation schema into the adapter's entity representation. Schema-first
@@ -14,7 +14,7 @@ import { SchemaEntityCompiler } from './schema-entity-compiler.interface';
  * Kept here (not in `rockets-repository`) so that package stays byte-identical
  * to upstream `@concepta/rockets-repository`.
  */
-export interface RocketsRepositoryModuleInterface
-  extends RepositoryModuleInterface {
+export interface RocketsRepositoryAdapterInterface
+  extends RepositoryAdapterInterface {
   readonly entityCompiler?: SchemaEntityCompiler;
 }

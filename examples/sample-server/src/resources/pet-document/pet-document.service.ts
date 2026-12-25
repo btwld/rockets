@@ -58,11 +58,9 @@ export class PetDocumentService {
     const key = `pets/${petId}/${randomUUID()}`;
     // Streamed on the way in: a document is big enough that holding a
     // second copy in memory for the driver is pointless.
-    const uploaded = await this.storage.use(PET_DOCUMENTS_STORE).upload(
-      key,
-      Readable.from(bytes),
-      { contentType: body.contentType },
-    );
+    const uploaded = await this.storage
+      .use(PET_DOCUMENTS_STORE)
+      .upload(key, Readable.from(bytes), { contentType: body.contentType });
 
     try {
       return await this.txScope.run(ctx, async () =>
@@ -162,7 +160,10 @@ export class PetDocumentService {
     const skipped = result.skipped ?? [];
     await this.txScope.run(ctx, async () => {
       for (const document of live) {
-        if (!moved.has(document.storageKey) && !skipped.includes(document.storageKey)) {
+        if (
+          !moved.has(document.storageKey) &&
+          !skipped.includes(document.storageKey)
+        ) {
           continue;
         }
         await this.docRepo.update(
@@ -205,7 +206,10 @@ export class PetDocumentService {
       const keys = documents
         .filter((d) => d.store === store)
         .map((d) => d.storageKey);
-      await this.storage.use(store).deleteMany(keys).catch(() => undefined);
+      await this.storage
+        .use(store)
+        .deleteMany(keys)
+        .catch(() => undefined);
     }
     return documents.length;
   }

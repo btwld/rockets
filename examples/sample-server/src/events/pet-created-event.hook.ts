@@ -19,7 +19,9 @@ export class PetCreatedEventHook extends PassthroughEntityHookBase<PlainLiteralO
     super();
   }
 
-  override async afterCreate(result: PlainLiteralObject): Promise<PlainLiteralObject> {
+  override async afterCreate(
+    result: PlainLiteralObject,
+  ): Promise<PlainLiteralObject> {
     if (result?.id && result?.userId) {
       this.eventBus.publish(
         new PetCreatedEvent(result.id, result.userId, result.name ?? ''),

@@ -9,7 +9,7 @@ import {
   type AuthAttemptResult,
   type AuthBootstrap,
   type AuthRequest,
-  type RepositoryModuleInterface,
+  type RepositoryAdapterInterface,
   type ResourceInput,
   type RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
@@ -31,7 +31,7 @@ class ContributedMetadataEntity {}
 
 const contributedRepository = {
   forFeature: vi.fn(),
-} as unknown as RepositoryModuleInterface;
+} as unknown as RepositoryAdapterInterface;
 const contributedResource = {
   key: 'auth-resource',
 } as unknown as ResourceInput;
@@ -423,7 +423,7 @@ describe('RocketsModuleDefinition', () => {
     it('lets explicit app settings override auth defaults while retaining auth resources', () => {
       const appRepository = {
         forFeature: vi.fn(),
-      } as unknown as RepositoryModuleInterface;
+      } as unknown as RepositoryAdapterInterface;
       const appResource = { key: 'app-resource' } as unknown as ResourceInput;
       const appUserMetadata: RocketsUserMetadataConfig = {
         ...contributedUserMetadata,

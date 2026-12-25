@@ -4,7 +4,7 @@ import {
   type RepositoryFindOptions,
   Where,
 } from '@concepta/nestjs-repository';
-import type { Actor } from '../../domain/interfaces/actor.interface';
+import type { Actor } from '@concepta/nestjs-core';
 import { getActor, getRowScope } from '../../utils/get-actor.helper';
 import {
   EntityHook,
@@ -64,7 +64,7 @@ export interface TenantScopeOptions<E extends PlainLiteralObject> {
  *
  * ## Why not `OwnerScopeHook`
  *
- * `OwnerScopeHook` compares a column to `actor.id` directly (one owner,
+ * `OwnerScopeHook` compares a column to `actor.userId` directly (one owner,
  * one id) and — deliberately — leaves options UNCHANGED when there is no
  * actor, reasoning that an unauthenticated request on a protected route
  * already failed upstream. This hook targets a DIFFERENT case: an actor
@@ -99,7 +99,7 @@ export interface TenantScopeOptions<E extends PlainLiteralObject> {
  *
  * Pair it with {@link TenantStampHook}, which enforces the same resolved
  * set on `beforeCreate`/`beforeUpdate`. `OwnerStampHook` is **not** a
- * substitute: it stamps `actor.id`, and an actor's user id is not one of
+ * substitute: it stamps `actor.userId`, and an actor's user id is not one of
  * their tenant ids — aiming it at a tenant column corrupts the column.
  *
  * @example
