@@ -35,7 +35,8 @@ export interface FirestoreBackend {
   /**
    * Names the database this backend reads and writes. Two backends with
    * the same identity are the same store: they share one transaction key
-   * and may join each other's transactions. Admin: `<project>/<database>`;
+   * and may join each other's transactions. Admin: `<project>/<database>`
+   * (the app name when the app has no `projectId`);
    * in memory: one id per instance.
    */
   readonly identity: string;

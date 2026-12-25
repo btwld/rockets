@@ -120,6 +120,73 @@ describe(FirestoreRepositoryModule.name, () => {
     expect(found?.title).toBe('Alpha');
   });
 
+  it('reads declared columns only, fills what a document lacks, honours select', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-cols' }],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<WidgetEntity>>(
+      getDynamicRepositoryToken('widget'),
+    );
+    await backend.set('widgets-cols', 'w1', {
+      id: 'w1',
+      title: 'Alpha',
+      legacy: 'not a column',
+    });
+
+    expect(await repo.findOne({ where: Where.eq('id', 'w1') })).toEqual({
+      id: 'w1',
+      title: 'Alpha',
+      dateCreated: null,
+      note: null,
+    });
+    expect(await repo.find({ select: ['id', 'title'] })).toEqual([
+      { id: 'w1', title: 'Alpha' },
+    ]);
+  });
+
+  it('never invents the fields a merge write was not given', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'widget',
+              entity: WidgetEntity,
+              collection: 'widgets-merge',
+            },
+          ],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<WidgetEntity>>(
+      getDynamicRepositoryToken('widget'),
+    );
+    await backend.set('widgets-merge', 'w1', {
+      id: 'w1',
+      title: 'Alpha',
+      note: 'kept',
+    });
+
+    // Controlled partial: update merges into a row the caller identifies.
+    const partial = { id: 'w1' } as WidgetEntity;
+    expect(await repo.update(partial, { title: 'Beta' })).toEqual({
+      id: 'w1',
+      title: 'Beta',
+    });
+    expect(await repo.upsert({ id: 'w1', title: 'Gamma' })).toEqual({
+      id: 'w1',
+      title: 'Gamma',
+    });
+  });
+
   it('applies take and skip', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [

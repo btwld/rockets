@@ -380,6 +380,10 @@ export class AdminFirestoreBackend implements FirestoreBackend {
     this.databaseId = options.databaseId;
   }
 
+  /**
+   * `<project>/<database>`. The app name stands in for the project when the
+   * app was initialized without a `projectId` option.
+   */
   get identity(): string {
     const app = getApp();
     const project = app.options.projectId ?? app.name;

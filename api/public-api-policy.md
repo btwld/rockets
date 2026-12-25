@@ -124,7 +124,8 @@ consumer-migration obligations below apply from 1.0 onward.
   without aliases, since nothing guesses columns any more. `FirestoreBackend`
   gains a required `identity`, so a custom backend must name its database.
   `DefineFirestoreRepositoryOptions` and `AdminFirestoreBackend` take an
-  optional `databaseId`.
+  optional `databaseId`, and `FirestoreRepositoryOptions` an optional
+  `defaults`.
 
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,

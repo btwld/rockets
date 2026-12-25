@@ -78,6 +78,7 @@ export function createFirestoreProvider(
           entityKey: options.key,
           collection,
           metadata,
+          defaults: shape.defaults,
           backend,
           transactionKey,
           uniqueDocumentIdField,

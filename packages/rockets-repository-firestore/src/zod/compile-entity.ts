@@ -53,7 +53,7 @@ export interface CompileEntityOptions {
  * field as the soft-delete date.
  *
  * Firestore keeps no schema, so a document missing a field reads it as
- * `null`. What this adapter cannot honour fails here, at definition time:
+ * its `.default()` value, or `null`. What this adapter cannot honour fails here, at definition time:
  *
  * - `f.version()`: the adapter keeps no version counter, so there would be
  *   no compare-and-swap behind it.
@@ -63,6 +63,7 @@ export interface CompileEntityOptions {
  *   enforce them.
  * - `hasMany`, and a relation the resource joins (`expose`, or
  *   `include: 'default'`): Firestore cannot join.
+ * - `onDelete` on a relation: Firestore enforces no foreign keys.
  * - A primary key on any field but `id`.
  *
  * Index hints and raw `db.column` options are TypeORM's and are ignored.
@@ -75,6 +76,7 @@ export function compileEntity<S extends z.ZodObject>(
   Object.defineProperty(cls, 'name', { value: options.name });
 
   const columns: string[] = [];
+  const defaults: Record<string, unknown> = {};
   const softDeleteFields: string[] = [];
   for (const [key, field] of Object.entries(schema.shape)) {
     const path = `${options.name}.${key}`;
@@ -82,6 +84,7 @@ export function compileEntity<S extends z.ZodObject>(
     if (column === undefined) continue;
     columns.push(key);
     if (column.softDelete) softDeleteFields.push(key);
+    if (column.hasDefault) defaults[key] = column.defaultValue;
   }
 
   if (softDeleteFields.length > 1) {
@@ -102,6 +105,7 @@ export function compileEntity<S extends z.ZodObject>(
     columns,
     softDeleteField: softDeleteFields[0],
     collection: options.table,
+    defaults,
   });
   registerSchemaEntity(schema, cls);
   // Sanctioned boundary assertion: Firestore stores the schema's output
@@ -113,8 +117,14 @@ function compileColumn(
   key: string,
   field: z.ZodType,
   path: string,
-): { readonly softDelete: boolean } | undefined {
-  const { meta } = unwrapField(field, path);
+):
+  | {
+      readonly softDelete: boolean;
+      readonly hasDefault: boolean;
+      readonly defaultValue: unknown;
+    }
+  | undefined {
+  const { meta, hasDefault, defaultValue } = unwrapField(field, path);
   const db = meta.db ?? {};
   const reject = (reason: string): never => {
     throw new Error(`[firestoreZodEntityCompiler] "${path}" ${reason}`);
@@ -149,6 +159,11 @@ function compileColumn(
     if ((relation.kind ?? 'manyToOne') === 'hasMany') {
       reject('is a hasMany relation, and Firestore cannot join.');
     }
+    if (relation.onDelete !== undefined) {
+      reject(
+        'sets onDelete, and Firestore enforces no foreign keys. Drop onDelete.',
+      );
+    }
     if (relation.expose === true || relation.include === 'default') {
       reject(
         "is a relation the resource joins, and Firestore cannot join. Drop expose, or set include: 'never'.",
@@ -156,5 +171,5 @@ function compileColumn(
     }
   }
 
-  return { softDelete: db.deletedAt === true };
+  return { softDelete: db.deletedAt === true, hasDefault, defaultValue };
 }

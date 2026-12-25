@@ -25,6 +25,7 @@ const memoSchema = z.object({
   id: f.pk(),
   title: f.string(),
   body: f.string().nullable().optional(),
+  status: f.string({ default: 'draft' }),
   dateDeleted: f.deletedAt(),
 });
 
@@ -90,6 +91,7 @@ describe('zod resource on Firestore (e2e)', () => {
       id,
       title: 'Plan',
       body: 'draft',
+      status: 'draft',
       dateDeleted: null,
     });
 
@@ -99,6 +101,7 @@ describe('zod resource on Firestore (e2e)', () => {
       id,
       title: 'Ship',
       body: 'draft',
+      status: 'draft',
       dateDeleted: null,
     });
 
@@ -118,11 +121,12 @@ describe('zod resource on Firestore (e2e)', () => {
     expect(await backend.get('zod_memos', created.body.id)).toEqual({
       id: created.body.id,
       title: 'Stored',
+      status: 'draft',
       dateDeleted: null,
     });
   });
 
-  it('reads a field a document lacks as null', async () => {
+  it('reads a field a document lacks as its default, or null', async () => {
     const id = '5f0d2b38-2f2e-4f4f-9a51-2c0f7e7d6a10';
     await backend.create('zod_memos', id, {
       id,
@@ -134,6 +138,7 @@ describe('zod resource on Firestore (e2e)', () => {
       id,
       title: 'Written before body existed',
       body: null,
+      status: 'draft',
       dateDeleted: null,
     });
   });

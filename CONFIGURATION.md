@@ -2689,7 +2689,9 @@ const repository = defineTypeOrmRepository({
 > `synchronize` for dev and tests only.
 
 Swap to Firestore = pass a `defineFirestoreRepository(...)` instead — **no
-core/server change**. Per-entry repository overrides can be declared on any of:
+core/server change**. Firestore entities declare their stored fields
+(`defineFirestoreEntity`, or `firestoreZodEntityCompiler` for zod
+resources). Per-entry repository overrides can be declared on any of:
 
 - `defineResource({ repository })` — override for that one CRUD resource's entity
 - `defineModuleResource({ entities: [{ entity, repository }] })` — per entity row

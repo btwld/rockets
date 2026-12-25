@@ -36,10 +36,11 @@ export function defineFirestoreRepository(
     (backend ??= resolveFirestoreBackend(undefined, options.databaseId));
 
   return {
-    name:
-      options.backend !== undefined
-        ? `firestore:${options.backend.identity}`
-        : `firestore:${options.databaseId ?? '(default)'}`,
+    // A getter: an Admin backend names its database only once Firebase
+    // Admin is initialized, and upstream reads the name after `forFeature`.
+    get name(): string {
+      return `firestore:${resolve().identity}`;
+    },
 
     forFeature(entities: RepositoryProviderOptions[]): DynamicRepositoryModule {
       return FirestoreRepositoryModule.forFeature(entities, {

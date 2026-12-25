@@ -8,6 +8,8 @@ export interface FirestoreEntityColumns {
   readonly softDeleteField?: string;
   /** The collection a zod schema names with `table`. */
   readonly collection?: string;
+  /** What a read gives a field the document lacks (a zod `.default()`). */
+  readonly defaults?: Readonly<Record<string, unknown>>;
 }
 
 /** Options for {@link defineFirestoreEntity}. */

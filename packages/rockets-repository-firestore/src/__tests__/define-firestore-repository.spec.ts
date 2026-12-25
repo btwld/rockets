@@ -12,16 +12,12 @@ defineFirestoreEntity(ReportEntity, { columns: ['id'] });
 describe('defineFirestoreRepository', () => {
   it('returns a RepositoryBootstrap with forRoot and forFeature', () => {
     const bootstrap = defineFirestoreRepository();
-    expect(bootstrap.name).toBe('firestore:(default)');
     expect(typeof bootstrap.forRoot).toBe('function');
     expect(typeof bootstrap.forFeature).toBe('function');
   });
 
-  it('names each database its own adapter', () => {
+  it('names the adapter after its database', () => {
     const backend = new InMemoryFirestoreBackend();
-    expect(defineFirestoreRepository({ databaseId: 'audit' }).name).toBe(
-      'firestore:audit',
-    );
     expect(defineFirestoreRepository({ backend }).name).toBe(
       `firestore:${backend.identity}`,
     );

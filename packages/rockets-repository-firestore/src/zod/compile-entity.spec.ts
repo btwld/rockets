@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { f, getRegisteredEntity } from '@concepta/rockets-core/zod';
+import {
+  f,
+  getRegisteredEntity,
+  rocketsEntityMeta,
+} from '@concepta/rockets-core/zod';
 import { z } from 'zod';
 
 import { buildFirestoreEntityMetadata } from '../repository/firestore-entity-metadata';
@@ -16,6 +20,7 @@ describe('firestoreZodEntityCompiler', () => {
     const schema = z.object({
       id: f.pk(),
       title: f.string(),
+      status: f.string({ default: 'draft' }),
       ownerId: f.fk(() => z.object({ id: f.pk() })),
       summary: f.compute(z.string(), (row) => String(row.title)),
       dateDeleted: f.deletedAt(),
@@ -26,9 +31,10 @@ describe('firestoreZodEntityCompiler', () => {
     expect(getRegisteredEntity(schema)).toBe(Entity);
     const shape = getFirestoreEntityColumns(Entity);
     expect(shape).toEqual({
-      columns: ['id', 'title', 'ownerId', 'dateDeleted'],
+      columns: ['id', 'title', 'status', 'ownerId', 'dateDeleted'],
       softDeleteField: 'dateDeleted',
       collection: 'memos',
+      defaults: { status: 'draft' },
     });
     expect(
       buildFirestoreEntityMetadata(Entity, 'memos', shape).columns,
@@ -36,6 +42,12 @@ describe('firestoreZodEntityCompiler', () => {
       { name: 'id', isPrimary: true, isRemoveDate: false, isVersion: false },
       {
         name: 'title',
+        isPrimary: false,
+        isRemoveDate: false,
+        isVersion: false,
+      },
+      {
+        name: 'status',
         isPrimary: false,
         isRemoveDate: false,
         isVersion: false,
@@ -71,6 +83,18 @@ describe('firestoreZodEntityCompiler', () => {
       'Firestore cannot join',
     ],
     [
+      'a relation with onDelete',
+      {
+        ownerId: f.fk(() => z.object({ id: f.pk() }), { onDelete: 'CASCADE' }),
+      },
+      'enforces no foreign keys',
+    ],
+    [
+      'two soft-delete fields',
+      { a: f.deletedAt(), b: f.deletedAt() },
+      'more than one soft-delete field',
+    ],
+    [
       'a hasMany relation',
       { items: f.hasMany(z.object({ id: f.pk() }), { mappedBy: 'memoId' }) },
       'hasMany',
@@ -79,6 +103,13 @@ describe('firestoreZodEntityCompiler', () => {
     expect(() =>
       compileEntity(z.object({ id: f.pk(), ...shape }), options),
     ).toThrow(message);
+  });
+
+  it('rejects a unique constraint declared on the schema', () => {
+    const schema = z
+      .object({ id: f.pk(), code: f.string() })
+      .register(rocketsEntityMeta, { unique: [['code']] });
+    expect(() => compileEntity(schema, options)).toThrow('unique constraints');
   });
 
   it('rejects a primary key that is not id', () => {

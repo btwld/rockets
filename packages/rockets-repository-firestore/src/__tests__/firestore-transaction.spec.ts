@@ -182,6 +182,42 @@ describe('Firestore transactions (P1-1)', () => {
     expect(attempts).toBe(2);
   });
 
+  it('a backend for the same database joins the transaction', async () => {
+    // A second instance over the same store: it shares the identity, so it
+    // names the same database.
+    const twin = Object.create(backend) as InMemoryFirestoreBackend;
+    expect(twin).not.toBe(backend);
+    const wired = await Test.createTestingModule({
+      imports: [
+        RepositoryModule.forRoot({}),
+        RepositoryModule.forFeature({
+          module: firestoreModuleFor(twin, 'accounts-twin'),
+          entities: [{ key: 'account', entity: AccountEntity }],
+        }),
+      ],
+    }).compile();
+    const repo = wired.get<RepositoryInterface<AccountEntity>>(
+      getDynamicRepositoryToken('account'),
+    );
+
+    await expect(
+      runInFirestoreTransaction(backend, async () => {
+        await repo.create({ id: 'twin', balance: 1 });
+        throw new Error('abort');
+      }),
+    ).rejects.toThrow('abort');
+    expect(await backend.get('accounts-twin', 'twin')).toBeNull();
+
+    await expect(
+      runInFirestoreTransaction(backend, () =>
+        runInFirestoreTransaction(
+          new InMemoryFirestoreBackend(),
+          async () => undefined,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(FirestoreTransactionBackendMismatchException);
+  });
+
   it('runInFirestoreTransaction joins ambient handle on repo calls', async () => {
     const wired = await Test.createTestingModule({
       imports: [

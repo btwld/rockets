@@ -313,12 +313,22 @@ export const { zodResource, zodSubResource } = bindZodResources(
 ```
 
 Every schema field except `f.compute()` is stored, and `f.deletedAt()` is
-the soft-delete field. The schema's `table` names the collection. What
-the adapter cannot honour fails when the schema is compiled:
-`f.version()` (no version counter), `f.createdAt()` / `f.updatedAt()` (no
-timestamps are stamped; use `f.date()` and set it in a hook), unique
-fields, `hasMany`, a relation the resource joins (`expose`, or
-`include: 'default'`), and a primary key on any field but `id`.
+the soft-delete field. The schema's `table` names the collection. A
+document missing a field reads it as the field's `.default()`, or `null`.
+
+What the adapter cannot honour fails when the schema is compiled:
+
+- `f.version()`: there is no version counter.
+- `f.createdAt()` / `f.updatedAt()`: nothing stamps them. Use
+  `f.date({ dto: { create: false, update: false } })` and set it in a hook.
+- Unique fields: nothing would enforce them on a generated document id.
+- `hasMany`, and a relation the resource joins (`expose`, or
+  `include: 'default'`): Firestore cannot join.
+- `onDelete` on a relation: Firestore enforces no foreign keys.
+- A primary key on any field but `id`.
+
+So the `baseEntity`, `createdEntity` and `auditableEntity` presets do not
+compile for Firestore.
 
 ### Use several databases
 

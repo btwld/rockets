@@ -19,13 +19,15 @@ const { fakeDb, createDoc, getFirestore } = vi.hoisted(() => {
   return { fakeDb, createDoc, getFirestore };
 });
 
-vi.mock('firebase-admin/app', () => ({
-  getApp: () => ({ name: '[DEFAULT]', options: { projectId: 'demo' } }),
-}));
+vi.mock('firebase-admin/app', () => {
+  const app = { name: '[DEFAULT]', options: { projectId: 'demo' } };
+  return { getApp: () => app, getApps: () => [app] };
+});
 vi.mock('firebase-admin/firestore', () => ({ getFirestore }));
 
 import { AdminFirestoreBackend } from '../backends/admin-firestore.backend';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
+import { defineFirestoreRepository } from '../integration/define-firestore-repository';
 
 describe('AdminFirestoreBackend', () => {
   beforeEach(() => {
@@ -41,6 +43,12 @@ describe('AdminFirestoreBackend', () => {
 
     await audit.create('widgets', 'w1', { title: 'x' });
     expect(getFirestore.mock.calls[0]?.[1]).toBe('audit');
+  });
+
+  it('gives defineFirestoreRepository({ databaseId }) that database', () => {
+    const bootstrap = defineFirestoreRepository({ databaseId: 'audit' });
+    expect(bootstrap.name).toBe('firestore:demo/audit');
+    expect(defineFirestoreRepository().name).toBe('firestore:demo/(default)');
   });
 
   it('chunks getAll so id lists of any size load without a cap', async () => {

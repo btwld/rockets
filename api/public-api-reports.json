@@ -6915,7 +6915,7 @@
       {
         "name": "FirestoreRepositoryOptions",
         "kind": "interface",
-        "signature": "export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {\n    readonly entityKey: string;\n    readonly collection: string;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    readonly backend: FirestoreBackend;\n    readonly transactionKey?: string;\n    readonly uniqueDocumentIdField?: string;\n}",
+        "signature": "export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {\n    readonly entityKey: string;\n    readonly collection: string;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    readonly defaults?: Readonly<Record<string, unknown>>;\n    readonly backend: FirestoreBackend;\n    readonly transactionKey?: string;\n    readonly uniqueDocumentIdField?: string;\n}",
         "referencedBy": [
           "FirestoreRepository"
         ]
