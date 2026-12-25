@@ -23,7 +23,7 @@ export const reminderZodResource = zodResource({
 
 /**
  * Generated response schema (component `ReminderResponseDto`).
- * `appointmentResponseSchema` nests it for the eager `reminders` array —
+ * `appointmentResponseSchema` nests it for the joined `reminders` array —
  * one named schema serves both the `/reminders` routes and the nested
  * projection, so the document carries a single component.
  */

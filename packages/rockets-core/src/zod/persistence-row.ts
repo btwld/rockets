@@ -4,7 +4,7 @@ import type { z } from 'zod';
  * Row shape as loaded from persistence and seen by hooks, handlers and
  * `@InjectDynamicRepository` call sites: exactly the schema's output —
  * `Date` for `f.date()` / `f.createdAt()` columns, nested objects for
- * eager relations.
+ * joined relations.
  */
 export type SchemaPersistenceRow<S extends z.ZodType> = z.output<S>;
 

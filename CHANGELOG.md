@@ -17,6 +17,21 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   matrix as one check, and `release:packages` fails when a package's floor
   differs from the root's.
 
+- **Breaking: relations load through explicit joins, never eagerly.**
+  `RocketsRelationFieldMeta.eager` is removed and the TypeORM zod compiler
+  no longer marks relations eager. Upstream's repositories stop loading
+  eager relations, and because an exposed relation's response field is
+  optional, the data would go missing with no error. `expose: true` now
+  implies `include: 'default'`; `include: 'never'` with `expose` throws.
+  Resources that join relations re-read update and replace results with
+  those joins, `reloadAfterCreate` reloads with the sub-resource's joins,
+  and `PathScopeGuard` gives a hooked parent its joins. A join reaches one
+  level, so the sample's pet `tags` now load through `PetTagsLoadHook`,
+  one query per read. `EntityHookBase.afterFindAndCount` now types the
+  `[rows, total]` tuple the repository passes. To migrate, remove `eager`
+  from relation meta and hand-written entity relations, and declare the
+  relation on the resource.
+
 - **Breaking: tenant claims travel in the row scope, not on the actor.** The
   `rowScope` option on `RocketsCoreModule` / `RocketsModule` replaces
   `actor: { metadata }`. It maps the authenticated user to flat values, and

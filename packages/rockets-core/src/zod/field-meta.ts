@@ -122,12 +122,12 @@ export type RocketsRelationTarget = () => unknown;
  *    property.
  * 2. **DTOs / Swagger** — the FK stays a plain uuid in create/update;
  *    with `expose: true` the response DTO additionally carries the
- *    target's response projection as a nested object (and the entity
- *    relation becomes eager so runtime rows match the document).
- * 3. **defineResource** — when `include` is set, a
- *    `ResourceRelationEntry` is contributed so list/read joins and the
- *    planner's cross-resource validation see the relation, exactly as
- *    a handwritten `relations: (relation) => [...]` would.
+ *    target's response projection as a nested object.
+ * 3. **defineResource** — when `include` is set, or the relation is
+ *    exposed, a `ResourceRelationEntry` is contributed so list/read
+ *    joins and the planner's cross-resource validation see the
+ *    relation, exactly as a handwritten `relations: (relation) => [...]`
+ *    would. Relations are never eager: an explicit join loads them.
  */
 export interface RocketsRelationFieldMeta {
   /**
@@ -168,20 +168,19 @@ export interface RocketsRelationFieldMeta {
   readonly shape?: RocketsRelationTarget;
   /**
    * Project the target's response shape into this resource's response
-   * DTO under {@link property}. Implies an eager entity relation so the
-   * documented shape and the runtime rows agree. Requires the target to
-   * be a zod schema (an entity class has no schema to project).
+   * DTO under {@link property}. Implies `include: 'default'`, so list and
+   * read join the relation and the documented shape and the runtime rows
+   * agree; `include: 'never'` is rejected. The target resource must be
+   * registered. Requires a zod target, or a `shape` for a class target.
    */
   readonly expose?: boolean;
-  /** Eager-load the relation. Default: `false` (or `true` when `expose`). */
-  readonly eager?: boolean;
   /** FK delete behavior. Default: adapter default. */
   readonly onDelete?: 'CASCADE' | 'SET NULL' | 'RESTRICT';
   /**
    * When set, a relation entry is contributed to `defineResource`
    * (`'default'` joins it on list/read; `'never'` registers it for
    * persistence/validation only). Omit to keep the relation purely at
-   * the entity level.
+   * the entity level; an exposed relation defaults to `'default'`.
    */
   readonly include?: 'default' | 'never';
 }
@@ -193,9 +192,10 @@ export interface RocketsFieldMeta {
   /**
    * Response-only COMPUTED field: no column, never writable, projected
    * into the response by running this function over the raw row (after
-   * relations were eager-loaded). The field's zod type documents the
-   * computed shape in OpenAPI. Canonical use: the pet's flat `tags`
-   * array projected from the eager `petTags` junction rows.
+   * its joined relations loaded). A join reaches one level, so a value
+   * two relations deep needs its own read, such as a hook. The field's
+   * zod type documents the computed shape in OpenAPI. Canonical use: the
+   * pet's flat `tags` array projected from its `petTags` junction rows.
    */
   readonly compute?: (row: Readonly<Record<string, unknown>>) => unknown;
   /**

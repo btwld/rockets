@@ -1,14 +1,14 @@
 /**
  * E2E coverage for `defineSubResource` and `AfterCreateReloadHook`:
  *
- *  1. Top-level resource WITH eager relation + manual reload hook →
+ *  1. Top-level resource WITH a joined relation + manual reload hook →
  *     create response carries the loaded relation.
- *  2. Top-level resource WITHOUT eager relations (no reload hook) →
+ *  2. Top-level resource WITHOUT relations (no reload hook) →
  *     create / list / read still work; nothing breaks.
- *  3. Sub-resource WITH eager relation + `reloadAfterCreate: true` →
+ *  3. Sub-resource WITH a joined relation + `reloadAfterCreate: true` →
  *     create response carries the loaded relation (proves the opt-in).
  *  4. Sub-resource WITHOUT `reloadAfterCreate` (default off) →
- *     create response does NOT carry the eager relation.
+ *     create response does NOT carry the joined relation.
  *  5. Hard delete + soft delete on both top-level and sub-resource.
  *  6. List / read on both, with and without relation joins.
  *  7. A parent hidden by one of the PARENT's own read hooks hides its
@@ -95,7 +95,7 @@ class ParentEntity {
   @Column({ type: 'varchar' }) userId!: string;
   @Column({ type: 'uuid', nullable: true }) categoryId?: string;
   @Column({ type: 'boolean', default: false }) retired!: boolean;
-  @ManyToOne(() => CategoryEntity, { eager: true, nullable: true })
+  @ManyToOne(() => CategoryEntity, { nullable: true })
   @JoinColumn({ name: 'categoryId' })
   category?: CategoryEntity;
   @DeleteDateColumn() dateDeleted?: Date;
@@ -163,7 +163,7 @@ class ChildEntity {
   // Owner column for the GRANDCHILD's PathScopeGuard — a three-level
   // nest scopes its parent lookup against the middle entity.
   @Column({ type: 'varchar' }) userId!: string;
-  @ManyToOne(() => CategoryEntity, { eager: true })
+  @ManyToOne(() => CategoryEntity)
   @JoinColumn({ name: 'categoryId' })
   category?: CategoryEntity;
   @DeleteDateColumn() dateDeleted?: Date;
@@ -184,7 +184,7 @@ class ChildNoReloadEntity {
   @Column({ type: 'varchar' }) title!: string;
   @Column({ type: 'uuid' }) parentId!: string;
   @Column({ type: 'uuid' }) categoryId!: string;
-  @ManyToOne(() => CategoryEntity, { eager: true })
+  @ManyToOne(() => CategoryEntity)
   @JoinColumn({ name: 'categoryId' })
   category?: CategoryEntity;
 }
@@ -341,6 +341,19 @@ const metaToken = getDynamicRepositoryToken(USER_METADATA_MODULE_ENTITY_KEY);
 })
 class MetaModule {}
 
+// Records the parent row its read hooks see, so a test can tell whether
+// the sub-resource guard's lookup carried the parent's joins.
+const seenParents: ParentEntity[] = [];
+
+@EntityHook({ entity: ParentEntity })
+@Injectable()
+class ParentCategorySeen extends PassthroughEntityHookBase<ParentEntity> {
+  override afterFindOne(parent: ParentEntity | null): ParentEntity | null {
+    if (parent) seenParents.push(parent);
+    return parent;
+  }
+}
+
 // ── Parent retention hook ──
 
 /**
@@ -432,14 +445,15 @@ const parentResource = defineResource<ParentEntity>({
   entity: ParentEntity,
   path: 'parents',
   tags: ['Parents'],
-  // Manual AfterCreateReloadHook on a top-level resource with eager
+  // Manual AfterCreateReloadHook on a top-level resource with a joined
   // relation — the hook is auto-only for sub-resources; top-level
-  // resources opt in by adding it themselves.
+  // resources opt in by adding it themselves, with the joins to reload.
   hooks: [
     ParentOwnerStamp,
     ParentRetentionHook,
     ParentActorScopeHook,
-    AfterCreateReloadHook.for(ParentEntity),
+    ParentCategorySeen,
+    AfterCreateReloadHook.for(ParentEntity, [{ relation: 'category' }]),
   ],
   relations: (rel) => [rel(CategoryEntity, 'category')],
   operations: {
@@ -447,7 +461,7 @@ const parentResource = defineResource<ParentEntity>({
     read: { output: parentResponseSchema },
     // `transactional` is what exposes the reload hook's `ctx`: the row is
     // inserted inside the transaction, so a reload that does not join it
-    // cannot see the row and the eager relation goes missing.
+    // cannot see the row and the joined relation goes missing.
     create: {
       input: parentCreateSchema,
       output: parentResponseSchema,
@@ -462,7 +476,8 @@ const parentResource = defineResource<ParentEntity>({
       tags: ['Children'],
       // `owner` defaults to 'userId' (declared here explicitly).
       // PathScopeHook + PathScopeGuard are auto-injected.
-      // `reloadAfterCreate` opts the child into the eager-relation reload.
+      // `reloadAfterCreate` opts the child into the reload, with the
+      // child's own joins.
       owner: 'userId',
       reloadAfterCreate: true,
       hooks: [OwnerStampHook.for(ChildEntity)],
@@ -516,7 +531,7 @@ const parentResource = defineResource<ParentEntity>({
       entity: ChildNoReloadEntity,
       segment: 'children-no-reload',
       tags: ['Children (no reload)'],
-      // Default behaviour: `reloadAfterCreate` is OFF, so the eager
+      // Default behaviour: `reloadAfterCreate` is OFF, so the joined
       // relation should be absent on the create response.
       owner: 'userId',
       relations: (rel) => [rel(CategoryEntity, 'category')],
@@ -603,7 +618,7 @@ const plainItemResource = defineResource<PlainItemEntity>({
   path: 'plain-items',
   tags: ['PlainItems'],
   hooks: [PlainItemOwnerStamp],
-  // No eager relation, no AfterCreateReloadHook — proves the path
+  // No relation, no AfterCreateReloadHook — proves the path
   // works fine without it.
   operations: {
     list: { output: plainItemResponseSchema },
@@ -708,10 +723,10 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
     await repo.update(parent, { retired: true });
   }
 
-  // ── Top-level: WITH eager relation + manual reload hook ──
+  // ── Top-level: WITH a joined relation + manual reload hook ──
 
-  describe('top-level resource WITH eager relation + manual AfterCreateReloadHook', () => {
-    it('create response includes the loaded eager relation', async () => {
+  describe('top-level resource WITH a joined relation + manual AfterCreateReloadHook', () => {
+    it('create response includes the joined relation', async () => {
       const res = await request(app.getHttpServer())
         .post('/parents')
         .set('Authorization', 'Bearer u1')
@@ -752,9 +767,9 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
     });
   });
 
-  // ── Top-level: WITHOUT eager relation, no reload hook ──
+  // ── Top-level: WITHOUT a relation, no reload hook ──
 
-  describe('top-level resource WITHOUT eager relation', () => {
+  describe('top-level resource WITHOUT a relation', () => {
     it('create + list + read work with no reload hook attached', async () => {
       const created = await request(app.getHttpServer())
         .post('/plain-items')
@@ -806,7 +821,7 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
       parentId = parent.body.id;
     });
 
-    it('create on /parents/:parentId/children returns child WITH eager category (auto reload)', async () => {
+    it('create on /parents/:parentId/children returns child WITH its joined category (auto reload)', async () => {
       const res = await request(app.getHttpServer())
         .post(`/parents/${parentId}/children`)
         .set('Authorization', 'Bearer u1')
@@ -819,6 +834,25 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
         categoryId: categoryAId,
         category: { id: categoryAId, label: 'A' },
       });
+    });
+
+    it("passes the parent's joined relations to its hooks during the path check", async () => {
+      const parent = await request(app.getHttpServer())
+        .post('/parents')
+        .set('Authorization', 'Bearer u1')
+        .send({ name: 'parent-with-category', categoryId: categoryAId })
+        .expect(201);
+      seenParents.length = 0;
+      await request(app.getHttpServer())
+        .get(`/parents/${parent.body.id}/children`)
+        .set('Authorization', 'Bearer u1')
+        .expect(200);
+      expect(seenParents).toEqual([
+        expect.objectContaining({
+          id: parent.body.id,
+          category: expect.objectContaining({ id: categoryAId }),
+        }),
+      ]);
     });
 
     it('documents the sub-resource create body as a $ref to its named component', () => {
@@ -1111,7 +1145,7 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
       parentId = parent.body.id;
     });
 
-    it('create response does NOT include the eager relation when reloadAfterCreate is off', async () => {
+    it('create response does NOT include the joined relation when reloadAfterCreate is off', async () => {
       const res = await request(app.getHttpServer())
         .post(`/parents/${parentId}/children-no-reload`)
         .set('Authorization', 'Bearer u1')
@@ -1120,8 +1154,8 @@ describe('RocketsCoreModule + defineSubResource + AfterCreateReloadHook (e2e)', 
 
       expect(res.body.title).toBe('no-reload');
       expect(res.body.categoryId).toBe(categoryBId);
-      // TypeORM `save()` returns persisted columns only — no eager
-      // load happens because we opted out of the reload hook.
+      // TypeORM `save()` returns persisted columns only — no join
+      // happens because we opted out of the reload hook.
       expect(res.body.category).toBeUndefined();
     });
   });

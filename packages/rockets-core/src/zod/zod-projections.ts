@@ -10,6 +10,7 @@ import {
   readFieldMeta,
   relationPropertyFor,
   rocketsFieldMeta,
+  type RocketsRelationFieldMeta,
   type RocketsRelationTarget,
   unwrapField,
 } from './field-meta';
@@ -59,12 +60,13 @@ export function projectSchema(
         );
         response[key] = z.array(nested).optional();
       }
-      if (relation.include !== undefined) {
+      const include = relationInclude(relation, path);
+      if (include !== undefined) {
         relations.push({
           source: entity,
           target: () => resolveRelationTarget(relation.target, path),
           propertyName: key,
-          include: relation.include,
+          include,
         });
       }
       continue;
@@ -105,18 +107,39 @@ export function projectSchema(
         );
         response[property] = nested.optional();
       }
-      if (relation.include !== undefined) {
+      const include = relationInclude(relation, path);
+      if (include !== undefined) {
         relations.push({
           source: entity,
           target: () => resolveRelationTarget(relation.target, path),
           propertyName: property,
-          include: relation.include,
+          include,
         });
       }
     }
   }
 
   return { create, update, response, compute, pkKey, relations };
+}
+
+/**
+ * An exposed relation is joined on list and read, so the rows carry what
+ * the response documents. Exposing a relation that is never joined would
+ * document a field no response ever holds.
+ */
+function relationInclude(
+  relation: RocketsRelationFieldMeta,
+  path: string,
+): 'default' | 'never' | undefined {
+  if (relation.expose !== true) return relation.include;
+  if (relation.include === 'never') {
+    throw new Error(
+      `[zodResource] "${path}" sets expose: true with include: 'never'. ` +
+        'An exposed relation is joined on list and read; drop include or ' +
+        'expose.',
+    );
+  }
+  return 'default';
 }
 
 export function hasDeletedAtField(schema: z.ZodObject): boolean {

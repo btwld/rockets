@@ -7,7 +7,7 @@ import type { EntityHookContext } from './entity-hook';
 interface FakeWidget {
   id: string;
   name: string;
-  /** Eager relation that `save()` doesn't return — only present after reload. */
+  /** Joined relation that `save()` does not return — only present after reload. */
   category?: { id: string; label: string };
 }
 
@@ -59,6 +59,17 @@ describe('AfterCreateReloadHook.for()', () => {
     expect(A).not.toBe(B);
   });
 
+  it('returns different subclasses for different joins', () => {
+    const A = AfterCreateReloadHook.for(WidgetEntity);
+    const B = AfterCreateReloadHook.for(WidgetEntity, [
+      { relation: 'category' },
+    ]);
+    expect(A).not.toBe(B);
+    expect(
+      AfterCreateReloadHook.for(WidgetEntity, [{ relation: 'category' }]),
+    ).toBe(B);
+  });
+
   it('names the subclass after the entity class', () => {
     const Sub = AfterCreateReloadHook.for(PetTagEntity);
     expect(Sub.name).toBe('AfterCreateReloadHook_PetTagEntity');
@@ -66,11 +77,14 @@ describe('AfterCreateReloadHook.for()', () => {
 });
 
 describe('AfterCreateReloadHook.afterCreate', () => {
-  async function buildHook(rows: FakeWidget[]): Promise<{
+  async function buildHook(
+    rows: FakeWidget[],
+    joins: { relation: string }[] = [],
+  ): Promise<{
     hook: AfterCreateReloadHook<FakeWidget>;
     repo: FakeWidgetRepo;
   }> {
-    const Sub = AfterCreateReloadHook.for<FakeWidget>(WidgetEntity);
+    const Sub = AfterCreateReloadHook.for<FakeWidget>(WidgetEntity, joins);
     const repo = new FakeWidgetRepo(rows);
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -96,7 +110,7 @@ describe('AfterCreateReloadHook.afterCreate', () => {
     expect(out.category).toBeUndefined();
   });
 
-  it('mutates the original instance with reloaded fields (eager relation populated)', async () => {
+  it('mutates the original instance with reloaded fields (joined relation populated)', async () => {
     const { hook } = await buildHook([
       {
         id: 'w1',
@@ -111,13 +125,22 @@ describe('AfterCreateReloadHook.afterCreate', () => {
     expect(out.name).toBe('reloaded-name');
   });
 
+  it('reloads with the joins it was bound to', async () => {
+    const { hook, repo } = await buildHook(
+      [{ id: 'w1', name: 'orig' }],
+      [{ relation: 'category' }],
+    );
+    await hook.afterCreate({ id: 'w1', name: 'orig' });
+    expect(repo.lastOptions?.join).toEqual([{ relation: 'category' }]);
+  });
+
   /**
    * The reload must join the create's transaction. `getRepo(ctx)` on the
    * TypeORM adapter returns the transaction's repository only when the
    * context carries `TrxCtx`; without it the read goes through a
    * different `EntityManager` and, on any driver that gives a
    * transaction its own connection, cannot see the uncommitted row — the
-   * eager relation then vanishes from the create response with no error.
+   * joined relation then vanishes from the create response with no error.
    *
    * Asserted here rather than over HTTP because in-memory SQLite shares
    * one connection between the transaction and the default repository,

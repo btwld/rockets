@@ -77,8 +77,8 @@ export type EntityConstructor<T = unknown> = (abstract new (
  * One declaration drives both:
  *
  * 1. **Controller side (List/Read joins).** `propertyName` is fed into the
- *    upstream `@CrudJoin` decorator so the relation is eager-loaded on the
- *    generated endpoints. Skipped when `include === 'never'`.
+ *    generated list/read joins, so the relation is loaded on those
+ *    endpoints. Skipped when `include === 'never'`.
  *
  * 2. **Persistence side (repository relation config).** `federated` and
  *    `distinctFilter` flow into `RepositoryProviderOptions.relations`
@@ -129,7 +129,7 @@ export interface ResourceRelationEntry<
   readonly distinctFilter?: WhereCondition<PlainLiteralObject>;
   /**
    * Controls how the relation is exposed on the controller:
-   * - `default` — always eager-loaded on list/read (default behavior).
+   * - `default` — always joined on list/read (default behavior).
    * - `never`   — not surfaced on the controller even if declared.
    *
    * Omit to default to `default`.
@@ -154,7 +154,7 @@ export interface RelationOptions {
    */
   readonly distinctFilter?: WhereCondition<PlainLiteralObject>;
   /**
-   * `default` — eager-load on list/read (default behavior).
+   * `default` — join on list/read (default behavior).
    * `never`   — keep the relation off the controller surface but still
    *             registered for persistence / cross-resource validation.
    */
@@ -712,9 +712,9 @@ export interface RocketsSubResourceDefinition<
    *
    * The guard reads the parent once per nested request. With no parent
    * hooks it reads the primary key only. With parent hooks it reads the
-   * FULL row — including eager relations — because an `afterFindOne`
-   * hook may inspect a column a narrow projection would omit, and
-   * nothing declares which columns a hook reads.
+   * FULL row — with the relations the parent's list/read joins — because
+   * an `afterFindOne` hook may inspect a column a narrow projection would
+   * omit, and nothing declares which columns a hook reads.
    *
    * Set this when you know: `parentSelect: ['id', 'expiresAt']` restores
    * a narrow read for a parent whose hooks only need those columns.

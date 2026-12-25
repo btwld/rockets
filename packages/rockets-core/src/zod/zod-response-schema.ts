@@ -6,7 +6,7 @@ import type { ComputeFn, SchemaProjections } from './zod-projections';
 /**
  * The single-item response schema of a resource: the projected shape,
  * with computed fields applied through a `z.preprocess` that sees the RAW
- * row (eager relations included) before the object schema strips
+ * row (joined relations included) before the object schema strips
  * undeclared keys. Named `${Name}ResponseDto` so the OpenAPI component
  * keeps the name hand-written DTOs had.
  *
