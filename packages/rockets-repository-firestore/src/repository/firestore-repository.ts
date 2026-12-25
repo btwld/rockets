@@ -21,10 +21,6 @@ import {
 } from '@concepta/nestjs-repository';
 import type { PlainLiteralObject } from '@nestjs/common';
 
-import {
-  FIRESTORE_ALT_SOFT_DELETE_FIELD,
-  FIRESTORE_DEFAULT_SOFT_DELETE_FIELD,
-} from '../constants/firestore-soft-delete.constants';
 import { FIRESTORE_DEFAULT_TRANSACTION_KEY } from '../constants/firestore-transaction.constants';
 import { FIRESTORE_MAX_BATCH_WRITES } from '../constants/firestore-transaction.constants';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
@@ -176,7 +172,7 @@ export class FirestoreRepository<
       this.options.collection,
       this.buildQueryRequest(options),
     );
-    return rows.map((row) => this.fromStore(row));
+    return rows.map((row) => this.fromStore(row, options?.select));
   }
 
   protected async doFindOne(
@@ -211,7 +207,7 @@ export class FirestoreRepository<
         softDeleteField: request.softDeleteField,
       }),
     ]);
-    return [rows.map((row) => this.fromStore(row)), total];
+    return [rows.map((row) => this.fromStore(row, options?.select)), total];
   }
 
   protected async doCreate(
@@ -569,7 +565,7 @@ export class FirestoreRepository<
   private requireSoftDeleteField(): string {
     if (!this.softDeleteField) {
       throw new Error(
-        `Firestore adapter: entity "${this.options.entityKey}" has no soft-delete column — add "${FIRESTORE_DEFAULT_SOFT_DELETE_FIELD}" or "${FIRESTORE_ALT_SOFT_DELETE_FIELD}" to the class.`,
+        `Firestore adapter: entity "${this.options.entityKey}" has no soft-delete column — declare softDeleteField with defineFirestoreEntity, or f.deletedAt() in its zod schema.`,
       );
     }
     return this.softDeleteField;
@@ -702,8 +698,25 @@ export class FirestoreRepository<
     return next;
   }
 
-  private fromStore(row: Record<string, unknown>): Entity {
-    return { ...row } as Entity;
+  /**
+   * A row with exactly the entity's columns, or the `select`ed ones.
+   * Firestore keeps no schema, so a document written before a column was
+   * added lacks it: it reads as `null`, as a nullable SQL column would.
+   * Stored fields that are not columns are left out.
+   */
+  private fromStore(
+    row: Record<string, unknown>,
+    select?: ReadonlyArray<keyof Entity>,
+  ): Entity {
+    const names = select?.length
+      ? select.map(String)
+      : this.options.metadata.columns.map((column) => column.name);
+    const entity: Record<string, unknown> = {};
+    for (const name of names) {
+      entity[name] = name in row ? row[name] : null;
+    }
+    // Sanctioned boundary assertion: `entity` holds the entity's own columns.
+    return entity as Entity;
   }
 }
 

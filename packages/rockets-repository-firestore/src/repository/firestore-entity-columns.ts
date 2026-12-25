@@ -1,0 +1,90 @@
+import type { PlainLiteralObject, Type } from '@nestjs/common';
+
+/** The stored shape of one entity class. */
+export interface FirestoreEntityColumns {
+  /** Every stored field, the `id` document key included. */
+  readonly columns: readonly string[];
+  /** The soft-delete date field, when the entity soft-deletes. */
+  readonly softDeleteField?: string;
+  /** The collection a zod schema names with `table`. */
+  readonly collection?: string;
+}
+
+/** Options for {@link defineFirestoreEntity}. */
+export interface DefineFirestoreEntityOptions<
+  Entity extends PlainLiteralObject,
+> {
+  /** Every stored field. `id`, the document key, is added when left out. */
+  readonly columns: ReadonlyArray<keyof Entity & string>;
+  /** The soft-delete date field; it must be one of `columns`. */
+  readonly softDeleteField?: keyof Entity & string;
+}
+
+const FIRESTORE_ID_FIELD = 'id';
+
+const entityColumns = new WeakMap<
+  Type<PlainLiteralObject>,
+  FirestoreEntityColumns
+>();
+
+/**
+ * Declares the fields a hand-written entity class stores. Firestore has no
+ * schema, and a class's declared fields leave nothing on its prototype, so
+ * the adapter cannot list them on its own. A zod resource compiled with
+ * `firestoreZodEntityCompiler` declares them from its schema instead.
+ *
+ * ```ts
+ * defineFirestoreEntity(ReportEntity, {
+ *   columns: ['id', 'title', 'dateRemoved'],
+ *   softDeleteField: 'dateRemoved',
+ * });
+ * ```
+ */
+export function defineFirestoreEntity<Entity extends PlainLiteralObject>(
+  entity: Type<Entity>,
+  options: DefineFirestoreEntityOptions<Entity>,
+): Type<Entity> {
+  registerFirestoreEntityColumns(entity, {
+    columns: options.columns,
+    softDeleteField: options.softDeleteField,
+  });
+  return entity;
+}
+
+/** Records an entity's stored shape. Shared with the zod compiler. */
+export function registerFirestoreEntityColumns(
+  entity: Type<PlainLiteralObject>,
+  shape: FirestoreEntityColumns,
+): void {
+  const columns = shape.columns.includes(FIRESTORE_ID_FIELD)
+    ? [...shape.columns]
+    : [FIRESTORE_ID_FIELD, ...shape.columns];
+  if (
+    shape.softDeleteField !== undefined &&
+    !columns.includes(shape.softDeleteField)
+  ) {
+    throw new Error(
+      `Firestore entity "${entity.name}": softDeleteField ` +
+        `"${shape.softDeleteField}" is not one of its columns.`,
+    );
+  }
+  entityColumns.set(entity, { ...shape, columns });
+}
+
+/** The stored shape recorded for `entity`; fails when none was. */
+export function getFirestoreEntityColumns(
+  entity: Type<PlainLiteralObject>,
+): FirestoreEntityColumns {
+  const shape = entityColumns.get(entity);
+  if (shape === undefined) {
+    throw new Error(
+      `Firestore entity "${entity.name}" declares no columns. Call ` +
+        `defineFirestoreEntity(${entity.name}, { columns: [...] }) for a ` +
+        'hand-written class, or compile its zod schema with ' +
+        "firestoreZodEntityCompiler from '@concepta/rockets-repository-firestore/zod'.",
+    );
+  }
+  return shape;
+}
+
+export { FIRESTORE_ID_FIELD };

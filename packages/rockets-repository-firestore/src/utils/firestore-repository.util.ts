@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Provider } from '@nestjs/common';
 import { getApp, getApps } from 'firebase-admin/app';
 import { HookResolverService } from '@concepta/nestjs-core';
@@ -8,11 +7,11 @@ import {
 } from '@concepta/nestjs-repository';
 
 import { AdminFirestoreBackend } from '../backends/admin-firestore.backend';
-import { FIRESTORE_BACKEND } from '../constants/firestore-repository.constants';
 import { FIRESTORE_DEFAULT_TRANSACTION_KEY } from '../constants/firestore-transaction.constants';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import type { FirestoreProviderOptions } from '../interfaces/firestore-provider-options.interface';
+import { getFirestoreEntityColumns } from '../repository/firestore-entity-columns';
 import { buildFirestoreEntityMetadata } from '../repository/firestore-entity-metadata';
 import { FirestoreRepository } from '../repository/firestore-repository';
 import { FirestoreTransactionFactory } from '../transaction/firestore-transaction.factory';
@@ -21,27 +20,20 @@ type FirestoreTransactionFactoryDescriptor = NonNullable<
   DynamicRepositoryModule['transactionFactories']
 >[number];
 
-const backendTransactionKeys = new WeakMap<FirestoreBackend, string>();
-
 /**
- * Stable per-backend transaction key. Identity is the backend instance
- * (WeakMap), and the suffix is a UUID assigned once — no process-global
- * counter, no boot-order-dependent numbering.
+ * The transaction key for `backend`'s database. Backends that open the same
+ * database share it, so their repositories join one transaction; two
+ * databases never do.
  */
 export function resolveFirestoreTransactionKey(
   backend: FirestoreBackend,
 ): string {
-  const existing = backendTransactionKeys.get(backend);
-  if (existing !== undefined) {
-    return existing;
-  }
-  const key = `${FIRESTORE_DEFAULT_TRANSACTION_KEY}:${randomUUID()}`;
-  backendTransactionKeys.set(backend, key);
-  return key;
+  return `${FIRESTORE_DEFAULT_TRANSACTION_KEY}:${backend.identity}`;
 }
 
 export function resolveFirestoreBackend(
   backend?: FirestoreBackend,
+  databaseId?: string,
 ): FirestoreBackend {
   if (backend) {
     return backend;
@@ -55,7 +47,7 @@ export function resolveFirestoreBackend(
   }
 
   getApp();
-  return new AdminFirestoreBackend();
+  return new AdminFirestoreBackend({ databaseId });
 }
 
 export function createFirestoreProvider(
@@ -64,7 +56,9 @@ export function createFirestoreProvider(
   transactionKey: string = resolveFirestoreTransactionKey(backend),
 ): Provider {
   assertSupportedUniqueConstraints(options);
-  const collection = options.collection ?? options.key;
+  // Fails here, at module definition, when the class declares no columns.
+  const shape = getFirestoreEntityColumns(options.entity);
+  const collection = options.collection ?? shape.collection ?? options.key;
   const uniqueDocumentIdField =
     options.uniqueDocumentIdField ??
     resolveSingleUniqueField(options.uniqueConstraints);
@@ -76,6 +70,7 @@ export function createFirestoreProvider(
       const metadata = buildFirestoreEntityMetadata(
         options.entity,
         collection,
+        shape,
         options.softDeleteField,
       );
       return new FirestoreRepository(
@@ -149,13 +144,11 @@ export function createFirestoreFeatureModule(
   return {
     module: FirestoreRepositoryModule,
     providers: [
-      { provide: FIRESTORE_BACKEND, useValue: resolvedBackend },
       ...entities.map((entity) =>
         createFirestoreProvider(entity, resolvedBackend, transactionKey),
       ),
     ],
     exports: [
-      FIRESTORE_BACKEND,
       ...entities.map((entity) => getDynamicRepositoryToken(entity.key)),
     ],
     transactionFactories: [

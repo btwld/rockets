@@ -365,9 +365,31 @@ function buildCollectionQuery(
   return query;
 }
 
+/** Options for {@link AdminFirestoreBackend}. */
+export interface AdminFirestoreBackendOptions {
+  /** A named Firestore database; omit for the project's default one. */
+  readonly databaseId?: string;
+}
+
+const DEFAULT_DATABASE_ID = '(default)';
+
 export class AdminFirestoreBackend implements FirestoreBackend {
+  private readonly databaseId: string | undefined;
+
+  constructor(options: AdminFirestoreBackendOptions = {}) {
+    this.databaseId = options.databaseId;
+  }
+
+  get identity(): string {
+    const app = getApp();
+    const project = app.options.projectId ?? app.name;
+    return `${project}/${this.databaseId ?? DEFAULT_DATABASE_ID}`;
+  }
+
   private db() {
-    return getFirestore(getApp());
+    return this.databaseId === undefined
+      ? getFirestore(getApp())
+      : getFirestore(getApp(), this.databaseId);
   }
 
   async get(

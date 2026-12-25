@@ -24,12 +24,14 @@ import { z } from 'zod';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { defineFirestoreRepository } from '../integration/define-firestore-repository';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 class OwnedNoteEntity {
   id!: string;
   body!: string;
   userId!: string;
 }
+defineFirestoreEntity(OwnedNoteEntity, { columns: ['id', 'body', 'userId'] });
 
 const noteResponseSchema = withOpenApi(
   z.object({ id: z.uuid(), body: z.string(), userId: z.string() }),

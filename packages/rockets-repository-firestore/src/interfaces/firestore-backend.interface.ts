@@ -32,6 +32,13 @@ export type FirestoreBatchOperation =
     };
 
 export interface FirestoreBackend {
+  /**
+   * Names the database this backend reads and writes. Two backends with
+   * the same identity are the same store: they share one transaction key
+   * and may join each other's transactions. Admin: `<project>/<database>`;
+   * in memory: one id per instance.
+   */
+  readonly identity: string;
   get(
     collection: string,
     documentId: string,

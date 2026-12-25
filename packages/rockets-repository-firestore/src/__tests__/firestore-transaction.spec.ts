@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import {
@@ -13,7 +14,6 @@ import {
 } from '@concepta/nestjs-repository';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
-import { FIRESTORE_BACKEND } from '../constants/firestore-repository.constants';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { FirestoreTransaction } from '../transaction/firestore-transaction';
 import { FirestoreTransactionRetryUnsupportedException } from '../exceptions/firestore-transaction-retry-unsupported.exception';
@@ -27,11 +27,13 @@ import { FirestoreTransactionWriteLimitExceededException } from '../exceptions/f
 import { isFirestoreRepository } from '../repository/firestore-repository';
 import { FIRESTORE_MAX_TRANSACTION_WRITES } from '../constants/firestore-transaction.constants';
 import { firestoreIncrement } from '../interfaces/firestore-write.interface';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 function stubBackend(
   overrides: Partial<FirestoreBackend> = {},
 ): FirestoreBackend {
   return {
+    identity: `stub/${randomUUID()}`,
     get: async () => null,
     create: async () => undefined,
     set: async () => undefined,
@@ -58,12 +60,17 @@ class AccountEntity {
   id!: string;
   balance!: number;
 }
+defineFirestoreEntity(AccountEntity, { columns: ['id', 'balance'] });
 
 class SoftAccountEntity {
   id!: string;
   balance!: number;
   dateRemoved!: Date | null;
 }
+defineFirestoreEntity(SoftAccountEntity, {
+  columns: ['id', 'balance', 'dateRemoved'],
+  softDeleteField: 'dateRemoved',
+});
 
 function firestoreModuleFor(
   backend: InMemoryFirestoreBackend,
@@ -226,8 +233,6 @@ describe('Firestore transactions (P1-1)', () => {
     if (!isFirestoreRepository(repo)) {
       throw new Error('expected FirestoreRepository');
     }
-
-    expect(wired.get(FIRESTORE_BACKEND)).toBe(backend);
 
     await repo.create({ id: 'a', balance: 100 });
     await repo.create({ id: 'b', balance: 0 });

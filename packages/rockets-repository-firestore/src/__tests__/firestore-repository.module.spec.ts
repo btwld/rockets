@@ -10,9 +10,9 @@ import {
 import type { RepositoryInterface } from '@concepta/nestjs-repository';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
-import { FIRESTORE_BACKEND } from '../constants/firestore-repository.constants';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { backfillSoftDeleteNull } from '../utils/backfill-soft-delete-null';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 class WidgetEntity {
   id!: string;
@@ -20,18 +20,28 @@ class WidgetEntity {
   dateCreated!: Date;
   note?: string | null;
 }
+defineFirestoreEntity(WidgetEntity, {
+  columns: ['id', 'title', 'dateCreated', 'note'],
+});
 
 class SoftWidgetEntity {
   id!: string;
   title!: string;
   dateRemoved!: Date | null;
 }
+defineFirestoreEntity(SoftWidgetEntity, {
+  columns: ['id', 'title', 'dateRemoved'],
+  softDeleteField: 'dateRemoved',
+});
 
 class OwnedWidgetEntity {
   id!: string;
   title!: string;
   userId!: string;
 }
+defineFirestoreEntity(OwnedWidgetEntity, {
+  columns: ['id', 'title', 'userId'],
+});
 
 class OrderedWidgetEntity {
   id!: string;
@@ -39,6 +49,9 @@ class OrderedWidgetEntity {
   rank?: number;
   nested?: { rank: number };
 }
+defineFirestoreEntity(OrderedWidgetEntity, {
+  columns: ['id', 'group', 'rank', 'nested'],
+});
 
 describe(FirestoreRepositoryModule.name, () => {
   const backend = new InMemoryFirestoreBackend();
@@ -66,23 +79,9 @@ describe(FirestoreRepositoryModule.name, () => {
     );
 
     expect(dynModule.module).toBe(FirestoreRepositoryModule);
-    expect(dynModule.providers).toHaveLength(2);
-    expect(dynModule.exports).toHaveLength(2);
+    expect(dynModule.providers).toHaveLength(1);
+    expect(dynModule.exports).toHaveLength(1);
     expect(dynModule.transactionFactories).toHaveLength(1);
-  });
-
-  it('exposes the shared backend through FIRESTORE_BACKEND', async () => {
-    const shared = new InMemoryFirestoreBackend();
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        FirestoreRepositoryModule.forFeature(
-          [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-di' }],
-          { backend: shared },
-        ),
-      ],
-    }).compile();
-
-    expect(moduleRef.get(FIRESTORE_BACKEND)).toBe(shared);
   });
 
   it('persists and reads through an explicit in-memory backend', async () => {
@@ -1009,6 +1008,9 @@ describe(FirestoreRepositoryModule.name, () => {
       bucketKey!: string;
       title!: string;
     }
+    defineFirestoreEntity(BucketEntity, {
+      columns: ['id', 'bucketKey', 'title'],
+    });
 
     const moduleRef = await Test.createTestingModule({
       imports: [

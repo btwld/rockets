@@ -14,8 +14,9 @@ interface AmbientFirestoreTransaction {
  * repository `do*` methods read it via {@link getAmbientFirestoreTransaction}.
  *
  * The owning backend is stored with the handle: a Firestore transaction
- * belongs to one database, so a repository bound to another backend must not
- * join it.
+ * belongs to one database, so a repository bound to another database must
+ * not join it. Backends match by {@link FirestoreBackend.identity}, so two
+ * instances that open the same database still share a transaction.
  */
 const ambientFirestoreTransaction =
   new AsyncLocalStorage<AmbientFirestoreTransaction>();
@@ -25,7 +26,7 @@ export function getAmbientFirestoreTransaction(
   backend: FirestoreBackend,
 ): FirestoreTransactionHandle | undefined {
   const ambient = ambientFirestoreTransaction.getStore();
-  if (ambient === undefined || ambient.backend !== backend) {
+  if (ambient === undefined || ambient.backend.identity !== backend.identity) {
     return undefined;
   }
   return ambient.handle;

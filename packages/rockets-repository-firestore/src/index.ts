@@ -18,19 +18,14 @@ export {
   firestoreIncrement,
   isFirestoreIncrementSentinel,
 } from './interfaces/firestore-write.interface';
-export {
-  FIRESTORE_BACKEND,
-  FIRESTORE_REPOSITORY_MODULE_NAME,
-} from './constants/firestore-repository.constants';
+export { FIRESTORE_REPOSITORY_MODULE_NAME } from './constants/firestore-repository.constants';
 export {
   FIRESTORE_DEFAULT_TRANSACTION_KEY,
   FIRESTORE_MAX_BATCH_WRITES,
   FIRESTORE_MAX_TRANSACTION_WRITES,
 } from './constants/firestore-transaction.constants';
-export {
-  FIRESTORE_ALT_SOFT_DELETE_FIELD,
-  FIRESTORE_DEFAULT_SOFT_DELETE_FIELD,
-} from './constants/firestore-soft-delete.constants';
+export { defineFirestoreEntity } from './repository/firestore-entity-columns';
+export type { DefineFirestoreEntityOptions } from './repository/firestore-entity-columns';
 export { ensureFirebaseAdminApp } from './utils/ensure-firebase-admin-app';
 export { backfillSoftDeleteNull } from './utils/backfill-soft-delete-null';
 export type { BackfillSoftDeleteNullOptions } from './utils/backfill-soft-delete-null';
@@ -47,7 +42,10 @@ export { FirestoreTransactionRetryUnsupportedException } from './exceptions/fire
 export { FirestoreTransactionWriteLimitExceededException } from './exceptions/firestore-transaction-write-limit-exceeded.exception';
 export { FirestoreTransactionReadAfterWriteException } from './exceptions/firestore-transaction-read-after-write.exception';
 export { InMemoryFirestoreBackend } from './backends/in-memory-firestore.backend';
-export { AdminFirestoreBackend } from './backends/admin-firestore.backend';
+export {
+  AdminFirestoreBackend,
+  type AdminFirestoreBackendOptions,
+} from './backends/admin-firestore.backend';
 export { defineFirestoreRepository } from './integration/define-firestore-repository';
 export type { DefineFirestoreRepositoryOptions } from './integration/define-firestore-repository.config';
 export type {

@@ -1,3 +1,4 @@
+import { defineFirestoreEntity } from '@concepta/rockets-repository-firestore';
 import {
   CodeReviewReportStatus,
   type CodeReviewSectionScore,
@@ -19,3 +20,21 @@ export class CodeReviewReportEntity {
   promptUsed!: string;
   dateCreated!: Date;
 }
+
+// Firestore keeps no schema: the adapter reads and writes these fields.
+defineFirestoreEntity(CodeReviewReportEntity, {
+  columns: [
+    'id',
+    'userId',
+    'owner',
+    'repo',
+    'fullName',
+    'status',
+    'summary',
+    'progressMessage',
+    'scorecard',
+    'findings',
+    'promptUsed',
+    'dateCreated',
+  ],
+});
