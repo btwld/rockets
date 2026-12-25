@@ -8,16 +8,16 @@
  * that recognition is the load-bearing half of these tests.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { INestApplication, Injectable } from '@nestjs/common';
+import { Controller, Get, INestApplication, Injectable } from '@nestjs/common';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { RouteAuditService } from '@concepta/rockets-core';
 
-import { E2eFakeRepositoryModule } from './__e2e__/helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './__e2e__/helpers/e2e-memory-repository';
 import { ServerAuthAdapterFixture } from './__fixtures__/providers/server-auth.adapter.fixture';
 import type { RocketsOptions } from './rockets.module-definition';
 import { userMetadataConfigFixture } from './__fixtures__/schemas/user-metadata.schema.fixture';
-import { buildMeController } from './gateways/http/build-me-controller';
 import { RocketsModule } from './rockets.module';
 import { e2eAuthBootstrap } from './__fixtures__/providers/e2e-auth-bootstrap.fixture';
 
@@ -32,7 +32,7 @@ const baseOptions: RocketsOptions = {
   settings: {},
   auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
   userMetadata: userMetadataConfigFixture,
-  repository: E2eFakeRepositoryModule,
+  repository: E2eMemoryRepository,
 };
 
 describe('RocketsModule routePolicy (e2e)', () => {
@@ -64,60 +64,76 @@ describe('RocketsModule routePolicy (e2e)', () => {
     });
   });
 
-  // The audit exists for exactly this: a violation on a controller the
-  // app did not write. `MeController` carries no AccessControlGrant, so
-  // `requireAcl` must refuse the boot and name it.
-  it('requireAcl fails the boot naming the package-owned route', async () => {
-    await expect(
-      Test.createTestingModule({
-        imports: [
-          RocketsModule.forRoot({
-            ...baseOptions,
-            routePolicy: { requireAcl: true },
-          }),
-        ],
-      })
-        .compile()
-        .then((ref) => ref.createNestApplication().init()),
-    ).rejects.toThrow(/requireAcl[\s\S]*\/me[\s\S]*no AccessControlGrant/);
+  // `/me` reads and writes only the caller's own record, so it carries
+  // a recorded exemption instead of a grant: `requireAcl` accepts it and
+  // the report says why.
+  it('requireAcl accepts the package-owned /me through its exemption', async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        RocketsModule.forRoot({
+          ...baseOptions,
+          routePolicy: { requireAcl: true },
+        }),
+      ],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+
+    const me = app
+      .get(RouteAuditService)
+      .audit()
+      .routes.find((route) => route.id === 'GET /me');
+    expect(me).toMatchObject({
+      aclAction: null,
+      aclExempt: expect.stringContaining("caller's own record"),
+    });
   });
 
   it('allowControllers matches by identity, not by name', async () => {
-    // `buildMeController` returns a fresh class per call, so the only way
-    // to hold the mounted reference is to mount it explicitly.
-    const meController = buildMeController(userMetadataConfigFixture);
+    // An authenticated controller with neither a grant nor an exemption.
+    @ApiTags('reports')
+    @Controller('reports')
+    class ReportsController {
+      @Get()
+      @ApiOkResponse({ description: 'Reports' })
+      list(): void {}
+    }
 
     // A decoy sharing the NAME must not exempt the real controller —
     // name matching would pass here; identity matching must not.
-    class FakeMeController {}
-    Object.defineProperty(FakeMeController, 'name', { value: 'MeController' });
+    class FakeReportsController {}
+    Object.defineProperty(FakeReportsController, 'name', {
+      value: 'ReportsController',
+    });
 
     await expect(
       Test.createTestingModule({
         imports: [
           RocketsModule.forRoot({
             ...baseOptions,
-            controllers: [meController],
+            controllers: [ReportsController],
             routePolicy: {
               requireAcl: true,
-              allowControllers: [FakeMeController],
+              allowControllers: [FakeReportsController],
             },
           }),
         ],
       })
         .compile()
         .then((ref) => ref.createNestApplication().init()),
-    ).rejects.toThrow(/requireAcl[\s\S]*\/me/);
+    ).rejects.toThrow(
+      /requireAcl[\s\S]*GET \/reports[\s\S]*no AccessControlGrant/,
+    );
 
     // The real class silences it.
     const moduleRef = await Test.createTestingModule({
       imports: [
         RocketsModule.forRoot({
           ...baseOptions,
-          controllers: [meController],
+          controllers: [ReportsController],
           routePolicy: {
             requireAcl: true,
-            allowControllers: [meController],
+            allowControllers: [ReportsController],
           },
         }),
       ],
@@ -170,6 +186,5 @@ describe('routePolicy with an integration-contributed guard (e2e)', () => {
     // registered (enableGlobalGuard: false), so this is the ONLY guard.
     expect(report.authGuards).toEqual(['JwtLikeGuard']);
     expect(report.globalGuards).toEqual(['JwtLikeGuard']);
-    expect(report.aclGuards ?? []).toEqual([]);
   });
 });

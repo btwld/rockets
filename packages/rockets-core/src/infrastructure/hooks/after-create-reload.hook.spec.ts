@@ -17,15 +17,12 @@ class FakeWidgetRepo {
   calls = 0;
 
   /**
-   * Only what the reload reads: the primary key, a relation the store
-   * joins and one it federates.
+   * Only what the reload reads: the primary key and the relations the
+   * store declares.
    */
   readonly metadata = {
     columns: [{ name: this.primary, isPrimary: true }],
-    relations: [
-      { name: 'category', federated: false },
-      { name: 'owner', federated: true },
-    ],
+    relations: [{ name: 'category' }, { name: 'owner' }],
   };
 
   constructor(
@@ -163,7 +160,10 @@ describe('AfterCreateReloadHook.afterCreate', () => {
       [{ relation: 'category' }, { relation: 'owner' }, { relation: 'nope' }],
     );
     await hook.afterCreate({ id: 'w1', name: 'orig' });
-    expect(repo.lastOptions?.join).toEqual([{ relation: 'category' }]);
+    expect(repo.lastOptions?.join).toEqual([
+      { relation: 'category' },
+      { relation: 'owner' },
+    ]);
   });
 
   it('reloads by a primary key that is not `id`', async () => {
@@ -296,7 +296,7 @@ describe('AfterUpdateReloadHook', () => {
   });
 
   it('skips the read when the store cannot load any of its joins', async () => {
-    const { hook, repo } = await buildHook([reloaded], [{ relation: 'owner' }]);
+    const { hook, repo } = await buildHook([reloaded], [{ relation: 'nope' }]);
     const row: FakeWidget = { id: 'w1', name: 'saved' };
 
     expect(await hook.afterUpdate(row)).toBe(row);

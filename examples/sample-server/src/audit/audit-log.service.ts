@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { AppContextInterface } from '@concepta/nestjs-core';
-import { RepositoryInterface, Where, type WhereClause } from '@concepta/nestjs-repository';
+import {
+  RepositoryInterface,
+  Where,
+  type WhereClause,
+} from '@concepta/nestjs-repository';
 import { AuditAction, AuditLogEntity } from './audit-log.entity';
 import { InjectDynamicRepository } from '@concepta/rockets-core';
 

@@ -12,6 +12,15 @@
   `FirestoreDuplicateIdException` (`FIRESTORE_DUPLICATE_ID_ERROR`). The
   status is still `409`. A create that loses a race to another writer still
   throws `FirestoreDuplicateIdException`.
+- **Breaking:** Concepta `8.0.0-alpha.16`. `defineFirestoreRepository`
+  returns an adapter with `register(entities)`, and
+  `FirestoreRepositoryModule.register` replaces `forRoot` / `forFeature`.
+  Relations are declared with `defineFirestoreEntity({ relations })`.
+  Ordering by a nested path is refused, and so is an update or replace
+  whose entity argument is already soft-deleted (restore it first). The
+  check reads the entity the caller passes, not the stored document: a
+  replace given a copy read before the row was soft-deleted writes that
+  copy's soft-delete value back, which restores the row.
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 - **Breaking:** entities declare their stored fields. The adapter used to

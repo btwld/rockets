@@ -12,18 +12,30 @@ import { describe, it, expect, afterEach } from 'vitest';
 import {
   Controller,
   Get,
-  Global,
   INestApplication,
   Injectable,
-  Module,
   UnauthorizedException,
 } from '@nestjs/common';
+import { getDataSourceToken } from '@nestjs/typeorm';
+import {
+  Column,
+  CreateDateColumn,
+  DataSource,
+  DeleteDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+  VersionColumn,
+} from 'typeorm';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { APP_GUARD } from '@nestjs/core';
 import { withOpenApi } from '@concepta/nestjs-core';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
-import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
+import {
+  getDynamicRepositoryToken,
+  type RepositoryInterface,
+} from '@concepta/nestjs-repository';
+import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import request from 'supertest';
 import { z } from 'zod';
 import { RocketsCoreModule } from '../rockets-core.module';
@@ -49,77 +61,46 @@ class FeatureE2eAuthAdapter implements AuthAdapterInterface {
   }
 }
 
-class WidgetEntity {}
-
-interface FakeRepoLike {
-  ping(): string;
+@Entity('feature_widgets')
+class WidgetEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
 }
 
-class FakeWidgetRepo implements FakeRepoLike {
-  ping(): string {
-    return 'widget-pong';
-  }
+@Entity('feature_gadgets')
+class GadgetEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
 }
 
-class FakeMetadataRepo implements FakeRepoLike {
-  ping(): string {
-    return 'metadata-pong';
-  }
+/** The default adapter: one in-memory database per test. */
+function defaultAdapter() {
+  return defineTypeOrmRepository({
+    type: 'better-sqlite3',
+    database: ':memory:',
+    synchronize: true,
+    dropSchema: true,
+  });
 }
 
-const DEFAULT_FAKE_ADAPTER: RepositoryModuleInterface = {
-  name: 'DefaultFakeAdapter',
-  forFeature(entities) {
-    const providers = entities.map((e) => ({
-      provide: getDynamicRepositoryToken(e.key),
-      useValue:
-        e.key === 'widget' ? new FakeWidgetRepo() : new FakeMetadataRepo(),
-    }));
-    @Global()
-    @Module({ providers, exports: providers.map((p) => p.provide) })
-    class DefaultFakeFeatureModule {}
-    return {
-      module: DefaultFakeFeatureModule,
-      providers,
-      exports: providers.map((p) => p.provide),
-    };
-  },
-};
-
-class GadgetEntity {}
-
-class FakeGadgetRepo implements FakeRepoLike {
-  ping(): string {
-    return 'gadget-pong';
-  }
+/** A second, named connection: its entities live in another database. */
+function alternateAdapter() {
+  return defineTypeOrmRepository({
+    name: 'alternate',
+    type: 'better-sqlite3',
+    database: ':memory:',
+    synchronize: true,
+    dropSchema: true,
+  });
 }
-
-const ALTERNATE_FAKE_ADAPTER: RepositoryModuleInterface = {
-  name: 'AlternateFakeAdapter',
-  forFeature(entities) {
-    const providers = entities.map((e) => ({
-      provide: getDynamicRepositoryToken(e.key),
-      useValue: new FakeGadgetRepo(),
-    }));
-    @Global()
-    @Module({ providers, exports: providers.map((p) => p.provide) })
-    class AlternateFakeFeatureModule {}
-    return {
-      module: AlternateFakeFeatureModule,
-      providers,
-      exports: providers.map((p) => p.provide),
-    };
-  },
-};
 
 @Injectable()
 class WidgetService {
   constructor(
-    @InjectDynamicRepository('widget') private readonly repo: FakeRepoLike,
+    @InjectDynamicRepository('widget')
+    private readonly repo: RepositoryInterface<WidgetEntity>,
   ) {}
 
   ping(): string {
-    return this.repo.ping();
+    return this.repo.metadata.name;
   }
 }
 
@@ -140,7 +121,15 @@ class WidgetController {
   }
 }
 
-class FeatureUserMetadataEntity {}
+@Entity('feature_user_metadata')
+class FeatureUserMetadataEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column() userId!: string;
+  @CreateDateColumn() dateCreated!: Date;
+  @UpdateDateColumn() dateUpdated!: Date;
+  @DeleteDateColumn() dateDeleted!: Date | null;
+  @VersionColumn() version!: number;
+}
 
 const featureUserMetadataConfig = {
   entity: FeatureUserMetadataEntity,
@@ -171,7 +160,7 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
           auth: defineAuthAdapter(FeatureE2eAuthAdapter),
           providers: [FeatureE2eAuthAdapter],
           userMetadata: featureUserMetadataConfig,
-          repository: DEFAULT_FAKE_ADAPTER,
+          repository: defaultAdapter(),
           resources: [widgetFeature],
           global: true,
         }),
@@ -182,13 +171,15 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
     app = moduleRef.createNestApplication();
     await app.init();
 
-    const widgetRepo = app.get(getDynamicRepositoryToken('widget'));
-    expect(widgetRepo).toBeInstanceOf(FakeWidgetRepo);
+    const widgetRepo = app.get<RepositoryInterface<WidgetEntity>>(
+      getDynamicRepositoryToken('widget'),
+    );
+    expect(widgetRepo.metadata.name).toBe('WidgetEntity');
 
     await request(app.getHttpServer())
       .get('/widgets/ping')
       .set('Authorization', 'Bearer valid')
-      .expect(200, { value: 'widget-pong' });
+      .expect(200, { value: 'WidgetEntity' });
   });
 
   it('routes a per-entity `repository` override to a separate adapter group', async () => {
@@ -198,7 +189,7 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
         {
           key: 'gadget',
           entity: GadgetEntity,
-          repository: ALTERNATE_FAKE_ADAPTER,
+          repository: alternateAdapter(),
         },
       ],
     });
@@ -209,7 +200,7 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
           auth: defineAuthAdapter(FeatureE2eAuthAdapter),
           providers: [FeatureE2eAuthAdapter],
           userMetadata: featureUserMetadataConfig,
-          repository: DEFAULT_FAKE_ADAPTER,
+          repository: defaultAdapter(),
           resources: [mixedFeature],
           global: true,
         }),
@@ -220,12 +211,14 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
     app = moduleRef.createNestApplication();
     await app.init();
 
-    expect(app.get(getDynamicRepositoryToken('widget'))).toBeInstanceOf(
-      FakeWidgetRepo,
+    const defaultSource = app.get<DataSource>(getDataSourceToken());
+    const alternateSource = app.get<DataSource>(
+      getDataSourceToken('alternate'),
     );
-    expect(app.get(getDynamicRepositoryToken('gadget'))).toBeInstanceOf(
-      FakeGadgetRepo,
-    );
+    expect(defaultSource.hasMetadata(WidgetEntity)).toBe(true);
+    expect(defaultSource.hasMetadata(GadgetEntity)).toBe(false);
+    expect(alternateSource.hasMetadata(GadgetEntity)).toBe(true);
+    expect(alternateSource.hasMetadata(WidgetEntity)).toBe(false);
   });
 
   it('allows a module resource with empty entities (Nest wiring only)', async () => {
@@ -248,7 +241,7 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
           auth: defineAuthAdapter(FeatureE2eAuthAdapter),
           providers: [FeatureE2eAuthAdapter],
           userMetadata: featureUserMetadataConfig,
-          repository: DEFAULT_FAKE_ADAPTER,
+          repository: defaultAdapter(),
           resources: [widgetReposFeature, cqrsOnly],
           global: true,
         }),
@@ -262,6 +255,6 @@ describe('RocketsCoreModule + defineModuleResource (e2e)', () => {
     await request(app.getHttpServer())
       .get('/widgets/ping')
       .set('Authorization', 'Bearer valid')
-      .expect(200, { value: 'widget-pong' });
+      .expect(200, { value: 'WidgetEntity' });
   });
 });

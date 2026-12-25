@@ -47,11 +47,35 @@ consumer-migration obligations below apply from 1.0 onward.
   `RoutePolicyViolation.rule` adds `'requireAuthGuard'` for that
   app-wide miss. `DEFAULT_ROUTE_POLICY` stays unexported.
 
-- `RoutePolicyViolation.rule` adds `'requireAclGuard'` for grant
-  metadata with no recognised global authorization guard. App-wide,
-  like `requireAuthGuard`; independent of opt-in `requireAcl`.
-  `RouteAuditReport.aclGuards` and `RoutePolicy.aclGuards` are the
-  recognition list. `ResourceAclPlan.hasGrants` is required.
+- The upstream v8 line moves to `8.0.0-alpha.16`, and these breaks land with
+  it, without aliases:
+  - Repository adapters implement `register(entities)` and return a
+    `DynamicRepositoryModule` with `transactionFactories`;
+    `RepositoryBootstrap`, `forRoot` / `forFeature` on adapters, and the
+    re-exported `TypeOrmRepositoryModule` are gone. `defineTypeOrmRepository`
+    and `defineFirestoreRepository` keep their call shape.
+  - TypeORM transaction keys become `typeorm-<family>:<data source>`
+    (`typeorm-sqlite:default`, `typeorm-postgres:default`).
+  - Access control uses CASL grants: `accessControl.settings.grants`, keyed
+    `role:<name>`, replaces `service` + `settings.rules`;
+    `AccessControlServiceInterface` and the `accesscontrol` library are gone.
+    Grant decorators carry their own guard, so `requireAclGuard`,
+    `RoutePolicy.aclGuards`, `RouteAuditReport.aclGuards` and
+    `ResourceAclPlan.hasGrants` are removed. `requireAcl` is on whenever
+    `accessControl` is set; `AccessControlExempt` and
+    `RouteAuditEntry.aclExempt` are new. Soft delete and restore grant their own
+    actions.
+  - The actor is upstream's: `{ kind: 'role', roles, userId }`; `ActorType`,
+    `WithActor`, `ActorContext` and `ActorOverlay` are removed (upstream's
+    `AccessContextOverlay` defines `ActorCtx`). Read the user id with the new
+    `getActorUserId(ctx)`, not `actor.id`.
+  - `@concepta/rockets-repository-typeorm` re-exports upstream's dialect
+    subpaths (`/sqlite`, `/postgres`, `/mysql`, `/mariadb`, `/oracle`,
+    `/sqlserver`); the base entities (`AuditSqliteEntity`,
+    `CommonPostgresEntity`, …) move from the main entry to their subpath.
+  - Versioned writes default to `transactional: true`.
+  - A federated identity entity needs a `userId` column.
+  - Writes naming a property that is not a column answer `400`.
 
 - `EntityHookBase` gains `beforeFind`, `beforeCount`, `beforeUpsert` and
   `beforeCreateMany` with their `after*` counterparts, for the same reason

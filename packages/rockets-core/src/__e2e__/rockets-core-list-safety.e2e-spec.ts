@@ -26,7 +26,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import { CrudMaxLimit } from '@concepta/nestjs-crud';
 import {
@@ -214,7 +214,7 @@ describe('list safety on generated routes (e2e, #119)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [
             widgetResource,
             archiveResource,

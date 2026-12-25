@@ -1,5 +1,8 @@
 import type { AuthBootstrap } from '@concepta/rockets-core';
-import { defineAuthAdapter, defineModuleResource } from '@concepta/rockets-core';
+import {
+  defineAuthAdapter,
+  defineModuleResource,
+} from '@concepta/rockets-core';
 import { UserEntity } from './user.entity';
 import { AuthController } from './auth.controller';
 import { SampleAuthAdapter } from './auth.adapter';

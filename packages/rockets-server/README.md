@@ -123,8 +123,8 @@ pattern:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
-  @concepta/nestjs-repository@8.0.0-alpha.13 \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-repository@8.0.0-alpha.16 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @nestjs/common @nestjs/core reflect-metadata rxjs \
   @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   jsonwebtoken zod
@@ -521,7 +521,7 @@ definition asynchronously.
 | ------------------- | -------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `auth`              | `AuthBootstrap \| ReadonlyArray<AuthBootstrap>`    | yes                       | From `defineFirebaseAuth()`, `defineRocketsAuth()`, or app-local helpers. Integrations may contribute owned defaults.    |
 | `userMetadata`      | `RocketsUserMetadataConfig`                        | optional                  | When present, mounts `/me` and its metadata handlers. Explicit configuration overrides an auth contribution.            |
-| `repository`        | `RepositoryModuleInterface \| RepositoryBootstrap` | optional                  | Default persistence adapter forwarded to core. Omit if the auth integration registers everything.                        |
+| `repository`        | `RepositoryAdapterInterface`                       | optional                  | Default persistence adapter forwarded to core. Omit if the auth integration registers everything.                        |
 | `resources`         | `ReadonlyArray<ResourceInput>`                     | optional                  | Bundles from `defineResource` / `defineModuleResource` / `defineSubResource` / `defineOperationResource` / `operationResource` / hand-built `RocketsResourceConfig`. |
 | `enableGlobalGuard` | `boolean` (default `true`)                         | optional                  | Set `false` to skip the `APP_GUARD: AuthServerGuard` provider.                                                           |
 | `disableController` | `{ me?: boolean }`                                 | optional                  | Skip the built `/me` controller (`buildMeController`) — or other built-ins added later.                                  |
@@ -585,7 +585,7 @@ the following advanced seams from `@concepta/rockets-core` directly:
 - Operation resources: `defineOperationResource`, `isOperationResource`, and
   types such as `OperationResource` / `OperationResourceDefinition`. Prefer
   `operationResource` from `@concepta/rockets-core/zod` for Zod authoring.
-- Context/CRUD internals: `ActorOverlay`, `AppContextHost`, `AppContextLike`,
+- Context/CRUD internals: `ActorCtx`, `AppContextHost`, `AppContextLike`,
   `AuthUserCtx`, `AuthUserContextOverlay`, `getAppContext`, `getRowScope`,
   `RowScopeCtx`, `RocketsRowScopeResolver`,
   `CrudCommandHandlerBase`, `CrudQueryHandlerBase`, `CrudCommandInterface`,

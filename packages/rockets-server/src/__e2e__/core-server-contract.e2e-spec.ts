@@ -35,7 +35,7 @@ import type {
 } from '@concepta/rockets-core';
 import { extractBearerToken } from '@concepta/rockets-core';
 
-import { E2eFakeRepositoryModule } from './helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './helpers/e2e-memory-repository';
 import { userMetadataConfigFixture } from '../__fixtures__/schemas/user-metadata.schema.fixture';
 import type { RocketsOptions } from '../rockets.module-definition';
 import { RocketsModule } from '../rockets.module';
@@ -82,7 +82,7 @@ describe('Core ↔ Server auth-adapter contract (e2e)', () => {
     // assignment, server has drifted from core.
     auth: e2eAuthBootstrap(CoreOnlyAuthAdapter),
     userMetadata: userMetadataConfigFixture,
-    repository: E2eFakeRepositoryModule,
+    repository: E2eMemoryRepository,
   };
 
   afterEach(async () => {

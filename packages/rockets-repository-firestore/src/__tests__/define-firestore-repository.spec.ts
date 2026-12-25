@@ -10,10 +10,9 @@ class ReportEntity {
 defineFirestoreEntity(ReportEntity, { columns: ['id'] });
 
 describe('defineFirestoreRepository', () => {
-  it('returns a RepositoryBootstrap with forRoot and forFeature', () => {
-    const bootstrap = defineFirestoreRepository();
-    expect(typeof bootstrap.forRoot).toBe('function');
-    expect(typeof bootstrap.forFeature).toBe('function');
+  it('returns a repository adapter', () => {
+    const adapter = defineFirestoreRepository();
+    expect(typeof adapter.register).toBe('function');
   });
 
   it('names the adapter after its database', () => {
@@ -32,22 +31,17 @@ describe('defineFirestoreRepository', () => {
     ).toThrow('pass a backend or a databaseId, not both');
   });
 
-  it('delegates forFeature to FirestoreRepositoryModule', () => {
+  it('registers its entities through FirestoreRepositoryModule', () => {
     const backend = new InMemoryFirestoreBackend();
-    const bootstrap = defineFirestoreRepository({ backend });
-    const dynModule = bootstrap.forFeature([
+    const adapter = defineFirestoreRepository({ backend });
+    const dynModule = adapter.register([
       { key: 'report', entity: ReportEntity, collection: 'reports_custom' },
     ]);
 
     expect(dynModule.module).toBe(FirestoreRepositoryModule);
-  });
-
-  it('delegates forRoot to FirestoreRepositoryModule with entities', () => {
-    const backend = new InMemoryFirestoreBackend();
-    const bootstrap = defineFirestoreRepository({ backend });
-    const root = bootstrap.forRoot([ReportEntity]);
-
-    expect(root.global).toBe(true);
-    expect(root.module).toBe(FirestoreRepositoryModule);
+    expect(dynModule.providers).toHaveLength(1);
+    expect(dynModule.transactionFactories?.[0]?.key).toBe(
+      `firestore:default:${backend.identity}`,
+    );
   });
 });

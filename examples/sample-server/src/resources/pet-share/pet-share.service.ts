@@ -4,7 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AppContextInterface } from '@concepta/nestjs-core';
-import { RepositoryInterface, TransactionScope, Where } from '@concepta/nestjs-repository';
+import {
+  RepositoryInterface,
+  TransactionScope,
+  Where,
+} from '@concepta/nestjs-repository';
 import { PetEntity } from '../pet/pet.schema';
 import type { Pet } from '../pet/pet.schema';
 import { PetShareEntity, PetSharePermission } from './pet-share.entity';

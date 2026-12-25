@@ -20,7 +20,11 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { AuthUser, JwtGuard } from '@concepta/nestjs-authentication';
-import { getAppContext, rocketsSchemaValidation } from '@concepta/rockets-core';
+import {
+  AccessControlExempt,
+  getAppContext,
+  rocketsSchemaValidation,
+} from '@concepta/rockets-core';
 import type { Request } from 'express';
 import type { z } from 'zod';
 
@@ -38,6 +42,7 @@ export function buildMePasswordController(
   extras: MePasswordControllerExtras = {},
 ): Type<unknown> {
   @Controller('me')
+  @AccessControlExempt("changes only the caller's own password")
   @ApiTags('Me')
   @ApiBearerAuth()
   @UseGuards(JwtGuard, RateLimitGuard)

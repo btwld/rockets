@@ -6,8 +6,6 @@ import { text } from 'node:stream/consumers';
 
 import {
   CanActivate,
-  ExecutionContext,
-  ForbiddenException,
   INestApplication,
   Injectable,
   Module,
@@ -35,7 +33,6 @@ import {
   defineFirestoreEntity,
   defineFirestoreRepository,
 } from '@concepta/rockets-repository-firestore';
-import { AccessControl } from 'accesscontrol';
 import { z } from 'zod';
 
 // Mirrors rockets-core-resource-acl.e2e-spec.ts and firestore-hooks.e2e-spec.ts
@@ -100,19 +97,9 @@ class TwoUserAuthAdapter implements AuthAdapterInterface {
     if (actor === undefined) {
       return { matched: true, error: new UnauthorizedException() };
     }
-    return { matched: true, user: { id: actor.id, sub: actor.id } };
-  }
-}
-
-/** The app's own authorization guard, standing in for `AccessControlGuard`. */
-@Injectable()
-class ReplacementAclGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
-    const request = context
-      .switchToHttp()
-      .getRequest<{ headers: Record<string, string | undefined> }>();
-    if (request.headers['x-acl'] !== 'allow') throw new ForbiddenException();
-    return true;
+    // Only the first actor holds the role the ACL checks grant.
+    const userRoles = actor === firstActor ? [{ role: { name: 'user' } }] : [];
+    return { matched: true, user: { id: actor.id, sub: actor.id, userRoles } };
   }
 }
 
@@ -181,10 +168,11 @@ async function call(
   return { status: response.statusCode, json: payload ? JSON.parse(payload) : null };
 }
 
-function aclCore(
-  accessControl: RocketsCoreOptionsExtrasInterface['accessControl'],
-  routePolicy?: RocketsCoreOptionsExtrasInterface['routePolicy'],
-) {
+const accessControl: RocketsCoreOptionsExtrasInterface['accessControl'] = {
+  settings: { grants: { 'role:user': [{ action: 'read', subject: 'note' }] } },
+};
+
+function aclCore(acl?: { readonly resource: string }) {
   return () =>
     RocketsCoreModule.forRoot({
       auth: defineAuthAdapter(TwoUserAuthAdapter),
@@ -196,12 +184,11 @@ function aclCore(
         defineResource<SafetyNoteEntity>({
           entity: SafetyNoteEntity,
           path: 'acl-notes',
-          acl: { resource: 'note' },
+          acl,
           operations: { list: { output: noteResponseSchema } },
         }),
       ],
       accessControl,
-      routePolicy,
       global: true,
     });
 }
@@ -224,53 +211,27 @@ function errorMatches(error: unknown, pattern: RegExp): boolean {
   return error instanceof Error && pattern.test(error.message);
 }
 
-const aclRules = new AccessControl();
-aclRules.grant('user').resource('note').readAny();
-const aclGuardDisabled = {
-  settings: { rules: aclRules },
-  appGuard: false,
-  appFilter: false,
-} as const;
-// Held in a variable, not written inline, so this file also compiles against
-// releases whose `RoutePolicy` predates `aclGuards` and reaches the runtime
-// assertions there instead of stopping at an excess-property error.
-const replacementPolicy = {
-  authGuards: [AuthServerGuard],
-  aclGuards: [ReplacementAclGuard],
-};
-
-async function verifyAclDisabledWithoutReplacementFailsBoot(): Promise<void> {
-  const refusal = await bootFailure(aclCore(aclGuardDisabled), [AuthServerGuard]);
+// Each grant carries its own guard, so no option can leave a granted route
+// open. A route with neither a grant nor an exemption must not boot.
+async function verifyAclUngrantedRouteFailsBoot(): Promise<void> {
+  const refusal = await bootFailure(aclCore(), [AuthServerGuard]);
   check(
-    errorMatches(refusal, /accessControl\.appGuard[\s\S]*routePolicy\.aclGuards/),
-    `ACL: declared grants with appGuard: false and no replacement must fail the boot; got ${String(refusal)}`,
+    errorMatches(refusal, /requireAcl/),
+    `ACL: an authenticated route without a grant must fail the boot; got ${String(refusal)}`,
   );
 }
 
-async function verifyAclListedReplacementMustBeRegistered(): Promise<void> {
-  const refusal = await bootFailure(
-    aclCore(aclGuardDisabled, replacementPolicy),
-    [AuthServerGuard],
-  );
-  check(
-    errorMatches(refusal, /no recognised GLOBAL authorization guard/),
-    `ACL: a replacement listed in routePolicy.aclGuards but not registered must fail the boot; got ${String(refusal)}`,
-  );
-}
-
-async function verifyAclRegisteredReplacementEnforces(): Promise<void> {
-  const { app, url } = await boot(
-    aclCore(aclGuardDisabled, replacementPolicy),
-    [AuthServerGuard, ReplacementAclGuard],
-  );
+async function verifyAclGrantEnforces(): Promise<void> {
+  const { app, url } = await boot(aclCore({ resource: 'note' }), [
+    AuthServerGuard,
+  ]);
   try {
-    const denied = await call(url, 'GET', '/acl-notes', as(firstActor));
-    check(denied.status === 403, `ACL: replacement guard must deny; got ${denied.status}`);
-    const allowed = await call(url, 'GET', '/acl-notes', {
-      ...as(firstActor),
-      'x-acl': 'allow',
-    });
-    check(allowed.status === 200, `ACL: replacement guard must allow; got ${allowed.status}`);
+    const anonymous = await call(url, 'GET', '/acl-notes', {});
+    check(anonymous.status === 401, `ACL: anonymous must get 401; got ${anonymous.status}`);
+    const denied = await call(url, 'GET', '/acl-notes', as(secondActor));
+    check(denied.status === 403, `ACL: an actor without the role must get 403; got ${denied.status}`);
+    const allowed = await call(url, 'GET', '/acl-notes', as(firstActor));
+    check(allowed.status === 200, `ACL: the granted role must get 200; got ${allowed.status}`);
   } finally {
     await app.close();
   }
@@ -452,9 +413,8 @@ async function verifyFirestoreOwnerScope(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await runCase('ACL disabled without replacement', verifyAclDisabledWithoutReplacementFailsBoot);
-  await runCase('ACL listed replacement not registered', verifyAclListedReplacementMustBeRegistered);
-  await runCase('ACL registered replacement', verifyAclRegisteredReplacementEnforces);
+  await runCase('ACL ungranted route', verifyAclUngrantedRouteFailsBoot);
+  await runCase('ACL grant enforcement', verifyAclGrantEnforces);
   await runCase('Firestore owner stamp', verifyFirestoreOwnerStamp);
   await runCase('Firestore owner scope', verifyFirestoreOwnerScope);
   if (failures.length > 0) {
@@ -466,7 +426,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  console.log('Packed safety checks passed: ACL guard opt-out, Firestore owner stamp and scope.');
+  console.log('Packed safety checks passed: ACL grants, Firestore owner stamp and scope.');
 }
 
 void main().catch((error: unknown) => {

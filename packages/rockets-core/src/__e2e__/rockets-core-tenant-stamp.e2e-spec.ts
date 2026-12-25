@@ -24,7 +24,7 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import request from 'supertest';
 import { z } from 'zod';
@@ -95,7 +95,9 @@ const SHELTER_MEMBERSHIP: Readonly<Record<string, readonly string[]>> = {
 const shelterScope = {
   tenantKey: 'shelterId' as const,
   resolve: ({ actor }: TenantIdsResolverInput): readonly string[] =>
-    SHELTER_MEMBERSHIP[actor.id] ?? [],
+    (actor.kind === 'role' && actor.userId
+      ? SHELTER_MEMBERSHIP[actor.userId]
+      : undefined) ?? [],
 };
 
 const looseResource = defineResource<LooseEntity>({
@@ -144,7 +146,7 @@ describe('TenantStampHook — tenant column on writes (issue #69 review)', () =>
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(MultiUserAuthAdapter),
           providers: [MultiUserAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [looseResource, strictResource],
           global: true,
         }),

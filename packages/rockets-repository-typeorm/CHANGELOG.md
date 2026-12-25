@@ -9,15 +9,25 @@
   rows. One case is left: `findAndCount` with a federated join still ignores
   a hand-built empty compound, so use `Where.never()` there.
 - **Breaking:** the `typeorm` peer is `^0.3.31 || ~1.0.0` (was `^0.3.0`).
+- **Breaking:** Concepta `8.0.0-alpha.16`. `defineTypeOrmRepository`
+  returns an adapter with `register(entities)`; the re-exported
+  `TypeOrmRepositoryModule` is gone. It accepts `postgres`, `mysql`,
+  `mariadb`, `oracle`, `mssql` and `better-sqlite3`. Base entities
+  (`AuditSqliteEntity`, `CommonPostgresEntity`, …) move to the new dialect
+  subpaths (`/sqlite`, `/postgres`, `/mysql`, `/mariadb`, `/oracle`,
+  `/sqlserver`). Transaction keys are `typeorm-<family>:<data source>`.
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 - **Breaking:** `typeOrmZodEntityCompiler` no longer marks relations
   eager, including exposed ones. Core joins them on list and read.
+- **Breaking:** the `typeorm` peer is `^0.3.31 || ^1.1.0` (was
+  `^0.3.31 || ~1.0.0`), the range `@concepta/nestjs-repository-typeorm`
+  `8.0.0-alpha.16` accepts.
 
 ### Documentation
 
-- SQLite examples use `better-sqlite3@12` and `type: 'better-sqlite3'`. The
-  next Concepta line accepts no other SQLite driver.
+- SQLite examples use `better-sqlite3@12` and `type: 'better-sqlite3'`.
+  Concepta `8.0.0-alpha.16` accepts no other SQLite driver.
 
 ## 0.1.0-alpha.4 - 2026-12-29
 

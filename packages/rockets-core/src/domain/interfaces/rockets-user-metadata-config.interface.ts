@@ -1,6 +1,6 @@
 import type { PlainLiteralObject, Type } from '@nestjs/common';
 import type { z } from 'zod';
-import type { RocketsRepositoryModuleInterface } from '../../common';
+import type { RocketsRepositoryAdapterInterface } from '../../common';
 
 /**
  * User-metadata wiring for Rockets core + server: entity for the dynamic
@@ -22,5 +22,5 @@ export interface RocketsUserMetadataConfig {
    * Useful when user-metadata lives in a different store than the rest of
    * the app (e.g. Firestore for metadata, TypeORM for everything else).
    */
-  readonly repository?: RocketsRepositoryModuleInterface;
+  readonly repository?: RocketsRepositoryAdapterInterface;
 }

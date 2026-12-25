@@ -127,13 +127,13 @@ export class FirestoreTransaction implements TransactionInterface {
     }
   }
 
-  getClient<T = unknown>(): T {
+  getClient(): FirestoreTransactionHandle {
     if (!this.handle) {
       throw new FirestoreTransactionRetryUnsupportedException(
         'No active Firestore transaction — cannot get client',
       );
     }
-    return this.handle as T;
+    return this.handle;
   }
 
   private cleanup(): void {

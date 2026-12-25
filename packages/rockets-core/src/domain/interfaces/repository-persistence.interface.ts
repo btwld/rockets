@@ -1,10 +1,7 @@
-import { RepositoryModule } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterRegistration } from '@concepta/nestjs-repository';
 
 /**
- * Type alias for the options accepted by RepositoryModule.forFeature().
- * This avoids importing the internal RepositoryFeatureOptions interface
- * which is not part of the public API.
+ * One adapter with every entity row it serves, as
+ * `RepositoryModule.forRoot({ adapters })` takes it.
  */
-export type RepositoryPersistenceConfig = Parameters<
-  typeof RepositoryModule.forFeature
->[0];
+export type RepositoryPersistenceConfig = RepositoryAdapterRegistration;

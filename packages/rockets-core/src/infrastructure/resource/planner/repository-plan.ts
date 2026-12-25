@@ -1,6 +1,6 @@
 import type { PlainLiteralObject, Type } from '@nestjs/common';
 import type {
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   RepositoryProviderOptions,
 } from '@concepta/nestjs-repository';
 import type { RepositoryPersistenceConfig } from '../../../domain/interfaces/repository-persistence.interface';
@@ -18,16 +18,36 @@ interface RegisteredRow {
 
 export class PersistenceRegistry {
   private readonly byAdapter = new Map<
-    RepositoryModuleInterface,
+    RepositoryAdapterInterface,
     Map<Type<PlainLiteralObject>, RegisteredRow>
+  >();
+  private readonly adapterByName = new Map<
+    string,
+    { readonly adapter: RepositoryAdapterInterface; readonly origin: string }
   >();
 
   registerRow(
-    adapter: RepositoryModuleInterface,
+    adapter: RepositoryAdapterInterface,
     entityClass: Type<PlainLiteralObject>,
     row: RepositoryProviderOptions,
     origin: string,
   ): void {
+    // `RepositoryModule.forRoot()` tells adapters apart by `name`, so two
+    // adapter objects with one name would be registered as one, and the
+    // second one's connection would be lost. Same object: same group.
+    const named = this.adapterByName.get(adapter.name);
+    if (named && named.adapter !== adapter) {
+      throw new Error(
+        `buildAppRegistrationPlan: two different repository adapters are ` +
+          `named "${adapter.name}" — one used by ${named.origin}, the other ` +
+          `by ${origin}. Give each adapter its own name, or pass the same ` +
+          `adapter object to both.`,
+      );
+    }
+    if (!named) {
+      this.adapterByName.set(adapter.name, { adapter, origin });
+    }
+
     const adapterMap = this.byAdapter.get(adapter) ?? new Map();
     const existing = adapterMap.get(entityClass);
 
@@ -40,8 +60,8 @@ export class PersistenceRegistry {
   }
 
   toEntityRegistrations(): RepositoryPersistenceConfig[] {
-    return Array.from(this.byAdapter.entries()).map(([module, entityMap]) => ({
-      module,
+    return Array.from(this.byAdapter.entries()).map(([adapter, entityMap]) => ({
+      adapter,
       entities: Array.from(entityMap.values()).map((entry) => entry.row),
     }));
   }
@@ -51,7 +71,7 @@ export function buildRepositoryPlan(args: {
   readonly generatedResources: ReadonlyArray<CrudResource>;
   readonly moduleBundles: ReadonlyArray<ModuleResource>;
   readonly userMetadata: RocketsUserMetadataConfig | undefined;
-  readonly rootAdapter: RepositoryModuleInterface | undefined;
+  readonly rootAdapter: RepositoryAdapterInterface | undefined;
 }): RepositoryPersistenceConfig[] {
   const registry = new PersistenceRegistry();
 

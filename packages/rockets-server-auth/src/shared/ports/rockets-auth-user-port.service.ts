@@ -6,7 +6,7 @@ import {
   UserEntityInterface,
   UserCredentialEntityInterface,
 } from '@concepta/nestjs-user';
-import { DomainAggregate } from '@concepta/nestjs-core/aggregate';
+import { MutableAggregate } from '@concepta/nestjs-core/aggregate';
 import { userAggregateToEntity } from '../utils/aggregate-mappers';
 import { RocketsGetUserByEmailQuery } from '../../domains/user/application/queries/impl/rockets-get-user-by-email.query';
 import { RocketsGetUserByUsernameQuery } from '../../domains/user/application/queries/impl/rockets-get-user-by-username.query';
@@ -38,7 +38,7 @@ export class RocketsAuthUserPortService {
   ): Promise<ReferenceIdInterface | null> {
     const result = await this.queryBus.execute<
       RocketsGetUserBySubjectQuery,
-      DomainAggregate<UserInterface> | ReferenceIdInterface | null
+      MutableAggregate<UserInterface> | ReferenceIdInterface | null
     >(new RocketsGetUserBySubjectQuery(ctx, subject));
     if (!result) return null;
     return 'id' in result ? { id: result.id } : null;
@@ -50,7 +50,7 @@ export class RocketsAuthUserPortService {
   ): Promise<UserEntityInterface | null> {
     const result = await this.queryBus.execute<
       RocketsGetUserByIdQuery,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(new RocketsGetUserByIdQuery(ctx, id));
     return result ? userAggregateToEntity(result) : null;
   }
@@ -61,7 +61,7 @@ export class RocketsAuthUserPortService {
   ): Promise<UserWithCredentials | null> {
     const result = await this.queryBus.execute<
       RocketsGetUserByEmailQuery,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(new RocketsGetUserByEmailQuery(ctx, email));
     if (!result) return null;
     return this.enrichWithCredentials(ctx, result);
@@ -73,7 +73,7 @@ export class RocketsAuthUserPortService {
   ): Promise<UserWithCredentials | null> {
     const result = await this.queryBus.execute<
       RocketsGetUserByUsernameQuery,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(new RocketsGetUserByUsernameQuery(ctx, username));
     if (!result) return null;
     return this.enrichWithCredentials(ctx, result);
@@ -85,7 +85,7 @@ export class RocketsAuthUserPortService {
   ): Promise<UserEntityInterface | null> {
     const result = await this.commandBus.execute<
       RocketsUpdateUserCommand,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(new RocketsUpdateUserCommand(ctx, data.id, data));
     return result ? userAggregateToEntity(result) : null;
   }
@@ -96,7 +96,7 @@ export class RocketsAuthUserPortService {
   ): Promise<UserEntityInterface | null> {
     const result = await this.commandBus.execute<
       RocketsCreateUserCommand,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(new RocketsCreateUserCommand(ctx, data));
     return result ? userAggregateToEntity(result) : null;
   }
@@ -104,7 +104,7 @@ export class RocketsAuthUserPortService {
   /** auth-local expects passwordHash/passwordSalt on the user object. */
   private async enrichWithCredentials(
     ctx: PlainLiteralObject,
-    userAggregate: DomainAggregate<UserInterface>,
+    userAggregate: MutableAggregate<UserInterface>,
   ): Promise<UserWithCredentials> {
     const plain: UserWithCredentials = userAggregateToEntity(userAggregate);
 

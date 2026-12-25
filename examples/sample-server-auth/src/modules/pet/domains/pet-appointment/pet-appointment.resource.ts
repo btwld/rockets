@@ -2,6 +2,7 @@ import { defineResource } from '@concepta/rockets';
 import { Operation } from '@concepta/nestjs-core';
 import { PetAppointmentEntity } from './pet-appointment.entity';
 import { PetEntity } from '../pet/pet.entity';
+import { AppResource } from '../../../../app.acl';
 import {
   petAppointmentCreateSchema,
   petAppointmentResponseSchema,
@@ -13,6 +14,8 @@ export const petAppointmentResource = defineResource({
   path: 'pet-appointments',
   tags: ['Pet Appointments'],
   // Inherits the root `repository` adapter from `RocketsModule.forRoot`.
+  // Every route carries the grant for its action on this resource.
+  acl: { resource: AppResource.PetAppointment },
   dto: {
     response: petAppointmentResponseSchema,
     create: petAppointmentCreateSchema,

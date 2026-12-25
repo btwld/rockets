@@ -43,7 +43,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import { withOpenApi } from '@concepta/nestjs-core';
 import request from 'supertest';
@@ -292,6 +292,9 @@ class StrictEchoEntity {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ type: 'varchar' }) label!: string;
   @Column({ type: 'varchar', nullable: true }) meta?: string;
+  // The create override's nested object lands here: the repository
+  // refuses a write naming a property the entity does not have.
+  @Column({ type: 'simple-json', nullable: true }) nested?: { a: string };
   @CreateDateColumn() dateCreated!: Date;
   @UpdateDateColumn() dateUpdated!: Date;
 }
@@ -425,7 +428,7 @@ describe('zodResource per-operation input/output (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [
             articleResource,
             derivedResource,

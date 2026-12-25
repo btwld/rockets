@@ -27,7 +27,7 @@ For **Firebase / external IdP** auth, use
   (`defineSampleAuth()` + entity resource).
 - Show Nest 12's native Standard Schema validation path alongside the
   zod-first resource layer.
-- Show the canonical wiring of a `RepositoryBootstrap`
+- Show the canonical wiring of a repository adapter
   (`defineTypeOrmRepository`) — entities are declared **once**, inside
   the bundle that owns them, then collected by the planner.
 - Provide a copy-pasteable starting point for Stargate-provisioned

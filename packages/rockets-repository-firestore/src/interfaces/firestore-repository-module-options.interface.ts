@@ -1,22 +1,13 @@
-import type { PlainLiteralObject, Type } from '@nestjs/common';
-
 import type { FirestoreBackend } from './firestore-backend.interface';
 
 /**
- * Optional wiring for {@link FirestoreRepositoryModule.forFeature}.
+ * Options for the Firestore adapter as a whole, passed as a registration's
+ * `options` in `RepositoryModule.forRoot({ adapters })`.
  *
- * Production apps omit this — Firebase Admin must already be initialized.
- * Tests may pass an explicit in-memory backend.
+ * Production apps omit `backend` — Firebase Admin must already be
+ * initialized, and its default database is used. Tests may pass an
+ * explicit in-memory backend.
  */
-export interface FirestoreRepositoryModuleOptions {
+export interface FirestoreAdapterOptions {
   readonly backend?: FirestoreBackend;
-}
-
-/**
- * Options for {@link FirestoreRepositoryModule.forRoot} — same shape as
- * `TypeOrmModule.forRoot({ ...connection, entities })`.
- */
-export interface FirestoreRepositoryRootOptions
-  extends FirestoreRepositoryModuleOptions {
-  readonly entities: ReadonlyArray<Type<PlainLiteralObject>>;
 }

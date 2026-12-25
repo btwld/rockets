@@ -35,7 +35,7 @@ the user has already had to fix more than once.
    `@InjectDynamicRepository(KEY)` + `RepositoryInterface<Entity>`. **Features
    built on top of core import these from `@concepta/rockets-core`** (it
    re-exports the repository abstraction — `InjectDynamicRepository`,
-   `RepositoryInterface`, `RepositoryModuleInterface`, `Where`,
+   `RepositoryInterface`, `RepositoryAdapterInterface`, `Where`,
    `getDynamicRepositoryToken` — so feature/server code never depends on
    the upstream repository package directly). The symbols originate in
    `@concepta/nestjs-repository`; only core and adapter packages import them
@@ -44,7 +44,7 @@ the user has already had to fix more than once.
    `defineModuleResource({ entities: [...] })` contributes additional
    rows) plus `userMetadata.entity` for the metadata row — never via a
    module-local `TypeOrmModule.forFeature()`. The default adapter is the
-   single top-level `repository: RepositoryModuleInterface` field.
+   single top-level `repository: RepositoryAdapterInterface` field.
    `rockets-server-auth` exposes **`defineRocketsAuth()`**, which contributes
    auth entity rows to the same `resources[]` / planner pipeline as core.
    Do not register the same auth keys twice.
@@ -56,7 +56,7 @@ the user has already had to fix more than once.
 
 4. **One `repository` adapter at the root, every bundle owns its own
    entity.** `RocketsCoreModule` / `RocketsModule` options carry a single
-   top-level `repository: RepositoryModuleInterface` (default adapter)
+   top-level `repository: RepositoryAdapterInterface` (default adapter)
    plus a `userMetadata` config (`entity` + named `updateSchema` /
    `responseSchema`, optional per-entity `repository` override — what
    `defineZodUserMetadata` returns). All other persistence rows are contributed by

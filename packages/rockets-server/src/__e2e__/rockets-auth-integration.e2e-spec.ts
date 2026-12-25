@@ -10,7 +10,7 @@ import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   AUTH_ADAPTERS_TOKEN,
   defineModuleResource,
@@ -28,7 +28,7 @@ import {
 import request from 'supertest';
 import { RocketsModule } from '../rockets.module';
 import { userMetadataConfigFixture } from '../__fixtures__/schemas/user-metadata.schema.fixture';
-import { E2eFakeRepositoryModule } from './helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './helpers/e2e-memory-repository';
 
 @Entity('integration_users')
 class IntegrationUserEntity {
@@ -91,7 +91,7 @@ function buildAuthBootstrap(): AuthBootstrap {
 
 const integrationUserMetadata: RocketsUserMetadataConfig = {
   ...userMetadataConfigFixture,
-  repository: E2eFakeRepositoryModule,
+  repository: E2eMemoryRepository,
 };
 
 describe('RocketsModule — auth: AuthBootstrap (e2e)', () => {
@@ -110,7 +110,7 @@ describe('RocketsModule — auth: AuthBootstrap (e2e)', () => {
         RocketsModule.forRoot({
           auth: buildAuthBootstrap(),
           userMetadata: integrationUserMetadata,
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [
             defineModuleResource({
               entities: [IntegrationUserEntity],

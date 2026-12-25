@@ -23,6 +23,7 @@ import { hasHiddenResponseField } from '../../zod/zod-projections';
 
 import { ROCKETS_AUTH_SESSION_TOKEN } from '../../decorators/auth-session.decorator';
 import { aclMetadataKeys } from './acl-metadata-keys';
+import { ROCKETS_ACL_EXEMPT_METADATA } from '../access-control/access-control-exempt.decorator';
 import type {
   RouteAuditEntry,
   RouteAuthState,
@@ -60,11 +61,9 @@ const METHOD_NAMES: Readonly<Record<number, string>> = {
  * truth, and the point of this audit is that there is only one.
  *
  * `authGuardPresent` — not "some global guard exists" — is what decides
- * `guarded`. A `ThrottlerGuard`, an ACL guard, or upstream
- * access-control's disabled-guard factory (which registers `APP_GUARD`
- * unconditionally and resolves to `null` when `appGuard: false`) do not
- * authenticate anything, and counting them once reported an app with
- * ZERO authentication as fully guarded.
+ * `guarded`. A `ThrottlerGuard`, or a factory `APP_GUARD` that resolved to
+ * `null`, does not authenticate anything, and counting them once reported
+ * an app with ZERO authentication as fully guarded.
  */
 export function collectRouteAudit(args: {
   readonly controllers: readonly ControllerScan[];
@@ -72,8 +71,6 @@ export function collectRouteAudit(args: {
   readonly globalGuards: readonly string[];
   /** Names of the guards recognised as AUTHENTICATION guards. */
   readonly authGuards: readonly string[];
-  /** Names of the guards recognised as AUTHORIZATION guards. */
-  readonly aclGuards?: readonly string[];
   /** Names of the guards recognised as CSRF guards, for `requireCsrf`. */
   readonly csrfGuards?: readonly string[];
 }): RouteAuditReport {
@@ -159,16 +156,17 @@ export function collectRouteAudit(args: {
             hiddenResponseField,
             unvalidatedCrudBody,
             unserializedResponseSchemas,
-            // Grants mirror enforcement exactly: upstream reads them
-            // with `reflector.get(..., getHandler())` — handler ONLY.
-            aclAction: readGrantField(handler, 'action'),
-            aclResource: readGrantField(handler, 'resource'),
-            // Queries do NOT: upstream merges `[class, handler]`
-            // (`check-access.handler.js:68`), so a class-level
-            // AccessControlQuery is enforced at runtime — auditing only
-            // the handler reported it null and `requireAclQuery`
-            // aborted the boot of a correctly-enforced app.
+            // Mirrors enforcement: upstream's guard reads grants and
+            // queries with `getAllAndOverride([handler, class])`, so the
+            // handler's entry wins and the class's applies otherwise.
+            aclAction:
+              readGrantField(handler, 'action') ??
+              readGrantField(controller, 'action'),
+            aclResource:
+              readGrantField(handler, 'resource') ??
+              readGrantField(controller, 'resource'),
             aclQuery: readQueryService(handler) ?? readQueryService(controller),
+            aclExempt: readExempt(handler) ?? readExempt(controller),
             unvalidatedSchemaParams,
           });
         }
@@ -180,7 +178,6 @@ export function collectRouteAudit(args: {
     routes,
     globalGuards: args.globalGuards,
     authGuards: args.authGuards,
-    aclGuards: args.aclGuards ?? [],
     csrfGuards: args.csrfGuards ?? [],
   };
 }
@@ -280,6 +277,14 @@ function readGrantField(handler: object, field: string): string | null {
     if (typeof field_ === 'string') return field_;
   }
   return null;
+}
+
+function readExempt(target: object): string | null {
+  const value: unknown = Reflect.getMetadata(
+    ROCKETS_ACL_EXEMPT_METADATA,
+    target,
+  );
+  return typeof value === 'string' ? value : null;
 }
 
 function readQueryService(handler: object): string | null {

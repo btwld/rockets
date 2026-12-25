@@ -1,4 +1,4 @@
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import type { RocketsResourceConfig } from '../../../domain/interfaces/rockets-resource.interface';
 import type { RocketsUserMetadataConfig } from '../../../domain/interfaces/rockets-user-metadata-config.interface';
 import { validateRocketsUserMetadataConfig } from '../../user-metadata/validate-rockets-user-metadata-config';
@@ -32,18 +32,10 @@ import { planAccessControl } from './validate-access-control';
  */
 export function buildAppRegistrationPlan(args: {
   readonly resources: ReadonlyArray<ResourceInput>;
-  readonly repository?: RepositoryModuleInterface;
+  readonly repository?: RepositoryAdapterInterface;
   readonly userMetadata?: RocketsUserMetadataConfig;
   /** Whether the app configured root `accessControl`. */
   readonly accessControl?: boolean;
-  /** Whether the default or a declared replacement ACL guard is configured. */
-  readonly accessControlGuard?: boolean;
-  /**
-   * Whether every route this planner GENERATES must carry an ACL grant.
-   * Module-resource, manual and package-owned controllers are outside
-   * what the planner can see — see `planAccessControl`.
-   */
-  readonly enforceGrants?: boolean;
 }): AppRegistrationPlan {
   if (args.userMetadata) {
     validateRocketsUserMetadataConfig(args.userMetadata);
@@ -95,8 +87,6 @@ export function buildAppRegistrationPlan(args: {
       ...operationBundles.map((bundle) => bundle.acl),
     ],
     configured: args.accessControl === true,
-    guardConfigured: args.accessControlGuard !== false,
-    enforceGrants: args.enforceGrants === true,
   });
 
   return {

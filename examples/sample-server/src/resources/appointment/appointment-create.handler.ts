@@ -6,17 +6,28 @@ import {
   NotFoundException,
   PlainLiteralObject,
 } from '@nestjs/common';
-import { CrudAdapter, CrudCreateCommand, CrudQueryException } from '@concepta/nestjs-crud';
+import {
+  CrudAdapter,
+  CrudCreateCommand,
+  CrudQueryException,
+} from '@concepta/nestjs-crud';
 import { CrudCommandHandlerBase } from '@concepta/rockets-core';
-import { RepositoryInterface, TransactionScope, Where } from '@concepta/nestjs-repository';
-import { getActor } from '@concepta/rockets-core';
+import {
+  RepositoryInterface,
+  TransactionScope,
+  Where,
+} from '@concepta/nestjs-repository';
+import { getActorUserId } from '@concepta/rockets-core';
 import { PetEntity } from '../pet/pet.schema';
 import type { Pet } from '../pet/pet.schema';
 import { AppointmentEntity, type AppointmentRow } from './appointment.entity';
 import { ReminderEntity } from './reminder.schema';
 import type { ReminderRow } from './reminder.schema';
 import type { AppointmentCreate } from './appointment.schemas';
-import { InjectCrudAdapter, InjectDynamicRepository } from '@concepta/rockets-core';
+import {
+  InjectCrudAdapter,
+  InjectDynamicRepository,
+} from '@concepta/rockets-core';
 
 /**
  * Creates an `Appointment` and its paired `Reminder` atomically.
@@ -51,8 +62,8 @@ export class AppointmentCreateHandler extends CrudCommandHandlerBase<PlainLitera
   ): Promise<PlainLiteralObject> {
     const { context, dto } = command;
 
-    const actor = getActor(context);
-    if (!actor?.id) {
+    const userId = getActorUserId(context);
+    if (!userId) {
       throw new ForbiddenException(
         'Authenticated user is required to create an appointment',
       );
@@ -66,7 +77,7 @@ export class AppointmentCreateHandler extends CrudCommandHandlerBase<PlainLitera
         const pet = await this.petRepo.findOne({
           where: Where.and(
             Where.eq<Pet>('id', dto.petId),
-            Where.eq<Pet>('userId', actor.id),
+            Where.eq<Pet>('userId', userId),
           ),
           ctx: context,
         });
@@ -77,7 +88,7 @@ export class AppointmentCreateHandler extends CrudCommandHandlerBase<PlainLitera
         const appointment = await this.apptRepo.create(
           {
             petId: dto.petId,
-            userId: actor.id,
+            userId,
             date: appointmentDate,
             notes: dto.notes,
           },

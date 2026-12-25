@@ -146,6 +146,11 @@ export function normalizeOperationsInput(
         );
       }
       next.requireVersion = cfg.requireVersion;
+      // Interim, until upstream checks the version in the write statement
+      // itself: the version read and the write must share a transaction,
+      // or two overlapping If-Match writes can both pass. Opt out with
+      // `transactional: false`.
+      if (next.transactional === undefined) next.transactional = true;
     }
     if (cfg.includeDeleted !== undefined) {
       if (op !== Operation.List && op !== Operation.Read) {

@@ -17,7 +17,12 @@ import { defineUserMetadata } from './zod-bindings';
 export const userMetadataSchema = auditableEntity({
   userId: f.string({ max: 255, example: 'user-123' }),
   firstName: f
-    .string({ min: 1, max: 100, example: 'John', description: 'User first name' })
+    .string({
+      min: 1,
+      max: 100,
+      example: 'John',
+      description: 'User first name',
+    })
     .nullable()
     .optional(),
   lastName: f

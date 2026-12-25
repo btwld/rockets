@@ -8,17 +8,17 @@ import {
   CrudQueryHandlerBase,
   type CrudQueryInterface,
 } from '@concepta/rockets-core';
-import { getActor } from '@concepta/rockets-core';
+import { getActorUserId } from '@concepta/rockets-core';
 import { WhereOperator, type EntityColumn } from '@concepta/nestjs-repository';
 import { PetEntity } from './pet.entity';
 import { InjectCrudAdapter } from '@concepta/rockets-core';
 
 /**
- * List handler: filters pets by the authenticated actor's id so users only
- * see pets they own. Role-based broadening (admins/managers seeing all
- * pets) is no longer enforced here — the v8 `Actor` overlay only carries
- * `{id, type}` and not roles. `AccessControlGuard` continues to gate the
- * route, so callers without the right grant never reach this handler.
+ * List handler: filters pets by the authenticated actor's user id so
+ * callers see the pets they own, whatever their role. The actor carries
+ * roles, so an app wanting admins to list every pet would branch on
+ * `actor.roles` here. `AccessControlGuard` gates the route, so callers
+ * without the right grant never reach this handler.
  */
 @Injectable()
 export class PetListHandler extends CrudQueryHandlerBase<PetEntity> {
@@ -33,8 +33,8 @@ export class PetListHandler extends CrudQueryHandlerBase<PetEntity> {
     query: CrudQueryInterface<PetEntity>,
   ): Promise<CrudResponsePaginatedInterface<PetEntity>> {
     const listQuery = query as CrudListQuery<PetEntity>;
-    const actor = getActor(listQuery.context);
-    if (!actor?.id) {
+    const userId = getActorUserId(listQuery.context);
+    if (!userId) {
       return this.crudAdapter.list(listQuery.context);
     }
 
@@ -49,7 +49,7 @@ export class PetListHandler extends CrudQueryHandlerBase<PetEntity> {
       {
         field: 'userId' as EntityColumn<PetEntity>,
         operator: WhereOperator.EQ,
-        value: actor.id,
+        value: userId,
       },
     ];
     return this.crudAdapter.list(ctx);

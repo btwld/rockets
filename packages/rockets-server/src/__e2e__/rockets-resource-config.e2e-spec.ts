@@ -9,7 +9,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import {
   CrudOperationResolver,
   CrudListQuery,
@@ -23,7 +23,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import request from 'supertest';
 import { z } from 'zod';
 import {
-  RepositoryModule,
+  defineModuleResource,
   buildPaginatedSchema,
   rocketsSchemaValidation,
   withOpenApi,
@@ -36,7 +36,7 @@ import type {
 import { extractBearerToken } from '@concepta/rockets-core';
 import { RocketsModule } from '../rockets.module';
 import { userMetadataConfigFixture } from '../__fixtures__/schemas/user-metadata.schema.fixture';
-import { E2eFakeRepositoryModule } from './helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './helpers/e2e-memory-repository';
 import { e2eAuthBootstrap } from '../__fixtures__/providers/e2e-auth-bootstrap.fixture';
 
 // ────────────────────────────────────────────────────────────────────
@@ -135,17 +135,22 @@ describe('RocketsModule — Resource Config (e2e)', () => {
           synchronize: true,
           dropSchema: true,
         }),
-        // Item entity repo registered via RepositoryModule directly —
-        // this test validates a manual `RocketsResourceConfig` (no `defineResource()`).
-        RepositoryModule.forFeature({
-          module: TypeOrmRepositoryModule,
-          entities: [{ key: 'item', entity: ItemEntity }],
-        }),
         RocketsModule.forRoot({
           auth: e2eAuthBootstrap(TestAuthAdapter),
           userMetadata: userMetadataConfigFixture,
-          repository: E2eFakeRepositoryModule,
+          repository: E2eMemoryRepository,
           resources: [
+            // The item repository comes from a module resource: this test
+            // validates a manual `RocketsResourceConfig` (no `defineResource()`).
+            defineModuleResource({
+              entities: [
+                {
+                  key: 'item',
+                  entity: ItemEntity,
+                  repository: TypeOrmSqliteRepositoryModule,
+                },
+              ],
+            }),
             {
               crud: {
                 controller: {

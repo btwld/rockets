@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import {
   defineModuleResource,
   isModuleResource,
@@ -26,8 +26,13 @@ class WidgetController {}
 
 const FakeAlternateAdapter = {
   name: 'FakeAlternateAdapter',
-  forFeature: () => ({ module: class {} }),
-} as unknown as RepositoryModuleInterface;
+  register: () => ({
+    module: class {},
+    imports: [],
+    providers: [],
+    transactionFactories: [],
+  }),
+} as unknown as RepositoryAdapterInterface;
 
 describe('defineModuleResource', () => {
   it('returns a branded bundle with provided entities + module slice', () => {
@@ -92,8 +97,13 @@ describe('defineModuleResource', () => {
     it('preserves the explicit `{ key, entity }` form alongside shorthand', () => {
       const FakeAdapter = {
         name: 'X',
-        forFeature: () => ({ module: class {} }),
-      } as unknown as RepositoryModuleInterface;
+        register: () => ({
+          module: class {},
+          imports: [],
+          providers: [],
+          transactionFactories: [],
+        }),
+      } as unknown as RepositoryAdapterInterface;
       const bundle = defineModuleResource({
         entities: [
           UserEntity,
@@ -155,11 +165,13 @@ describe('buildAppRegistrationPlan with defineModuleResource', () => {
 
     const plan = buildAppRegistrationPlan({
       resources: [bundle],
-      repository: TypeOrmRepositoryModule,
+      repository: TypeOrmSqliteRepositoryModule,
     });
 
     expect(plan.entityRegistrations).toHaveLength(1);
-    expect(plan.entityRegistrations[0].module).toBe(TypeOrmRepositoryModule);
+    expect(plan.entityRegistrations[0].adapter).toBe(
+      TypeOrmSqliteRepositoryModule,
+    );
     expect(plan.entityRegistrations[0].entities).toEqual([
       { key: 'widget', entity: WidgetEntity },
     ]);
@@ -179,15 +191,15 @@ describe('buildAppRegistrationPlan with defineModuleResource', () => {
 
     const plan = buildAppRegistrationPlan({
       resources: [bundle],
-      repository: TypeOrmRepositoryModule,
+      repository: TypeOrmSqliteRepositoryModule,
     });
 
     expect(plan.entityRegistrations).toHaveLength(2);
     const root = plan.entityRegistrations.find(
-      (p) => p.module === TypeOrmRepositoryModule,
+      (p) => p.adapter === TypeOrmSqliteRepositoryModule,
     );
     const alternate = plan.entityRegistrations.find(
-      (p) => p.module === FakeAlternateAdapter,
+      (p) => p.adapter === FakeAlternateAdapter,
     );
     expect(root?.entities).toEqual([{ key: 'widget', entity: WidgetEntity }]);
     expect(alternate?.entities).toEqual([
@@ -232,7 +244,7 @@ describe('buildAppRegistrationPlan with defineModuleResource', () => {
 
     const plan = buildAppRegistrationPlan({
       resources: [bundle],
-      repository: TypeOrmRepositoryModule,
+      repository: TypeOrmSqliteRepositoryModule,
     });
 
     expect(plan.nestModules).toHaveLength(1);
@@ -254,7 +266,7 @@ describe('buildAppRegistrationPlan with defineModuleResource', () => {
     expect(() =>
       buildAppRegistrationPlan({
         resources: [a, b],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       }),
     ).toThrow(/registered twice/);
   });
@@ -282,7 +294,7 @@ describe('buildAppRegistrationPlan with defineModuleResource', () => {
     expect(() =>
       buildAppRegistrationPlan({
         resources: [pet, ownerFeature],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
       }),
     ).not.toThrow();
   });

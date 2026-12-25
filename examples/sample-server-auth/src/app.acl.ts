@@ -1,4 +1,4 @@
-import { AccessControl } from 'accesscontrol';
+import type { AccessGrants } from '@concepta/nestjs-access-control';
 
 /**
  * Application roles enum
@@ -22,43 +22,32 @@ export enum AppResource {
 
 const allResources = Object.values(AppResource);
 
+/** One rule per resource, granting `action` on each. */
+function onAllResources(action: string[]) {
+  return allResources.map((subject) => ({ action, subject }));
+}
+
 /**
- * Access Control Rules
- * Uses the accesscontrol library to define role-based permissions
- *
- * Pattern:
- * - .grant(role) - Grant permissions to a role
- * - .resource(resource) - Specify the resource
- * - .create() / .read() / .update() / .delete() - Specify actions
- *
- * @see https://www.npmjs.com/package/accesscontrol
+ * Access grants, keyed by actor: `role:<name>` for a signed-in user's
+ * role. A grant says the role may attempt the action; for record-level
+ * rules (a user acts on their own pets only) the route's
+ * `PetAccessQueryService` checks the record.
  */
-export const acRules: AccessControl = new AccessControl();
-
-// Admin role has full access to all resources
-acRules
-  .grant([AppRole.Admin])
-  .resource(allResources)
-  .createAny()
-  .readAny()
-  .updateAny()
-  .deleteAny();
-
-// Manager role can create, read, and update but CANNOT delete
-// This applies to pets, vaccinations, and appointments
-acRules
-  .grant([AppRole.Manager])
-  .resource(allResources)
-  .createAny()
-  .readAny()
-  .updateAny();
-
-// User role - can only access their own resources (ownership-based)
-// The PetAccessQueryService will verify ownership
-acRules
-  .grant([AppRole.User])
-  .resource(allResources)
-  .createOwn()
-  .readOwn()
-  .updateOwn()
-  .deleteOwn();
+export const acGrants: AccessGrants = {
+  // Admin has full access to all resources.
+  [`role:${AppRole.Admin}`]: onAllResources([
+    'create',
+    'read',
+    'update',
+    'delete',
+  ]),
+  // Manager can create, read and update, but CANNOT delete.
+  [`role:${AppRole.Manager}`]: onAllResources(['create', 'read', 'update']),
+  // User may act on pets; PetAccessQueryService limits it to their own.
+  [`role:${AppRole.User}`]: onAllResources([
+    'create',
+    'read',
+    'update',
+    'delete',
+  ]),
+};

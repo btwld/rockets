@@ -1,39 +1,70 @@
 import {
   AccessControlGrant,
   AccessControlQuery,
+  type CanAccess,
 } from '@concepta/nestjs-access-control';
 
 /**
  * The metadata keys upstream's ACL decorators write under.
  *
- * Nest's `SetMetadata` attaches the key it writes to as `KEY` on the
- * decorator it returns, and both upstream decorators are bare
- * `SetMetadata` calls — so `AccessControlGrant().KEY` IS the key, typed,
- * public, and drift-proof. An earlier revision derived the keys by
- * applying the decorators to a throwaway class and diffing
- * `Reflect.getMetadataKeys`; 75 lines doing what one property read does.
+ * Upstream exports neither key, and its decorators are no longer bare
+ * `SetMetadata` calls (they also attach `AccessControlGuard`), so they
+ * carry no `KEY`. Each key is derived by applying the decorator to a
+ * throwaway class and finding the one metadata entry whose value is the
+ * argument list the decorator was given. A spec pins the result.
  *
  * Resolved lazily and asserted loudly. Lazily, because this module is
  * reachable from the package's main barrel and a module-load throw would
  * break every consumer, including apps that never declared a policy.
  * Loudly, because the failure direction of a missing key is the one this
  * audit exists to remove: `readGrantField` would return `null` for every
- * route, `aclAction` would always be empty, and a policy declaring only
- * `requireAclQuery` would boot green while checking nothing.
+ * route, `aclAction` would always be empty, and `requireAcl` would refuse
+ * every route, or a policy declaring only `requireAclQuery` would boot
+ * green while checking nothing.
  */
 export function aclMetadataKeys(): { grant: string; query: string } {
-  const grant: unknown = AccessControlGrant().KEY;
-  const query: unknown = AccessControlQuery().KEY;
+  if (cached) return cached;
 
-  if (typeof grant !== 'string' || typeof query !== 'string') {
+  const grantArg = { resource: '__rockets_probe__', action: 'read' };
+  class QueryProbe implements CanAccess {
+    async canAccess(): Promise<boolean> {
+      return false;
+    }
+  }
+  const queryArg = { service: QueryProbe };
+
+  const grant = keyHolding(AccessControlGrant(grantArg), grantArg);
+  const query = keyHolding(AccessControlQuery(queryArg), queryArg);
+
+  if (grant === undefined || query === undefined) {
     throw new Error(
       'RouteAuditService: could not resolve the ACL metadata keys from ' +
-        '@concepta/nestjs-access-control — AccessControlGrant().KEY / ' +
-        'AccessControlQuery().KEY did not return strings. The upstream ' +
-        'decorator contract changed; the audit cannot read grants and ' +
-        'refuses to report every route as ungranted-by-default.',
+        '@concepta/nestjs-access-control — AccessControlGrant / ' +
+        'AccessControlQuery no longer record their arguments as class ' +
+        'metadata. The upstream decorator contract changed; the audit ' +
+        'cannot read grants and refuses to report every route as ' +
+        'ungranted-by-default.',
     );
   }
 
-  return { grant, query };
+  cached = { grant, query };
+  return cached;
+}
+
+let cached: { grant: string; query: string } | undefined;
+
+function keyHolding(
+  decorator: ClassDecorator,
+  argument: object,
+): string | undefined {
+  class Probe {}
+  decorator(Probe);
+  for (const key of Reflect.getOwnMetadataKeys(Probe)) {
+    if (typeof key !== 'string') continue;
+    const value: unknown = Reflect.getOwnMetadata(key, Probe);
+    if (Array.isArray(value) && value.length === 1 && value[0] === argument) {
+      return key;
+    }
+  }
+  return undefined;
 }

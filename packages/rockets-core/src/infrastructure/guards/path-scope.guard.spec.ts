@@ -20,7 +20,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { PathScopeGuard } from './path-scope.guard';
 import { EntityHook, PassthroughEntityHookBase } from '../hooks/entity-hook';
-import { ActorCtx } from '../interceptors/actor.overlay';
+import { ActorCtx } from '@concepta/nestjs-core';
 import {
   ROCKETS_ROW_SCOPE_TOKEN,
   type RocketsRowScopeResolver,
@@ -78,6 +78,7 @@ class FakeParentHook extends PassthroughEntityHookBase<FakeParent> {}
 
 function buildExecutionContext(req: unknown): ExecutionContext {
   return {
+    getType: () => 'http',
     switchToHttp: () => ({ getRequest: () => req }),
   } as unknown as ExecutionContext;
 }
@@ -213,7 +214,11 @@ describe('PathScopeGuard.canActivate', () => {
     expect(forwarded?.with(HooksCtx).hooks).toEqual([
       { hook: FakeParentHook, type: RepoHook.KEY },
     ]);
-    expect(forwarded?.with(ActorCtx)).toEqual({ id: 'u1', type: 'user' });
+    expect(forwarded?.with(ActorCtx)).toEqual({
+      kind: 'role' as const,
+      roles: [],
+      userId: 'u1',
+    });
     // Hooks may inspect columns the pk-only projection would omit.
     expect(repo.lastOptions?.select).toBeUndefined();
   });

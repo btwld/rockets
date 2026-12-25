@@ -4,6 +4,7 @@ import {
   AccessControlGrant,
   type CanAccess,
 } from '@concepta/nestjs-access-control';
+import { AccessControlExempt } from '../../access-control/access-control-exempt.decorator';
 import type {
   OperationAclConfig,
   ResourceAclAction,
@@ -14,45 +15,38 @@ import type { ResourceOperationName } from '../../../domain/interfaces/rockets-r
 import type { InternalOperationOverride } from './internal-operation.types';
 
 /**
- * Action each CRUD operation implies. `ReadMany` and `ReadOne` are the
- * same grant upstream (`AccessControlReadMany` and `AccessControlReadOne`
- * both emit `ActionEnum.READ`), so there is one row per action rather
- * than one per decorator.
+ * Action each CRUD operation implies, matching upstream's CRUD grant
+ * decorators (`AccessControlReadMany` and `AccessControlReadOne` both
+ * grant `read`; soft delete and restore have their own actions, so a
+ * role can archive without being able to destroy).
  */
 const OPERATION_ACTIONS: Readonly<
   Record<ResourceOperationName, ResourceAclAction>
 > = {
-  [Operation.List]: 'read',
-  [Operation.Read]: 'read',
-  [Operation.Create]: 'create',
-  [Operation.Update]: 'update',
-  [Operation.Replace]: 'update',
-  [Operation.Delete]: 'delete',
-  [Operation.SoftDelete]: 'delete',
-  [Operation.Restore]: 'delete',
-};
-
-const ACTION_ENUM: Readonly<Record<ResourceAclAction, ActionEnum>> = {
-  create: ActionEnum.CREATE,
-  read: ActionEnum.READ,
-  update: ActionEnum.UPDATE,
-  delete: ActionEnum.DELETE,
+  [Operation.List]: ActionEnum.READ,
+  [Operation.Read]: ActionEnum.READ,
+  [Operation.Create]: ActionEnum.CREATE,
+  [Operation.Update]: ActionEnum.UPDATE,
+  [Operation.Replace]: ActionEnum.UPDATE,
+  [Operation.Delete]: ActionEnum.DELETE,
+  [Operation.SoftDelete]: ActionEnum.SOFT_DELETE,
+  [Operation.Restore]: ActionEnum.RESTORE,
 };
 
 export interface OperationAclBinding {
-  /** Method decorator carrying the grant, or `undefined` when opted out. */
+  /**
+   * Method decorator for the route: the grant, `@AccessControlExempt`
+   * for `acl: false`, or `undefined` when the resource declares no `acl`.
+   */
   readonly grant: MethodDecorator | undefined;
   /**
    * The `CanAccess` service for this route: the operation's own when it
    * declared one, otherwise the resource-level default.
    *
-   * Resolved per route rather than split across class and method levels
-   * on purpose. Upstream merges query metadata with
-   * `getAllAndMerge([getClass(), getHandler()])` and then **breaks on
-   * the first service that returns `true`**, class-level first — so a
-   * class-level default plus a method-level "override" is an OR in which
-   * the permissive one wins, and an operation could never tighten. One
-   * entry per route is what makes the override real.
+   * Stamped per route rather than once on the class: upstream reads
+   * query metadata with `getAllAndOverride([handler, class])`, so a
+   * class-level default would be replaced wholesale by any route-level
+   * entry. One entry per route keeps what each route runs explicit.
    */
   readonly query: Type<CanAccess> | undefined;
 }
@@ -92,7 +86,12 @@ export function resolveOperationAcl(args: {
     // No grant AND no query: an ungranted route is unguarded by
     // declaration, and running the resource's `CanAccess` on it anyway
     // would suggest otherwise.
-    return { grant: undefined, query: undefined };
+    return {
+      grant: AccessControlExempt(
+        `${resourceKey}: operation "${label}" declares \`acl: false\``,
+      ),
+      query: undefined,
+    };
   }
 
   if (operationAcl !== undefined && resourceAcl === undefined) {
@@ -122,34 +121,22 @@ export function resolveOperationAcl(args: {
   return {
     grant: AccessControlGrant({
       resource: resourceAcl.resource,
-      action: ACTION_ENUM[action],
-    }) as MethodDecorator,
+      action,
+    }),
     query,
   };
 }
 
 /**
  * Everything the planner needs from one bundle: the `CanAccess` classes
- * to register, and the authenticated operations left without a grant.
+ * to register, and whether it declared `acl`.
  */
 export function buildAclPlan(args: {
   readonly resourceKey: string;
-  readonly isPublic: boolean;
   readonly resourceAcl: ResourceAclConfig | undefined;
-  readonly operations: readonly ResourceOperationName[];
-  readonly operationAcls: Readonly<
-    Partial<Record<ResourceOperationName, OperationAclConfig>>
-  >;
   readonly operationQueries: readonly Type<CanAccess>[];
 }): ResourceAclPlan {
-  const {
-    resourceKey,
-    isPublic,
-    resourceAcl,
-    operations,
-    operationAcls,
-    operationQueries,
-  } = args;
+  const { resourceKey, resourceAcl, operationQueries } = args;
 
   // Only what a route actually carries. The resource-level `query` is
   // stamped per route by `resolveOperationAcl`, so it is already in
@@ -157,19 +144,8 @@ export function buildAclPlan(args: {
   // `acl: false`, in which case registering it would be dead wiring.
   const queryServices = dedupe(operationQueries);
 
-  // A public resource documents no bearer auth; deny-by-omission is about
-  // routes an authenticated user reaches, so it does not apply there.
-  const ungrantedOperations =
-    isPublic || resourceAcl !== undefined
-      ? []
-      : operations.filter((op) => operationAcls[op] !== false);
-
   return {
     queryServices,
-    hasGrants:
-      resourceAcl !== undefined &&
-      operations.some((operation) => operationAcls[operation] !== false),
-    ungrantedOperations,
     declared: resourceAcl !== undefined,
     label: resourceKey,
   };

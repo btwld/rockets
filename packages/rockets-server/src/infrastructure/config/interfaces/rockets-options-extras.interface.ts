@@ -4,8 +4,7 @@ import type {
   AbstractUpsertUserMetadataHandler,
   AbstractGetUserMetadataHandler,
   AuthBootstrap,
-  RepositoryBootstrap,
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   ResourceInput,
   RocketsAccessControlConfig,
   RocketsRowScopeResolver,
@@ -35,21 +34,18 @@ export interface RocketsOptionsExtrasInterface
   userMetadata?: RocketsUserMetadataConfig;
 
   /**
-   * Default persistence adapter (e.g. `TypeOrmRepositoryModule`).
+   * Default persistence adapter (e.g. `defineTypeOrmRepository(...)`).
    *
    * Forwarded to `RocketsCoreModule` as the root adapter for every
-   * `defineResource()` / `defineModuleResource()` registration.
-   *
-   * Accepts a plain `RepositoryModuleInterface` (just `forFeature`) or a
-   * `RepositoryBootstrap` (also implements `forRoot(entities)`) — when a
-   * bootstrap-aware adapter is passed, core derives the entity list from
-   * `resources[]` + `userMetadata` and forwards it to `forRoot`, so the
-   * caller never lists entities twice.
+   * `defineResource()` / `defineModuleResource()` registration. Core
+   * derives the entity list from `resources[]` + `userMetadata` and hands
+   * it to the adapter's `register(entities)`, so the caller never lists
+   * entities twice.
    *
    * Omit when an upstream module (e.g. `rockets-server-auth`) already
    * registers all entities the app needs.
    */
-  repository?: RepositoryModuleInterface | RepositoryBootstrap;
+  repository?: RepositoryAdapterInterface;
 
   /**
    * Optional custom handler overrides for user metadata operations.
@@ -84,10 +80,9 @@ export interface RocketsOptionsExtrasInterface
    * those only exist in apps composed through THIS module, where the
    * consumer never touches `RocketsCoreModule.forRoot` directly.
    *
-   * `AuthServerGuard` and upstream `AccessControlGuard` are recognised
-   * automatically. Integration-owned authentication and authorization
-   * guards are contributed by their bootstrap or can be listed explicitly
-   * in `authGuards` / `aclGuards`.
+   * `AuthServerGuard` is recognised automatically. Integration-owned
+   * authentication guards are contributed by their bootstrap or can be
+   * listed explicitly in `authGuards`.
    *
    * Omitting it is not "no audit": core merges
    * `{ requireAuthGuard: true }` under whatever you pass. The pairing

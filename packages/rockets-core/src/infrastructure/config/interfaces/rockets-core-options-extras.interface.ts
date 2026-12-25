@@ -3,23 +3,23 @@ import type {
   AccessControlOptionsInterface,
   CanAccess,
 } from '@concepta/nestjs-access-control';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import type { ResourceInput } from '../../resource/aggregate-resources';
 import type { AuthBootstrap } from '../../../domain/interfaces/auth-bootstrap.interface';
 import type { RoutePolicy } from '../../audit/route-audit.types';
 import type { RocketsRowScopeResolver } from '../../interceptors/row-scope.overlay';
-import type { RepositoryBootstrap } from '../../../domain/interfaces/repository-bootstrap.interface';
 import type { RocketsUserMetadataConfig } from '../../../domain/interfaces/rockets-user-metadata-config.interface';
 import type { AbstractUpsertUserMetadataHandler } from '../../../application/commands/handlers/abstract-upsert-user-metadata.handler';
 import type { AbstractGetUserMetadataHandler } from '../../../application/queries/handlers/abstract-get-user-metadata.handler';
 
 /**
- * Opt-in access control configuration.
+ * Opt-in access control configuration: upstream's
+ * `AccessControlOptionsInterface` (`settings.grants`, `actorResolver`,
+ * `grantsProvider`, `authority`, `appFilter`) plus `imports` /
+ * `queryServices`, forwarded to `AccessControlModule.forRoot`.
  *
- * Extends the upstream `AccessControlOptionsInterface` (settings/rules,
- * service, appGuard, appFilter) with `imports` / `queryServices`, which are
- * forwarded to `AccessControlModule.forRoot` so route guards can resolve
- * domain `CanAccess` query services.
+ * `actorResolver` defaults to `rocketsActorResolver`: a role actor
+ * built from the authenticated user's `userRoles`.
  */
 export type RocketsAccessControlConfig = AccessControlOptionsInterface & {
   readonly imports?: DynamicModule['imports'];
@@ -30,29 +30,6 @@ export type RocketsAccessControlConfig = AccessControlOptionsInterface & {
    * providers).
    */
   readonly queryServices?: Provider<CanAccess>[];
-  /**
-   * Reject at boot any **generated** authenticated route that carries no
-   * ACL grant.
-   *
-   * Upstream's check-access handler returns `true` for a route with no
-   * grant metadata, so a forgotten decorator is an open route no test
-   * notices. Turning this on makes that a boot failure instead.
-   *
-   * **Scope.** Covers CRUD bundles (including sub-resources) and
-   * operation resources — everything the planner generates. Does NOT
-   * cover `defineModuleResource` controllers, hand-built
-   * `RocketsResourceConfig` entries, or controllers owned by other
-   * packages (`MeController`, the rockets-server-auth controllers). Those
-   * routes never reach the planner, so a passing boot is not a statement
-   * about them.
-   *
-   * Off by default. A hand-written `AccessControl*` entry in a bundle's
-   * `decorators` cannot be detected at plan time — the CRUD controller is
-   * built downstream, so the metadata does not exist yet. Apps that have
-   * migrated to `acl` should turn it on; apps still using manual grants
-   * must not.
-   */
-  readonly enforceGrants?: boolean;
 };
 
 export interface RocketsCoreOptionsExtrasInterface
@@ -70,22 +47,22 @@ export interface RocketsCoreOptionsExtrasInterface
    */
   readonly userMetadata?: RocketsUserMetadataConfig;
   /**
-   * Default persistence adapter (e.g. `TypeOrmRepositoryModule`).
+   * Default persistence adapter (e.g. `defineTypeOrmRepository(...)`).
    *
    * Every dynamic-repository registration contributed by `defineResource`
    * or `defineModuleResource` bundles flows through this adapter unless an
    * individual entry sets its own `repository` override.
    *
-   * When the value also implements {@link RepositoryBootstrap}, core
-   * additionally calls `repository.forRoot(entities)` with the union of
-   * every entity registered through `resources[]` and `userMetadata` —
-   * letting one factory own *both* the connection and the per-entity
-   * registration without leaking an ORM into core.
+   * Core registers every adapter in one `RepositoryModule.forRoot()`:
+   * each adapter's `register(entities)` receives the union of the rows
+   * `resources[]` and `userMetadata` route to it, so an adapter such as
+   * `defineTypeOrmRepository()` can own both the connection and the
+   * per-entity repositories without leaking an ORM into core.
    *
    * Omit when an upstream module (e.g. rockets-server-auth) already
    * registers all entities the app needs.
    */
-  readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;
+  readonly repository?: RepositoryAdapterInterface;
 
   readonly providers?: Provider[];
 

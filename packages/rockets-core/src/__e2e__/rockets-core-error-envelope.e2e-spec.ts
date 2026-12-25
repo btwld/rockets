@@ -36,7 +36,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { getDynamicRepositoryToken, Where } from '@concepta/nestjs-repository';
 import request from 'supertest';
 import { z } from 'zod';
@@ -285,7 +285,7 @@ async function bootstrap(
       RocketsCoreModule.forRoot({
         auth: defineAuthAdapter(StubAuthAdapter),
         providers: [StubAuthAdapter],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
         resources: [noteResource, zoteResource],
         global: true,
       }),
@@ -319,7 +319,7 @@ async function bootstrapWithoutFilter(): Promise<INestApplication> {
       RocketsCoreModule.forRoot({
         auth: defineAuthAdapter(StubAuthAdapter),
         providers: [StubAuthAdapter],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
         resources: [noteResource, zoteResource],
         global: true,
       }),

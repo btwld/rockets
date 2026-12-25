@@ -9,18 +9,18 @@ import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import type { OpenAPIObject } from '@nestjs/swagger';
 import request from 'supertest';
 import { z } from 'zod';
-import {
-  ExceptionsFilter,
-  RocketsModule,
-} from '@concepta/rockets';
+import { ExceptionsFilter, RocketsModule } from '@concepta/rockets';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import type {
-  RocketsRepositoryModuleInterface,
+  RocketsRepositoryAdapterInterface,
   SchemaEntityCompiler,
   SchemaEntityCompilerOptions,
 } from '@concepta/rockets';
 import { CrudAdapter, CrudCreateCommand } from '@concepta/nestjs-crud';
-import { CrudCommandHandlerBase, InjectCrudAdapter } from '@concepta/rockets-core';
+import {
+  CrudCommandHandlerBase,
+  InjectCrudAdapter,
+} from '@concepta/rockets-core';
 import {
   InjectDynamicRepository,
   RepositoryInterface,
@@ -28,7 +28,11 @@ import {
 import { userMetadataConfig } from '../src/user-metadata.schema';
 import { defineSampleAuth, sampleAuthUserResource } from '../src/auth';
 import { createSampleServerOpenApiDocument } from '../src/swagger/create-openapi-document';
-import { rocketsEntityMeta, rocketsFieldMeta, f } from '@concepta/rockets-core/zod';
+import {
+  rocketsEntityMeta,
+  rocketsFieldMeta,
+  f,
+} from '@concepta/rockets-core/zod';
 import { typeOrmZodEntityCompiler } from '@concepta/rockets-repository-typeorm/zod';
 import { zodResource } from '../src/zod-bindings';
 
@@ -253,8 +257,12 @@ describe('zod full defineResource coverage (e2e)', () => {
     });
 
     it('response components are fail-closed (additionalProperties: false)', () => {
-      expect(schemaOf('ProductzfcResponseDto').additionalProperties).toBe(false);
-      expect(schemaOf('CategoryzfcResponseDto').additionalProperties).toBe(false);
+      expect(schemaOf('ProductzfcResponseDto').additionalProperties).toBe(
+        false,
+      );
+      expect(schemaOf('CategoryzfcResponseDto').additionalProperties).toBe(
+        false,
+      );
     });
   });
 
@@ -310,17 +318,24 @@ describe('zod full defineResource coverage (e2e)', () => {
     });
 
     it('repository.entityCompiler (adapter-owned) wins over the app default', () => {
-      const seen: Array<{ schema: unknown; options: SchemaEntityCompilerOptions }> =
-        [];
+      const seen: Array<{
+        schema: unknown;
+        options: SchemaEntityCompilerOptions;
+      }> = [];
       const customCompiler: SchemaEntityCompiler = {
         compileEntity(schema, options) {
           seen.push({ schema, options });
           return typeOrmZodEntityCompiler.compileEntity(schema, options);
         },
       };
-      const probeAdapter: RocketsRepositoryModuleInterface = {
+      const probeAdapter: RocketsRepositoryAdapterInterface = {
         name: 'ProbeAdapter',
-        forFeature: () => ({ module: class ProbeModule {} }),
+        register: () => ({
+          module: class ProbeModule {},
+          imports: [],
+          providers: [],
+          transactionFactories: [],
+        }),
         entityCompiler: customCompiler,
       };
 
