@@ -1148,7 +1148,10 @@ For the same reason, a **client disconnect does not short-circuit a
 cooperative handler can stop its own work, but the route does not settle
 early: returning on the disconnect would commit half a unit of work
 durably. The handler runs to completion and the transaction settles on
-its own terms. Non-transactional operations short-circuit as described
+its own terms. The same applies to a record action that holds the write
+guard of a shared SQLite connection (any non-GET action, and a GET with
+`Transactional()`), since its handler may own a transaction. Other
+non-transactional operations short-circuit as described
 above.
 
 The 504 body says only `Request exceeded its deadline` — it names

@@ -76,6 +76,7 @@ import {
   unwrapToHttpException,
 } from '../../filters/exceptions.filter';
 import { getHandlerClass, isHandlerFunction } from './is-handler-class';
+import { holdsWriteGuard } from '../define-resource/record-write-contract';
 
 const logger = new Logger('OperationResource');
 const SWAGGER_API_SECURITY_METADATA = 'swagger/apiSecurity';
@@ -876,7 +877,9 @@ function attachOperationMethod(
       operation.deadlineMs,
       request,
       label,
-      settleOnAbort,
+      // A guarded handler may still own a transaction on a shared
+      // connection, and the guard clears when the route settles.
+      settleOnAbort && !holdsWriteGuard(request),
     );
 
     const ctx: OperationContext<unknown, object> = {

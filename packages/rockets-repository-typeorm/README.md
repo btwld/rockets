@@ -277,6 +277,29 @@ that omits `ctx` runs outside it — and with entity hooks disabled. The full
 seam, including how to reach the driver's `EntityManager`, is
 [CONFIGURATION §8a](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md#8a-ctx-and-transactions--the-seam-you-must-not-miss-issue-60).
 
+**SQLite limit.** A SQLite connection has a single query runner, so every
+request shares it, along with any transaction open on it. A rollback in
+one request can discard a write another request made while that
+transaction was open. The same applies to a commit, which can make the
+other request's write permanent. Transactions here are not atomic across
+concurrent requests.
+
+`defineTypeOrmRepository` sets `sharedConnection` for SQLite-family
+drivers. Generated create, update and delete routes of `defineResource`
+records run one at a time per store in each app. Non-GET custom actions
+on those records use the same guard. An overlapping write returns 409
+before its handler runs. Retry once the first request's handler and
+transaction settle, which can be after a timeout interceptor answers it.
+
+The guard follows the record's store. Concurrent writes from standalone
+actions or actions on a different store that also use this connection
+are unsupported. The host must serialize those requests with record
+writes until each handler settles. The same applies to `zodResource`,
+class CRUD and auth routes, direct repository calls and reads that must
+avoid uncommitted rows. The class `TypeOrmRepositoryModule` sets no
+`sharedConnection`. Use a database with a connection pool where requests
+overlap.
+
 ### Diagnose "could not find DataSource element"
 
 `@nestjs/typeorm` uses the `DataSource` **class object** as its DI token, so
@@ -313,6 +336,20 @@ entry, or a pnpm `resolutions` entry.
 
 Returns a `RepositoryBootstrap` — pass it as `repository` to
 `RocketsCoreModule.forRoot`, `RocketsModule.forRoot`, or `createServer`.
+It also reports `storedFields` from TypeORM's own entity metadata, read
+from this connection's DataSource at boot. A `defineResource` record over a
+mapped class fails at boot in these cases. A create input is not saved on
+insert. An update input is not saved on update. A required output is not
+loaded by a plain read and is not a class getter. TypeORM would otherwise
+drop that input without an error, or fail the read with a 500. Fields are
+top-level properties. An embedded object is one field, such as `address`,
+never its leaf columns such as `city`. Column `insert: false`,
+`update: false` and `select: false` apply. A relation is writable when its
+side owns the key or cascades the write. An inverse side is also writable
+unless it sets `persistence: false`, because TypeORM links existing rows
+through it. A relation is readable only when eager. The
+class `TypeOrmRepositoryModule` reports no fields, so its records skip this
+check.
 
 ### Helpers
 

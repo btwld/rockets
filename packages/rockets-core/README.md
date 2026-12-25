@@ -358,13 +358,58 @@ one generated operation in a record resource.
   `id` and the owner column. The explicit `output` lists public fields, so
   the stored `ownerId` above stays off the wire, even from a strict output.
   For a Zod row, app assembly rejects an input field or required
-  output field that the row does not store. A mapped class is not checked
-  because decorators cannot prove that a field is unmapped. To derive a
+  output field that the row does not store. Decorators cannot prove that a
+  class field is unmapped. A mapped class is therefore checked at boot,
+  against the `storedFields` its repository reports, as
+  `defineTypeOrmRepository` does. Each create or update input must be a
+  top-level property that operation saves. Each required output must be
+  loaded by a read, or be a class getter. Stores without a fixed mapping
+  report no fields and skip the check. To derive a
   field, make the output a `z.preprocess` that receives the stored row.
   Rockets names the OpenAPI components, including `TaskResponseDto`,
   `TaskResponseDtoPaginatedDto` and `TaskCreateInputDto`. The
   `RecordResource` result retains `tasks.key`, `tasks.entity` and
   `tasks.output`.
+- **Stored values**. A SQL store saves an omitted optional field as NULL.
+  The output treats that NULL as absent when it declares the field optional
+  and its type is a string, number, boolean, bigint, date, enum, non-null
+  literal, object, array, tuple or record, or a union of these. A
+  transform on one of them counts too, such as
+  `z.string().transform(trim).optional()`.
+  This applies to create, read, list and edit responses. Any other field,
+  such as a `.nullable()`, `.nullish()`, coerced or `z.preprocess` one,
+  keeps its `null`. A
+  `z.preprocess` output receives the stored row unchanged, and its declared
+  object applies the same rule.
+- **Saved rows**. Generated create and update run in a transaction. The
+  saved row includes repository ids and defaults and, for an edit, the
+  stored fields the request left out. Before commit, Rockets validates it
+  against `output`. A row that breaks a constraint returns 400 and the
+  write rolls back, so the stored row stays unchanged. Output transforms
+  and checks run once per response. A resource-level `Transactional()`
+  keeps its timeout on these writes, counted from input validation to the
+  output check. A write that exceeds it returns 500 at once and rolls back
+  when its handler settles. A handler that hangs keeps its transaction and
+  its connection open until then. With `readOnly: true`
+  the resource fails at boot, because a generated write, a delete
+  included, could never commit. The record's repository must provide
+  transactions, as TypeORM and Firestore do. A store without them fails at
+  boot while it holds a
+  record with create or update. On SQLite, every
+  request shares one query runner and its open transaction. A rollback can
+  discard a write that an overlapping request made. On a store that sets
+  `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
+  generated create, update and delete share one guard with non-GET actions
+  declared on records using that store, and with any of their routes that
+  open a transaction, a GET with `Transactional()` included. An overlapping
+  write returns 409 before its handler runs. The guard stays in place until
+  the first
+  request's handler and transaction settle, even if a timeout interceptor
+  has already answered it. Retry after that. The guard
+  treats even a POST preview as a possible write. Standalone actions have
+  no associated store. If they write to the same SQLite connection, the
+  host must serialize them with the other requests on that connection.
+  See the `@concepta/rockets-repository-typeorm` README.
 - **Actions**. Declare a method, output object and handler for each action.
   Input comes from the query for GET and DELETE and the body for POST,
   PUT and PATCH. The operation key is the default path. Supply `path` to

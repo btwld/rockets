@@ -55,7 +55,7 @@
         "name": "AppRegistrationPlan",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n}"
+        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly rollbackWrites: ReadonlyMap<string, string>;\n}"
       },
       {
         "name": "AuthAdapterInterface",
@@ -427,7 +427,7 @@
         "name": "RocketsRepositoryModuleInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly storedFields?: RepositoryStoredFieldsSource;\n    readonly sharedConnection?: boolean;\n}"
       },
       {
         "name": "RocketsResourceDefinition",
@@ -2239,7 +2239,7 @@
         "name": "AppRegistrationPlan",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n}"
+        "signature": "export interface AppRegistrationPlan {\n    readonly crudResources: ReadonlyArray<RocketsResourceConfig>;\n    readonly entityRegistrations: ReadonlyArray<RepositoryPersistenceConfig>;\n    readonly nestModules: ReadonlyArray<DynamicModule>;\n    readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;\n    readonly rollbackWrites: ReadonlyMap<string, string>;\n}"
       },
       {
         "name": "AuthAdapterInterface",
@@ -2908,6 +2908,18 @@
         "signature": "export type RepositoryPersistenceConfig = Parameters<typeof RepositoryModule.forFeature>[0];"
       },
       {
+        "name": "RepositoryStoredFields",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RepositoryStoredFields {\n    readonly insert: ReadonlySet<string>;\n    readonly update: ReadonlySet<string>;\n    readonly select: ReadonlySet<string>;\n}"
+      },
+      {
+        "name": "RepositoryStoredFieldsSource",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface RepositoryStoredFieldsSource {\n    readonly inject: ReadonlyArray<InjectionToken>;\n    resolve(entity: Type<PlainLiteralObject>, ...dependencies: unknown[]): RepositoryStoredFields;\n}"
+      },
+      {
         "name": "ResourceAclAction",
         "kind": "type",
         "runtime": false,
@@ -3061,7 +3073,7 @@
         "name": "RocketsRepositoryModuleInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly storedFields?: RepositoryStoredFieldsSource;\n    readonly sharedConnection?: boolean;\n}"
       },
       {
         "name": "RocketsResourceConfig",
@@ -6634,6 +6646,34 @@
         ]
       },
       {
+        "name": "RepositoryStoredFields",
+        "kind": "interface",
+        "signature": "export interface RepositoryStoredFields {\n    readonly insert: ReadonlySet<string>;\n    readonly update: ReadonlySet<string>;\n    readonly select: ReadonlySet<string>;\n}",
+        "referencedBy": [
+          "ZodModuleResourceEntityDefinition",
+          "ZodResourceDefinition",
+          "ZodSubResourceDefinition",
+          "ZodUserMetadataOptions",
+          "bindZodResources",
+          "defineZodUserMetadata",
+          "zodSubResource"
+        ]
+      },
+      {
+        "name": "RepositoryStoredFieldsSource",
+        "kind": "interface",
+        "signature": "export interface RepositoryStoredFieldsSource {\n    readonly inject: ReadonlyArray<InjectionToken>;\n    resolve(entity: Type<PlainLiteralObject>, ...dependencies: unknown[]): RepositoryStoredFields;\n}",
+        "referencedBy": [
+          "ZodModuleResourceEntityDefinition",
+          "ZodResourceDefinition",
+          "ZodSubResourceDefinition",
+          "ZodUserMetadataOptions",
+          "bindZodResources",
+          "defineZodUserMetadata",
+          "zodSubResource"
+        ]
+      },
+      {
         "name": "ResourceAclAction",
         "kind": "type",
         "signature": "export type ResourceAclAction = 'create' | 'read' | 'update' | 'delete';",
@@ -6804,7 +6844,7 @@
       {
         "name": "RocketsRepositoryModuleInterface",
         "kind": "interface",
-        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}",
+        "signature": "export interface RocketsRepositoryModuleInterface extends RepositoryModuleInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    readonly storedFields?: RepositoryStoredFieldsSource;\n    readonly sharedConnection?: boolean;\n}",
         "referencedBy": [
           "ZodModuleResourceEntityDefinition",
           "ZodResourceDefinition",

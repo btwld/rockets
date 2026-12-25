@@ -386,6 +386,8 @@ export type {
   CrudCommandInterface,
   CrudQueryInterface,
   ErrorDetails,
+  RepositoryStoredFields,
+  RepositoryStoredFieldsSource,
   RocketsRepositoryModuleInterface,
   SchemaEntityCompiler,
   SchemaEntityCompilerOptions,
