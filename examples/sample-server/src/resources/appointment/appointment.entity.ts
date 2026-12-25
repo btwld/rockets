@@ -3,7 +3,7 @@ import { f, rocketsFieldMeta, WireRow, SchemaPersistenceRow } from '@concepta/ro
 import { compileZodEntity } from '../../zod-bindings';
 import { ReminderEntity } from './reminder.schema';
 
-/** Wire-shape mirror for the eager `reminders` relation (no schema import — breaks the appointment ↔ reminder inference cycle). */
+/** Wire-shape mirror for the joined `reminders` relation (no schema import — breaks the appointment ↔ reminder inference cycle). */
 const reminderRelationElement = z.object({
   id: z.uuid(),
   appointmentId: z.uuid(),
@@ -48,7 +48,6 @@ export const appointmentSchema = z.object({
   reminders: f.hasMany(reminderRelationElement, {
     target: (): unknown => ReminderEntity,
     mappedBy: 'appointmentId',
-    eager: true,
   }),
 });
 
@@ -58,5 +57,5 @@ export const AppointmentEntity = compileZodEntity(appointmentSchema, {
 });
 /** OpenAPI / request wire shape. */
 export type Appointment = WireRow<typeof appointmentSchema>;
-/** Loaded persistence row (`Date` columns, eager relations). */
+/** Loaded persistence row (`Date` columns, joined relations). */
 export type AppointmentRow = SchemaPersistenceRow<typeof appointmentSchema>;

@@ -28,6 +28,36 @@
   `resolve: (actor) => …` to `resolve: ({ scope, actor }) => …`, and
   `getActor(ctx)?.metadata?.x` to `getRowScope(ctx).x`.
 
+- **Breaking:** relations load through explicit joins, never eagerly.
+  - Removed: `RocketsRelationFieldMeta.eager`.
+  - `expose: true` implies `include: 'default'`, so list and read join the
+    relation; `expose` with `include: 'never'` throws at definition time.
+    The exposed target must be a registered entity.
+  - A resource that joins relations re-reads its update and replace
+    results with those joins. A repository may answer a write with a row
+    it re-read without relations, as TypeORM does; the exposed relation
+    then went missing from the response. The re-read costs one query per
+    write, runs the entity's read hooks again, and runs before the
+    resource's own after-write hooks. It is skipped when the store cannot
+    join (Firestore, or only federated relations). Soft delete and restore
+    responses are not re-read and can still omit relations.
+  - Reloads look the row up by its primary key columns, not only `id`.
+  - `AfterCreateReloadHook.for(entity, joins?)` reloads with the joins;
+    `reloadAfterCreate` passes the sub-resource's own.
+  - `PathScopeGuard` reads a hooked parent with the parent's joins, so
+    its hooks see the same row the parent's read returns.
+
+  Drop `eager` from relation meta, and from `@ManyToOne` / `@OneToMany`
+  options in hand-written entities, and declare the relation on the
+  resource instead. A computed field that reads two relations deep needs a
+  read hook that loads the second level; see the sample's
+  `PetTagsLoadHook`.
+
+- **Fixed:** `EntityHookBase.afterFindAndCount` and the `defineHook`
+  `afterFindAndCount` take and return `[rows, total]`, the tuple the
+  repository passes. The `{ data, total }` type never matched it, so a
+  hook written against the type read `undefined`.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Security

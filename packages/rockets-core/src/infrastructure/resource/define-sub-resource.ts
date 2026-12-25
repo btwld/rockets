@@ -61,13 +61,13 @@ export interface RocketsSubResourceInput<E extends PlainLiteralObject>
    */
   readonly scope?: boolean;
   /**
-   * Enable the auto-injected `AfterCreateReloadHook` so eager relations
-   * declared on the sub-entity land on the create response. Off by
+   * Enable the auto-injected `AfterCreateReloadHook` so the relations the
+   * sub-resource's list/read joins land on the create response. Off by
    * default to avoid an extra DB round-trip on every create — and
    * because the reload behaviour is adapter-specific (TypeORM's
-   * `save()` omits eager loads; other adapters may not).
+   * `save()` returns columns only; other adapters may not).
    *
-   * Turn on when the sub has eager relations the consumer depends on.
+   * Turn on when the create response must carry joined relations.
    */
   readonly reloadAfterCreate?: boolean;
 }
@@ -92,7 +92,7 @@ export interface RocketsSubResourceInput<E extends PlainLiteralObject>
  *   key: 'petTag',
  *   entity: PetTagEntity,
  *   segment: 'tags',                     // /pets/:petId/tags
- *   reloadAfterCreate: true,             // opt-in eager reload
+ *   reloadAfterCreate: true,             // opt-in reload with joins
  *   operations: {
  *     list:   { output: PetTagDto },
  *     create: { input: PetTagCreateDto, output: PetTagDto },

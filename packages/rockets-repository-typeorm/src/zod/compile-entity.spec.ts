@@ -132,9 +132,12 @@ describe('compileEntity', () => {
     expect(
       columnsFor(GroupEntity).some((c) => c.propertyName === 'leaves'),
     ).toBe(false);
-    expect(
-      relationsFor(GroupEntity).some((r) => r.propertyName === 'leaves'),
-    ).toBe(true);
+    const leaves = relationsFor(GroupEntity).find(
+      (r) => r.propertyName === 'leaves',
+    );
+    expect(leaves).toBeDefined();
+    // An exposed relation loads through an explicit join, never eagerly.
+    expect(leaves?.options.eager).toBeUndefined();
     expect(LeafEntity.name).toBe('CompileLeafEntity');
   });
 

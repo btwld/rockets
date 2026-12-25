@@ -30,6 +30,8 @@ import {
   defaultTagFromKey,
 } from './defaults';
 import { validateDefinition } from './validate-definition';
+import { Operation } from '@concepta/nestjs-core';
+import { AfterUpdateReloadHook } from '../../hooks/after-update-reload.hook';
 import { resolveRelations } from './resolve-relations';
 import { normalizeOperationsInput } from './normalize-operations';
 import { buildResponse } from './build-response';
@@ -156,9 +158,23 @@ export function defineResource<E extends PlainLiteralObject>(
   const dto = normalized.dto;
   const handlers = normalized.handlers;
   const operationOverrides = normalized.operationOverrides;
-  const hooks = hooksInput;
-
   const relations = resolveRelations(key, entity, relationsInput);
+  const controllerJoins = buildControllerJoins(relations);
+
+  // A repository may answer an update with a row re-read without its
+  // relations, so a resource that joins relations re-reads its update
+  // and replace results with those joins. The reload runs first, so the
+  // resource's own after-write hooks see, and keep, the reloaded row.
+  const reloadsWrites =
+    controllerJoins !== undefined &&
+    (operations.includes(Operation.Update) ||
+      operations.includes(Operation.Replace));
+  const hooks = reloadsWrites
+    ? [
+        AfterUpdateReloadHook.for(entity, key, controllerJoins),
+        ...(hooksInput ?? []),
+      ]
+    : hooksInput;
 
   const bearerAuth = !isPublic;
   const response = buildResponse(key, dto, undefined);
@@ -210,8 +226,6 @@ export function defineResource<E extends PlainLiteralObject>(
         ? false
         : { ...rocketsSchemaValidation, ...controllerRequest?.validation },
   };
-
-  const controllerJoins = buildControllerJoins(relations);
 
   // Access control is materialised here rather than inside
   // `buildOperation` so the collected `CanAccess` services can travel on
@@ -287,8 +301,9 @@ export function defineResource<E extends PlainLiteralObject>(
         parentPath: path,
         parentTags: tags,
         parentPersistenceModule: repository,
-        parentHooks: hooks,
+        parentHooks: hooksInput,
         parentPrimaryParam: primaryParamName(controllerRequest),
+        parentJoins: controllerJoins ?? [],
         segment,
         sub,
       });

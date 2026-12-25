@@ -40,6 +40,7 @@ export class PetTagTagIdExistsHook extends PassthroughEntityHookBase<PlainLitera
 
     const existing = await this.tagRepo.findOne({
       where: Where.eq<Tag>('id', tagId),
+      ctx,
     });
 
     if (!existing) {

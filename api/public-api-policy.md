@@ -106,6 +106,18 @@ consumer-migration obligations below apply from 1.0 onward.
   attach it themselves. All of these stay core-only; `@concepta/rockets` does
   not widen. The steps are in the root `CHANGELOG.md`.
 
+- Relations are never eager. `RocketsRelationFieldMeta.eager` is removed
+  without an alias: upstream's repositories stop loading eager relations, so
+  an eager relation would leave an optional response field silently empty.
+  `expose: true` now implies `include: 'default'` and rejects
+  `include: 'never'`. A resource that joins relations re-reads update and
+  replace results before its own hooks run: one more query per write, and
+  read hooks run again. `AfterCreateReloadHook.for` and `PathScopeGuard.for`
+  gain an optional trailing `joins` / `parentJoins`, so existing calls still
+  type-check. `EntityHookBase.afterFindAndCount` and its `defineHook`
+  counterpart take and return `[rows, total]`, the tuple the repository
+  passes at runtime; the `{ data, total }` type never matched it.
+
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,
   `whitelistedFromDto`, `compileDtoClass` / `namedZodDto`, `MeController`, the

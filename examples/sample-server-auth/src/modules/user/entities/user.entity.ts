@@ -51,12 +51,9 @@ export class UserEntity extends AuditedSqliteEntity {
 
   @OneToOne(() => UserMetadataEntity, (userMetadata) => userMetadata.user, {
     cascade: true,
-    eager: true,
   })
   userMetadata?: UserMetadataEntity;
 
-  @OneToMany(() => UserRoleEntity, (userRole) => userRole.user, {
-    eager: true,
-  })
+  @OneToMany(() => UserRoleEntity, (userRole) => userRole.user)
   userRoles?: UserRoleEntity[];
 }

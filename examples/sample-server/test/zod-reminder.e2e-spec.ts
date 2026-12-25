@@ -18,7 +18,7 @@ import { createSampleServerOpenApiDocument } from '../src/swagger/create-openapi
  *
  * - `appointmentId` relation meta with an ENTITY-CLASS target: the
  *   generated entity carries the FK column + `@ManyToOne(Appointment)`,
- *   and the appointment side still eager-loads `reminders` through it.
+ *   and the appointment side still joins `reminders` through it.
  * - The generated `ReminderResponseDto` schema serves BOTH `/reminders`
  *   routes and the nested array inside `AppointmentResponseDto` ($ref,
  *   single component).

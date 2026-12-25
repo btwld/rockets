@@ -5,7 +5,10 @@ import type {
   CrudParamOptionInterface,
   CrudRequestConfig,
 } from '@concepta/nestjs-crud';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type {
+  JoinClause,
+  RepositoryModuleInterface,
+} from '@concepta/nestjs-repository';
 import type {
   RocketsResourceDefinition,
   RocketsSubResourceDefinition,
@@ -17,7 +20,9 @@ import { defaultParentParam } from '../define-sub-resource';
 import { PathScopeHook } from '../../hooks/path-scope.hook';
 import { PathScopeGuard } from '../../guards/path-scope.guard';
 import { AfterCreateReloadHook } from '../../hooks/after-create-reload.hook';
+import { buildControllerJoins } from './build-controller';
 import { defineResource } from './define-resource';
+import { resolveRelations } from './resolve-relations';
 
 export function materialiseSubResource(args: {
   readonly parentKey: string;
@@ -38,6 +43,8 @@ export function materialiseSubResource(args: {
    * parent hook reading `params.<primary>` sees the row being looked up.
    */
   readonly parentPrimaryParam: string;
+  /** The parent's list/read joins, for the guard's full-row lookup. */
+  readonly parentJoins: readonly JoinClause[];
   readonly segment: string;
   readonly sub: RocketsSubResourceDefinition;
 }): CrudResource {
@@ -48,6 +55,7 @@ export function materialiseSubResource(args: {
     parentPersistenceModule,
     parentHooks,
     parentPrimaryParam,
+    parentJoins,
     segment,
     sub,
   } = args;
@@ -151,8 +159,14 @@ export function materialiseSubResource(args: {
     ? PathScopeHook.for(def.entity, parentParam, parentForeignKey)
     : undefined;
 
+  // The create response carries what the child's own read joins.
   const ReloadHook = sub.reloadAfterCreate
-    ? AfterCreateReloadHook.for(def.entity)
+    ? AfterCreateReloadHook.for(
+        def.entity,
+        buildControllerJoins(
+          resolveRelations(segment, def.entity, def.relations),
+        ) ?? [],
+      )
     : undefined;
 
   const composedHooks = [
@@ -175,6 +189,7 @@ export function materialiseSubResource(args: {
     parentHooks ?? [],
     sub.parentSelect,
     parentPrimaryParam,
+    parentJoins,
   );
 
   const composedDecorators: readonly ClassDecorator[] = [

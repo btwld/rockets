@@ -1094,8 +1094,8 @@ Rules worth knowing:
 | `db.unique` / `db.index` | column / class decorators | — | pet `uniqueRef` |
 | `db.column` | raw TypeORM override | — | `zod-full-coverage` decimal/json |
 | `rocketsEntityMeta.unique` / `indexes` | composite constraints | — | pet-tag, full-coverage |
-| `relation.manyToOne` | FK + `@JoinColumn` | expose nested | zod-library author/book |
-| `relation.hasMany` | `@OneToMany`, no column | expose array | full-coverage, pet |
+| `relation.manyToOne` | FK + `@JoinColumn` | expose nested, joined | zod-library author/book |
+| `relation.hasMany` | `@OneToMany`, no column | expose array, joined | full-coverage, pet |
 | `relation.shape` | — | classic entity expose | pet vaccinations |
 | `dto.create/update/response` | — | projection | zod-library |
 | `compute` | skipped (no column) | response only | pet `tags` |
@@ -1103,6 +1103,20 @@ Rules worth knowing:
 
 Unsupported without `db.column`: arbitrary zod types (record, union, …).
 Many-to-many: junction sub-resource + two FKs — no `@ManyToMany`.
+
+Relations are never eager. `expose: true` implies `include: 'default'`:
+list and read join the relation, and `include: 'never'` with `expose` is
+rejected at definition time. The exposed target's entity must be
+registered (by a resource or a module resource), or the boot fails. A
+resource that joins relations re-reads its update and replace results
+with those joins, before its own hooks run, since a repository may answer
+a write with a row it re-read without relations. The re-read is skipped
+when the store cannot join, as on Firestore. Create does the same with
+`reloadAfterCreate` on a sub-resource; soft delete and restore responses
+are not re-read. A join reaches one
+level: a computed field that reads two relations deep, such as the pet's
+`tags` over `petTags[].tag`, needs a read hook that loads the second
+level in one query and forwards `ctx`.
 
 #### Response exposure is opt-in (secrets are explicit)
 
@@ -1511,7 +1525,7 @@ stop, throw.
 | `OwnerStampHook.for(Entity, column?)`                   | Stamp `userId` on create/update.                                       |
 | `defineHook(Entity, fns)`                               | Functional entity hook (lifecycle fns + `tools.repo` / `tools.actor`). |
 | `OwnerScopeHook.for(Entity, column?)`                   | Filter list/read/update/delete by `userId`.                            |
-| `AfterCreateReloadHook.for(Entity)`                     | Reload an entity after create (for eager relations).                   |
+| `AfterCreateReloadHook.for(Entity, joins?)`             | Reload an entity after create, with the joins its read applies.        |
 | `PathScopeHook.for(Entity, paramName, fkColumn)`        | Filter sub-resource by parent URL param.                               |
 | `PathScopeGuard.for(paramName, parentKey, ownerColumn)` | Verify actor owns the parent.                                          |
 | `AuthServerGuard`                                       | Bearer-token / multi-adapter guard. Opt-in via `APP_GUARD`.            |

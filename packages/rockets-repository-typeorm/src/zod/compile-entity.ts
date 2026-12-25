@@ -220,7 +220,6 @@ function compileRelation(
 ): void {
   const { relation, nullable, index, path } = options;
   const kind = relation.kind ?? 'manyToOne';
-  const eager = relation.eager ?? relation.expose === true;
 
   if (kind === 'hasMany') {
     if (!(base instanceof z.ZodArray)) {
@@ -244,7 +243,6 @@ function compileRelation(
     OneToMany(
       () => resolveRelationTarget(relation.target, path),
       (child: PlainLiteralObject) => child[inverseProperty],
-      { eager },
     )(proto, key);
     return;
   }
@@ -263,7 +261,6 @@ function compileRelation(
 
   const property = relationPropertyFor(key, relation, path);
   const relationOptions = {
-    eager,
     ...(relation.onDelete !== undefined ? { onDelete: relation.onDelete } : {}),
   };
   const targetThunk = (): Type<PlainLiteralObject> =>

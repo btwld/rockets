@@ -132,7 +132,7 @@ describe('PassthroughEntityHookBase', () => {
     const single: Widget | null = { id: '1', name: 'A' };
     expect(hook.afterFindOne(single)).toBe(single);
 
-    const list = { data: [single], total: 1 };
+    const list: [Widget[], number] = [[{ id: '1', name: 'A' }], 1];
     expect(hook.afterFindAndCount(list)).toBe(list);
   });
 });
