@@ -110,7 +110,9 @@ consumer-migration obligations below apply from 1.0 onward.
   without an alias: upstream's repositories stop loading eager relations, so
   an eager relation would leave an optional response field silently empty.
   `expose: true` now implies `include: 'default'` and rejects
-  `include: 'never'`. `AfterCreateReloadHook.for` and `PathScopeGuard.for`
+  `include: 'never'`. A resource that joins relations re-reads update and
+  replace results before its own hooks run: one more query per write, and
+  read hooks run again. `AfterCreateReloadHook.for` and `PathScopeGuard.for`
   gain an optional trailing `joins` / `parentJoins`, so existing calls still
   type-check. `EntityHookBase.afterFindAndCount` and its `defineHook`
   counterpart take and return `[rows, total]`, the tuple the repository

@@ -3,6 +3,7 @@ import {
   type JoinClause,
   type RepositoryInterface,
   Where,
+  type WhereClause,
 } from '@concepta/nestjs-repository';
 
 import {
@@ -14,9 +15,28 @@ import { deriveEntityKey } from '../../common';
 import { InjectDynamicRepository } from '../../common';
 
 /**
- * Re-reads `row` by its `id` with `joins` and copies the read view onto
- * it, keeping the caller's object identity. Shared by the create and
- * update reload hooks.
+ * The joins a single-row read can load on `repo`: relations its metadata
+ * declares and does not federate. `findOne` never federates, and a store
+ * that declares no relations (Firestore) cannot join at all, so any other
+ * join would fail the read or load nothing.
+ */
+export function loadableJoins<E extends PlainLiteralObject>(
+  repo: RepositoryInterface<E>,
+  joins: readonly JoinClause[],
+): JoinClause[] {
+  const local = new Set(
+    (repo.metadata.relations ?? [])
+      .filter((relation) => !relation.federated)
+      .map((relation) => relation.name),
+  );
+  return joins.filter((join) => local.has(join.relation));
+}
+
+/**
+ * Re-reads `row` by its primary key with the joins `repo` can load, and
+ * copies the read view onto it, keeping the caller's object identity.
+ * Shared by the create and update reload hooks. A row missing any primary
+ * key value is returned unchanged.
  */
 export async function reloadWithJoins<E extends PlainLiteralObject>(
   repo: RepositoryInterface<E>,
@@ -24,11 +44,20 @@ export async function reloadWithJoins<E extends PlainLiteralObject>(
   row: E,
   ctx?: EntityHookContext,
 ): Promise<E> {
-  const id = (row as { id?: unknown }).id;
-  if (typeof id !== 'string' || id.length === 0) return row;
+  const conditions: WhereClause[] = [];
+  for (const column of repo.metadata.columns) {
+    if (!column.isPrimary) continue;
+    const value: unknown = row[column.name];
+    if (value === undefined || value === null || value === '') return row;
+    conditions.push(Where.eq<E>(column.name, value));
+  }
+  if (!conditions.length) return row;
+  const where =
+    conditions.length === 1 ? conditions[0] : Where.and(...conditions);
+  const join = loadableJoins(repo, joins);
   const reloaded = (await repo.findOne({
-    where: Where.eq<E>('id' as keyof E & string, id),
-    ...(joins.length ? { join: [...joins] } : {}),
+    where,
+    ...(join.length ? { join } : {}),
     ctx,
   })) as E | null;
   if (!reloaded) return row;
@@ -130,7 +159,9 @@ function getAfterCreateReloadSubclass(
   entity: Type<PlainLiteralObject>,
   joins: readonly JoinClause[],
 ): Type<AfterCreateReloadHook<PlainLiteralObject>> {
-  const byJoins = subclassCache.get(entity) ?? new Map();
+  const byJoins =
+    subclassCache.get(entity) ??
+    new Map<string, Type<AfterCreateReloadHook<PlainLiteralObject>>>();
   subclassCache.set(entity, byJoins);
   const joinKey = JSON.stringify(joins);
   const existing = byJoins.get(joinKey);

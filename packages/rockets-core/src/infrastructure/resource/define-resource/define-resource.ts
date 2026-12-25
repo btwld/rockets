@@ -163,15 +163,16 @@ export function defineResource<E extends PlainLiteralObject>(
 
   // A repository may answer an update with a row re-read without its
   // relations, so a resource that joins relations re-reads its update
-  // and replace results with those joins.
+  // and replace results with those joins. The reload runs first, so the
+  // resource's own after-write hooks see, and keep, the reloaded row.
   const reloadsWrites =
     controllerJoins !== undefined &&
     (operations.includes(Operation.Update) ||
       operations.includes(Operation.Replace));
   const hooks = reloadsWrites
     ? [
-        ...(hooksInput ?? []),
         AfterUpdateReloadHook.for(entity, key, controllerJoins),
+        ...(hooksInput ?? []),
       ]
     : hooksInput;
 

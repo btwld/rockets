@@ -9,7 +9,7 @@ import {
   type EntityHookContext,
   PassthroughEntityHookBase,
 } from './entity-hook';
-import { reloadWithJoins } from './after-create-reload.hook';
+import { loadableJoins, reloadWithJoins } from './after-create-reload.hook';
 import { InjectDynamicRepository } from '../../common';
 
 /**
@@ -19,10 +19,15 @@ import { InjectDynamicRepository } from '../../common';
  * TypeORM does for a versioned entity. The joined relation would then be
  * missing from the response with no error.
  *
- * `defineResource` adds it to every resource whose list/read joins a
- * relation and that generates update or replace. Like
- * {@link AfterCreateReloadHook} it forwards `ctx`, so the re-read joins
- * the write's transaction and runs the entity's read hooks.
+ * `defineResource` adds it, ahead of the resource's own hooks, to every
+ * resource whose list/read joins a relation and that generates update or
+ * replace. Like {@link AfterCreateReloadHook} it forwards `ctx`, so the
+ * re-read joins the write's transaction and runs the entity's read hooks.
+ *
+ * It re-reads only when the repository can load one of those joins
+ * itself (see {@link loadableJoins}). A federated relation, or a store
+ * with no joins such as Firestore, gains nothing from the read, and
+ * Firestore rejects a read after a write inside a transaction.
  */
 @EntityHook()
 @Injectable()
@@ -33,14 +38,19 @@ export abstract class AfterUpdateReloadHook<
   protected joins: readonly JoinClause[] = [];
 
   override async afterUpdate(updated: E, ctx?: EntityHookContext): Promise<E> {
-    return reloadWithJoins(this.repo, this.joins, updated, ctx);
+    return this.reload(updated, ctx);
   }
 
   override async afterReplace(
     replaced: E,
     ctx?: EntityHookContext,
   ): Promise<E> {
-    return reloadWithJoins(this.repo, this.joins, replaced, ctx);
+    return this.reload(replaced, ctx);
+  }
+
+  private async reload(row: E, ctx?: EntityHookContext): Promise<E> {
+    if (!loadableJoins(this.repo, this.joins).length) return row;
+    return reloadWithJoins(this.repo, this.joins, row, ctx);
   }
 
   /**
@@ -71,7 +81,9 @@ function getAfterUpdateReloadSubclass(
   key: string,
   joins: readonly JoinClause[],
 ): Type<AfterUpdateReloadHook<PlainLiteralObject>> {
-  const byJoins = subclassCache.get(entity) ?? new Map();
+  const byJoins =
+    subclassCache.get(entity) ??
+    new Map<string, Type<AfterUpdateReloadHook<PlainLiteralObject>>>();
   subclassCache.set(entity, byJoins);
   const joinKey = JSON.stringify([key, joins]);
   const existing = byJoins.get(joinKey);

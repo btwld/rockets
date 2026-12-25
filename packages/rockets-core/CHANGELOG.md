@@ -32,11 +32,16 @@
   - Removed: `RocketsRelationFieldMeta.eager`.
   - `expose: true` implies `include: 'default'`, so list and read join the
     relation; `expose` with `include: 'never'` throws at definition time.
-    The exposed target must be a registered resource.
+    The exposed target must be a registered entity.
   - A resource that joins relations re-reads its update and replace
     results with those joins. A repository may answer a write with a row
-    it re-read without relations, as TypeORM does for a versioned entity;
-    the exposed relation then went missing from the response.
+    it re-read without relations, as TypeORM does; the exposed relation
+    then went missing from the response. The re-read costs one query per
+    write, runs the entity's read hooks again, and runs before the
+    resource's own after-write hooks. It is skipped when the store cannot
+    join (Firestore, or only federated relations). Soft delete and restore
+    responses are not re-read and can still omit relations.
+  - Reloads look the row up by its primary key columns, not only `id`.
   - `AfterCreateReloadHook.for(entity, joins?)` reloads with the joins;
     `reloadAfterCreate` passes the sub-resource's own.
   - `PathScopeGuard` reads a hooked parent with the parent's joins, so

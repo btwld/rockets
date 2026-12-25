@@ -13,6 +13,7 @@ import {
   Global,
   type INestApplication,
   Injectable,
+  type PlainLiteralObject,
   Module,
 } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
@@ -24,8 +25,10 @@ import { z } from 'zod';
 import {
   AuthServerGuard,
   defineAuthAdapter,
+  EntityHook,
   extractBearerToken,
   getDynamicRepositoryToken,
+  PassthroughEntityHookBase,
   RocketsCoreModule,
   USER_METADATA_MODULE_ENTITY_KEY,
   type AuthAdapterInterface,
@@ -43,6 +46,19 @@ class Identity implements AuthAdapterInterface {
   async authenticate(req: AuthRequest): Promise<AuthAttemptResult> {
     const id = extractBearerToken(req);
     return id ? { matched: true, user: { id, sub: id } } : { matched: false };
+  }
+}
+
+/**
+ * Marks the update response. The generated reload must run before it,
+ * or the re-read row would replace what this hook set.
+ */
+@EntityHook()
+@Injectable()
+class MarksUpdatedTitle extends PassthroughEntityHookBase<PlainLiteralObject> {
+  override async afterUpdate(row: PlainLiteralObject) {
+    row.title = `${String(row.title)} (updated)`;
+    return row;
   }
 }
 
@@ -89,6 +105,7 @@ const books = (transactional: boolean) =>
     schema: bookSchema,
     table: 'exposed_books',
     path: 'books',
+    hooks: [MarksUpdatedTitle],
     operations: {
       list: true,
       read: true,
@@ -201,13 +218,13 @@ describe.each([false, true])(
       ]);
     });
 
-    it('answers a versioned update with the exposed relations', async () => {
+    it('answers a versioned update with the exposed relations and its hooks', async () => {
       const updated = await send('patch', `/books/${bookId}`)
         .send({ title: 'A Wizard of Earthsea' })
         .expect(200);
       expect(updated.body).toEqual({
         id: bookId,
-        title: 'A Wizard of Earthsea',
+        title: 'A Wizard of Earthsea (updated)',
         version: 2,
         authorId,
         author: { id: authorId, ...author },
