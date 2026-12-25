@@ -4091,7 +4091,13 @@
         "name": "AdminFirestoreBackend",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class AdminFirestoreBackend implements FirestoreBackend {\n    private db;\n    get(collection: string, documentId: string): Promise<Record<string, unknown> | null>;\n    set(collection: string, documentId: string, data: Record<string, unknown>, merge?: boolean, precondition?: FirestoreWritePrecondition): Promise<void>;\n    create(collection: string, documentId: string, data: Record<string, unknown>, _options?: {\n        readonly skipExistenceRead?: boolean;\n    }): Promise<void>;\n    delete(collection: string, documentId: string, precondition?: FirestoreWritePrecondition): Promise<void>;\n    queryBranch(collection: string, options: FirestoreBranchQueryOptions): Promise<Record<string, unknown>[]>;\n    countBranch(collection: string, branch: FirestoreQueryBranch): Promise<number>;\n    runTransaction<T>(fn: (tx: FirestoreTransactionHandle) => Promise<T>): Promise<T>;\n    writeBatch(operations: readonly FirestoreBatchOperation[]): Promise<void>;\n    private loadBranchRows;\n    private buildOrderedQuery;\n}"
+        "signature": "export declare class AdminFirestoreBackend implements FirestoreBackend {\n    private readonly databaseId;\n    constructor(options?: AdminFirestoreBackendOptions);\n    get identity(): string;\n    private db;\n    get(collection: string, documentId: string): Promise<Record<string, unknown> | null>;\n    set(collection: string, documentId: string, data: Record<string, unknown>, merge?: boolean, precondition?: FirestoreWritePrecondition): Promise<void>;\n    create(collection: string, documentId: string, data: Record<string, unknown>, _options?: {\n        readonly skipExistenceRead?: boolean;\n    }): Promise<void>;\n    delete(collection: string, documentId: string, precondition?: FirestoreWritePrecondition): Promise<void>;\n    queryBranch(collection: string, options: FirestoreBranchQueryOptions): Promise<Record<string, unknown>[]>;\n    countBranch(collection: string, branch: FirestoreQueryBranch): Promise<number>;\n    runTransaction<T>(fn: (tx: FirestoreTransactionHandle) => Promise<T>): Promise<T>;\n    writeBatch(operations: readonly FirestoreBatchOperation[]): Promise<void>;\n    private loadBranchRows;\n    private buildOrderedQuery;\n}"
+      },
+      {
+        "name": "AdminFirestoreBackendOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface AdminFirestoreBackendOptions {\n    readonly databaseId?: string;\n}"
       },
       {
         "name": "AdminStreamBackfillSoftDeleteNullOptions",
@@ -4106,28 +4112,16 @@
         "signature": "export interface BackfillSoftDeleteNullOptions {\n    readonly backend: Pick<FirestoreBackend, 'queryBranch' | 'set'>;\n    readonly collection: string;\n    readonly softDeleteField: string;\n}"
       },
       {
+        "name": "DefineFirestoreEntityOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface DefineFirestoreEntityOptions<Entity extends PlainLiteralObject> {\n    readonly columns: ReadonlyArray<keyof Entity & string>;\n    readonly softDeleteField?: keyof Entity & string;\n}"
+      },
+      {
         "name": "DefineFirestoreRepositoryOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface DefineFirestoreRepositoryOptions {\n    readonly backend?: FirestoreBackend;\n}"
-      },
-      {
-        "name": "FIRESTORE_ALT_SOFT_DELETE_FIELD",
-        "kind": "value",
-        "runtime": true,
-        "signature": "FIRESTORE_ALT_SOFT_DELETE_FIELD = \"deletedAt\""
-      },
-      {
-        "name": "FIRESTORE_BACKEND",
-        "kind": "value",
-        "runtime": true,
-        "signature": "FIRESTORE_BACKEND: unique symbol"
-      },
-      {
-        "name": "FIRESTORE_DEFAULT_SOFT_DELETE_FIELD",
-        "kind": "value",
-        "runtime": true,
-        "signature": "FIRESTORE_DEFAULT_SOFT_DELETE_FIELD = \"dateRemoved\""
+        "signature": "export interface DefineFirestoreRepositoryOptions {\n    readonly backend?: FirestoreBackend;\n    readonly databaseId?: string;\n}"
       },
       {
         "name": "FIRESTORE_DEFAULT_TRANSACTION_KEY",
@@ -4157,7 +4151,7 @@
         "name": "FirestoreBackend",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface FirestoreBackend {\n    get(collection: string, documentId: string): Promise<Record<string, unknown> | null>;\n    create(collection: string, documentId: string, data: Record<string, unknown>, options?: {\n        readonly skipExistenceRead?: boolean;\n    }): Promise<void>;\n    set(collection: string, documentId: string, data: Record<string, unknown>, merge?: boolean, precondition?: FirestoreWritePrecondition): Promise<void>;\n    delete(collection: string, documentId: string, precondition?: FirestoreWritePrecondition): Promise<void>;\n    queryBranch(collection: string, options: FirestoreBranchQueryOptions): Promise<Record<string, unknown>[]>;\n    countBranch(collection: string, branch: FirestoreQueryBranch): Promise<number>;\n    runTransaction<T>(fn: (tx: FirestoreTransactionHandle) => Promise<T>): Promise<T>;\n    writeBatch(operations: readonly FirestoreBatchOperation[]): Promise<void>;\n}"
+        "signature": "export interface FirestoreBackend {\n    readonly identity: string;\n    get(collection: string, documentId: string): Promise<Record<string, unknown> | null>;\n    create(collection: string, documentId: string, data: Record<string, unknown>, options?: {\n        readonly skipExistenceRead?: boolean;\n    }): Promise<void>;\n    set(collection: string, documentId: string, data: Record<string, unknown>, merge?: boolean, precondition?: FirestoreWritePrecondition): Promise<void>;\n    delete(collection: string, documentId: string, precondition?: FirestoreWritePrecondition): Promise<void>;\n    queryBranch(collection: string, options: FirestoreBranchQueryOptions): Promise<Record<string, unknown>[]>;\n    countBranch(collection: string, branch: FirestoreQueryBranch): Promise<number>;\n    runTransaction<T>(fn: (tx: FirestoreTransactionHandle) => Promise<T>): Promise<T>;\n    writeBatch(operations: readonly FirestoreBatchOperation[]): Promise<void>;\n}"
       },
       {
         "name": "FirestoreBatchOperation",
@@ -4295,7 +4289,7 @@
         "name": "InMemoryFirestoreBackend",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class InMemoryFirestoreBackend implements FirestoreBackend {\n    private stores;\n    private generation;\n    private readonly clock;\n    private rootCollectionStore;\n    get(collection: string, documentId: string): Promise<Record<string, unknown> | null>;\n    set(collection: string, documentId: string, data: Record<string, unknown>, merge?: boolean, precondition?: FirestoreWritePrecondition): Promise<void>;\n    create(collection: string, documentId: string, data: Record<string, unknown>, _options?: {\n        readonly skipExistenceRead?: boolean;\n    }): Promise<void>;\n    delete(collection: string, documentId: string, precondition?: FirestoreWritePrecondition): Promise<void>;\n    queryBranch(collection: string, options: FirestoreBranchQueryOptions): Promise<Record<string, unknown>[]>;\n    countBranch(collection: string, branch: FirestoreQueryBranch): Promise<number>;\n    runTransaction<T>(fn: (tx: FirestoreTransactionHandle) => Promise<T>): Promise<T>;\n    writeBatch(operations: readonly FirestoreBatchOperation[]): Promise<void>;\n    private loadBranchRows;\n}"
+        "signature": "export declare class InMemoryFirestoreBackend implements FirestoreBackend {\n    readonly identity: string;\n    private stores;\n    private generation;\n    private readonly clock;\n    private rootCollectionStore;\n    get(collection: string, documentId: string): Promise<Record<string, unknown> | null>;\n    set(collection: string, documentId: string, data: Record<string, unknown>, merge?: boolean, precondition?: FirestoreWritePrecondition): Promise<void>;\n    create(collection: string, documentId: string, data: Record<string, unknown>, _options?: {\n        readonly skipExistenceRead?: boolean;\n    }): Promise<void>;\n    delete(collection: string, documentId: string, precondition?: FirestoreWritePrecondition): Promise<void>;\n    queryBranch(collection: string, options: FirestoreBranchQueryOptions): Promise<Record<string, unknown>[]>;\n    countBranch(collection: string, branch: FirestoreQueryBranch): Promise<number>;\n    runTransaction<T>(fn: (tx: FirestoreTransactionHandle) => Promise<T>): Promise<T>;\n    writeBatch(operations: readonly FirestoreBatchOperation[]): Promise<void>;\n    private loadBranchRows;\n}"
       },
       {
         "name": "adminStreamBackfillSoftDeleteNull",
@@ -4308,6 +4302,12 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function backfillSoftDeleteNull(options: BackfillSoftDeleteNullOptions): Promise<number>;"
+      },
+      {
+        "name": "defineFirestoreEntity",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function defineFirestoreEntity<Entity extends PlainLiteralObject>(entity: Type<Entity>, options: DefineFirestoreEntityOptions<Entity>): Type<Entity>;"
       },
       {
         "name": "defineFirestoreRepository",
@@ -4344,6 +4344,26 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function runInFirestoreTransaction<T>(backend: FirestoreBackend, fn: () => Promise<T>): Promise<T>;"
+      }
+    ],
+    "@concepta/rockets-repository-firestore/zod": [
+      {
+        "name": "CompileEntityOptions",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface CompileEntityOptions {\n    readonly name: string;\n    readonly table: string;\n}"
+      },
+      {
+        "name": "compileEntity",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function compileEntity<S extends z.ZodObject>(schema: S, options: CompileEntityOptions): Type<SchemaPersistenceRow<S>>;"
+      },
+      {
+        "name": "firestoreZodEntityCompiler",
+        "kind": "value",
+        "runtime": true,
+        "signature": "firestoreZodEntityCompiler: SchemaEntityCompiler"
       }
     ],
     "@concepta/rockets-repository-typeorm": [
@@ -6895,7 +6915,7 @@
       {
         "name": "FirestoreRepositoryOptions",
         "kind": "interface",
-        "signature": "export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {\n    readonly entityKey: string;\n    readonly collection: string;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    readonly backend: FirestoreBackend;\n    readonly transactionKey?: string;\n    readonly uniqueDocumentIdField?: string;\n}",
+        "signature": "export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {\n    readonly entityKey: string;\n    readonly collection: string;\n    readonly metadata: RepositoryMetadataInterface<Entity>;\n    readonly defaults?: Readonly<Record<string, unknown>>;\n    readonly backend: FirestoreBackend;\n    readonly transactionKey?: string;\n    readonly uniqueDocumentIdField?: string;\n}",
         "referencedBy": [
           "FirestoreRepository"
         ]
@@ -6909,6 +6929,7 @@
         ]
       }
     ],
+    "@concepta/rockets-repository-firestore/zod": [],
     "@concepta/rockets-repository-typeorm": [],
     "@concepta/rockets-repository-typeorm/zod": [],
     "@concepta/rockets-storage": [

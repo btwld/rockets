@@ -321,7 +321,11 @@ of it.
   (`rockets-repository-firestore`, …).
 - `packages/rockets-repository-firestore`
   (`@concepta/rockets-repository-firestore`): Firestore implementation of the
-  dynamic repository contract.
+  dynamic repository contract. Entities declare their stored fields
+  (`defineFirestoreEntity`, or the zod layer's Firestore compiler at the
+  `@concepta/rockets-repository-firestore/zod` subpath:
+  `firestoreZodEntityCompiler`). Each `defineFirestoreRepository` opens one
+  database (`databaseId`).
 - `packages/rockets-storage` (`@concepta/rockets-storage`): provider-neutral
   object storage with a framework-neutral driver/client contract, named NestJS
   stores, hardened optional provider adapters, and testing support. It is not a

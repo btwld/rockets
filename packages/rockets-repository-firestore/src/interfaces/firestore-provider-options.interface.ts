@@ -4,11 +4,14 @@ import type { PlainLiteralObject } from '@nestjs/common';
 export interface FirestoreProviderOptions<
   Entity extends PlainLiteralObject = PlainLiteralObject,
 > extends RepositoryProviderOptions<Entity> {
-  /** Firestore collection id (defaults to entity registration key). */
+  /**
+   * Firestore collection id. Defaults to the zod schema's `table`, then to
+   * the entity registration key.
+   */
   readonly collection?: string;
   /**
-   * Soft-delete column (auto-detected when the entity has `dateRemoved` or
-   * `deletedAt`; set explicitly when the class shape is not detectable).
+   * Soft-delete column. Overrides the one the entity declares through
+   * `defineFirestoreEntity` or its zod schema; it must be a declared column.
    */
   readonly softDeleteField?: string;
   /**

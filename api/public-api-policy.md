@@ -118,6 +118,15 @@ consumer-migration obligations below apply from 1.0 onward.
   counterpart take and return `[rows, total]`, the tuple the repository
   passes at runtime; the `{ data, total }` type never matched it.
 
+- Firestore entities declare their columns. `defineFirestoreEntity` and the
+  `@concepta/rockets-repository-firestore/zod` entry point are added;
+  `FIRESTORE_BACKEND` and the two soft-delete field constants are removed
+  without aliases, since nothing guesses columns any more. `FirestoreBackend`
+  gains a required `identity`, so a custom backend must name its database.
+  `DefineFirestoreRepositoryOptions` and `AdminFirestoreBackend` take an
+  optional `databaseId`, and `FirestoreRepositoryOptions` an optional
+  `defaults`.
+
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,
   `whitelistedFromDto`, `compileDtoClass` / `namedZodDto`, `MeController`, the

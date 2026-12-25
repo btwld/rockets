@@ -935,7 +935,9 @@ defineModuleResource({
 ```
 
 Everything else stays on the default adapter. The same `RepositoryInterface<T>`
-works across both.
+works across both. Firestore keeps no schema, so a Firestore entity declares
+its stored fields with `defineFirestoreEntity` (or, for a zod resource, the
+compiler from `@concepta/rockets-repository-firestore/zod`).
 
 Canonical mixed-store example: [sample-code-review](examples/sample-code-review)
 (`defineTypeOrmRepository` at root + `defineFirestoreRepository` on report

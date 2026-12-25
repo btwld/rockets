@@ -16,6 +16,39 @@
 
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
+- **Breaking:** entities declare their stored fields. The adapter used to
+  list a class's prototype properties, which holds nothing for declared
+  fields, so the repository reported no columns; upstream's next release
+  refuses unknown columns. A hand-written class calls
+  `defineFirestoreEntity(Entity, { columns, softDeleteField? })`; a class
+  with no declaration fails the boot. Reads return exactly the declared
+  fields and honour `select`. A field a document lacks reads as its zod
+  `.default()` or `null`; update and upsert results carry only the fields
+  they were given. The soft-delete
+  field is no longer guessed from `dateRemoved` / `deletedAt`, and
+  `FIRESTORE_DEFAULT_SOFT_DELETE_FIELD` / `FIRESTORE_ALT_SOFT_DELETE_FIELD`
+  are removed.
+- **Breaking:** `FIRESTORE_BACKEND` is removed. Pass the backend you
+  constructed to `runInFirestoreTransaction` instead of injecting it.
+- **Breaking:** `FirestoreBackend` gains a readonly `identity` naming its
+  database. Transaction keys and the adapter name follow it, so backends for
+  the same database share a transaction and two databases never do.
+
+### Added
+
+- `@concepta/rockets-repository-firestore/zod`: `firestoreZodEntityCompiler`
+  compiles a zod schema into an entity and declares its fields, soft-delete
+  field and collection (`table`). It rejects what the adapter cannot honour:
+  `f.version()`, `f.createdAt()` / `f.updatedAt()`, unique fields, `hasMany`,
+  joined relations, `onDelete`, and a primary key other than `id`.
+- `defineFirestoreRepository({ databaseId })` and
+  `new AdminFirestoreBackend({ databaseId })` open a named database.
+
+Migrate by declaring each hand-written entity's columns with
+`defineFirestoreEntity`, and replace `inject: [FIRESTORE_BACKEND]` with the
+backend you constructed. An entity that soft-deletes through a `dateRemoved`
+or `deletedAt` field must now name it with `softDeleteField`: without it,
+lists and reads stop hiding soft-deleted documents and `delete` fails.
 
 ### Fixed
 
