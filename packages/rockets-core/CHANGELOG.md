@@ -19,8 +19,10 @@
   back. Before, it was stored and answered with a 500. Output transforms
   and checks run once per write response. A resource-level
   `Transactional()` keeps its timeout on these writes and fails at boot
-  with `readOnly: true`. A write that exceeds the timeout returns 500 at
-  once and rolls back when its handler settles. A repository that provides no
+  with `readOnly: true`, including on a record whose only write is a
+  delete, which would otherwise answer 204 and keep the row. A write that
+  exceeds the timeout returns 500 at once and rolls back when its handler
+  settles. A repository that provides no
   transaction factory fails at boot when it holds such a record.
   `AppRegistrationPlan` gains `rollbackWrites`, which lists those records.
 - `RocketsRepositoryModuleInterface.storedFields` lets a store with a
@@ -32,8 +34,9 @@
   with a 500.
 - `RocketsRepositoryModuleInterface.sharedConnection` marks a store whose
   requests share one connection and its open transaction, as with SQLite.
-  Generated record create, update and delete routes and non-GET actions
-  on those records now return 409 if another such write is in progress.
+  Generated record create, update and delete routes, non-GET actions on
+  those records, and any of their routes with `Transactional()`, including
+  a GET, now return 409 if another such route is in progress.
   This prevents a rollback from undoing a write that reported success.
   The guard stays in place until the first write's handler and transaction
   settle, even if a timeout interceptor has already answered the request.

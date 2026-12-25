@@ -13,6 +13,7 @@ import { METHOD_METADATA } from '@nestjs/common/constants';
 import { AppContextHost, getAppContext } from '@concepta/nestjs-core';
 import {
   getTransactionalOptions,
+  isTransactional,
   Transactional,
   TransactionScope,
   TransactionTimeoutException,
@@ -103,6 +104,18 @@ function isRead(context: ExecutionContext): boolean {
   );
 }
 
+/**
+ * A GET that opens a transaction holds the shared connection like a write:
+ * another request's write would join it, and its commit or rollback would
+ * decide that write's fate.
+ */
+function takesWriteGuard(context: ExecutionContext): boolean {
+  return (
+    !isRead(context) ||
+    isTransactional(context.getHandler(), context.getClass())
+  );
+}
+
 function surroundingTransaction(request: object) {
   const context = getAppContext(request);
   return context.supports(TrxCtx) ? context.with(TrxCtx).trx : undefined;
@@ -171,7 +184,7 @@ async function keepClosedTransaction(
  * while the transaction was open, including another request's. While one
  * record write runs, a second fails with 409 before its handler runs.
  * Custom actions can write through an injected repository, so treat every
- * non-GET action as a writer.
+ * non-GET action as a writer, and every transactional route as one too.
  */
 @Injectable()
 class RecordWriteInterceptor implements NestInterceptor {
@@ -179,7 +192,7 @@ class RecordWriteInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler) {
     const { writes } = this;
-    if (!writes || isRead(context)) return next.handle();
+    if (!writes || !takesWriteGuard(context)) return next.handle();
     const request = context.switchToHttp().getRequest<object>();
     // Nest binds the async context when `handle()` is called.
     const route = next.handle();
@@ -311,7 +324,9 @@ export function transactRecordWrites(
   const checkOutput = recordOutputCheck(response);
   return (controller) => {
     const options = getTransactionalOptions(controller) || undefined;
-    if (options?.readOnly && writes.some((op) => op !== 'delete')) {
+    // A read-only transaction never commits, so even a delete would answer
+    // 204 and keep its row.
+    if (options?.readOnly && writes.length) {
       throw new Error(
         `${name} generated writes cannot commit in a read-only transaction. Set readOnly on the custom operations that need it.`,
       );

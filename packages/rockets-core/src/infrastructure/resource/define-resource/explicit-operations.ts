@@ -157,7 +157,9 @@ function normalizeOperations(options: RecordOptions | EndpointOptions) {
     const { method } = parsed.data;
     const builder =
       method === 'GET' ? 'read' : method === 'DELETE' ? 'delete' : 'write';
-    const guard = 'entity' in options && method !== 'GET';
+    // A GET takes the guard only when it is transactional, which the
+    // guard checks per request, after every decorator has applied.
+    const guard = 'entity' in options;
     actions[op] = pendingJsonOperation(builder, {
       ...parsed.data,
       decorators: guard

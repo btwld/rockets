@@ -631,6 +631,26 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         'Slot generated writes cannot commit in a read-only transaction.',
       );
     });
+
+    it('fails at boot when it makes a generated delete read-only', () => {
+      const removable = defineResource({
+        name: 'Slot',
+        entity: SlotEntity,
+        owner: false,
+        output: z.object({ id: z.uuid(), title: z.string() }),
+        decorators: [Transactional({ readOnly: true })],
+        operations: { read: true, delete: true },
+      });
+      expect(() =>
+        RocketsCoreModule.forRoot({
+          auth: defineAuthAdapter(Identity),
+          repository: TypeOrmRepositoryModule,
+          resources: [removable],
+        }),
+      ).toThrow(
+        'Slot generated writes cannot commit in a read-only transaction.',
+      );
+    });
   });
 
   it('stops an unguarded action once its client disconnects', async () => {
@@ -918,6 +938,81 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
           await rows.clear();
         },
       );
+
+      describe.each([
+        ['Transactional()', {}],
+        ['Transactional({ readOnly: true })', { readOnly: true }],
+      ] as const)('a GET action with %s', (_label, options) => {
+        @Injectable()
+        class PeekNotes {
+          constructor(
+            @InjectDynamicRepository('mappedNote')
+            private readonly rows: RepositoryInterface<MappedNote>,
+          ) {}
+
+          async handle({ request: { raw } }: OperationContext) {
+            await pause('peek');
+            const found = await this.rows.find({ ctx: getAppContext(raw) });
+            return { count: found.length };
+          }
+        }
+
+        const peeked = defineResource({
+          name: 'PeekNote',
+          entity: MappedNote,
+          path: 'peek-notes',
+          owner: false,
+          output: output.refine(({ title }) => title !== 'bad'),
+          operations: {
+            create: { input: draft },
+            delete: true,
+            peek: {
+              method: 'GET',
+              output: z.object({ count: z.number() }),
+              handler: PeekNotes,
+              decorators: [Transactional(options)],
+            },
+          },
+        });
+        let app: INestApplication;
+        beforeAll(async () => {
+          app = await boot(peeked, typeorm());
+        });
+        afterAll(async () => app?.close());
+        const send = (method: 'get' | 'post' | 'delete', path: string) =>
+          request(app.getHttpServer())
+            [method](`/peek-notes${path}`)
+            .auth('user-a', { type: 'bearer' });
+
+        it('holds the write guard while its transaction is open', async () => {
+          const rows = app.get(DataSource).getRepository(MappedNote);
+          const kept = await rows.save({ title: 'kept' });
+          const entered = new Promise<void>((resolve) => {
+            hold.enter = resolve;
+          });
+          hold.stage = 'peek';
+          const peek = send('get', '/peek').then(({ status }) => status);
+          try {
+            await entered;
+            await send('delete', `/${kept.id}`).expect(409);
+            await send('post', '').send({ title: 'new' }).expect(409);
+            await send('post', '').send({ title: 'bad' }).expect(409);
+          } finally {
+            hold.stage = '';
+            hold.release();
+          }
+          expect(await peek).toBe(200);
+          await send('delete', `/${kept.id}`).expect(204);
+          await send('post', '').send({ title: 'bad' }).expect(400);
+          const created = await send('post', '')
+            .send({ title: 'new' })
+            .expect(201);
+          expect(await rows.find()).toEqual([
+            expect.objectContaining({ id: created.body.id, title: 'new' }),
+          ]);
+          await rows.clear();
+        });
+      });
 
       it('forgets a request once its write settles', async () => {
         await send('post', '/store').expect(200);

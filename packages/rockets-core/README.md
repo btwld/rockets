@@ -391,16 +391,19 @@ one generated operation in a record resource.
   output check. A write that exceeds it returns 500 at once and rolls back
   when its handler settles. A handler that hangs keeps its transaction and
   its connection open until then. With `readOnly: true`
-  the resource fails at boot, because a generated write could never
-  commit. The record's repository must provide transactions, as TypeORM
-  and Firestore do. A store without them fails at boot while it holds a
+  the resource fails at boot, because a generated write, a delete
+  included, could never commit. The record's repository must provide
+  transactions, as TypeORM and Firestore do. A store without them fails at
+  boot while it holds a
   record with create or update. On SQLite, every
   request shares one query runner and its open transaction. A rollback can
   discard a write that an overlapping request made. On a store that sets
   `sharedConnection`, such as `defineTypeOrmRepository` over SQLite,
   generated create, update and delete share one guard with non-GET actions
-  declared on records using that store. An overlapping write returns 409
-  before its handler runs. The guard stays in place until the first
+  declared on records using that store, and with any of their routes that
+  open a transaction, a GET with `Transactional()` included. An overlapping
+  write returns 409 before its handler runs. The guard stays in place until
+  the first
   request's handler and transaction settle, even if a timeout interceptor
   has already answered it. Retry after that. The guard
   treats even a POST preview as a possible write. Standalone actions have
