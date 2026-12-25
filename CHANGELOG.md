@@ -18,6 +18,13 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   clause out. Custom adapters: see `CONFIGURATION.md` §8.
 - **Breaking: the `typeorm` peer of `@concepta/rockets-repository-typeorm` is
   `^0.3.31 || ~1.0.0`** (was `^0.3.0`).
+- **Breaking: Firestore entities declare their stored fields.** The
+  adapter listed prototype properties, which hold nothing for declared
+  fields, and upstream's next release refuses unknown columns. Use
+  `defineFirestoreEntity` for a hand-written class, or the new
+  `@concepta/rockets-repository-firestore/zod` compiler for a zod resource.
+  `defineFirestoreRepository({ databaseId })` opens a named database, and
+  `FIRESTORE_BACKEND` is removed. See the package CHANGELOG to migrate.
 - **Breaking: Node `^22.14.0 || >=24.11.0` is the minimum.** Every package
   and the repository declare the same `engines.node` (it was `>=20.19.0`, and
   `>=20.19.0 <21 || >=22.12.0` in `@concepta/rockets-storage`). Node 20 is

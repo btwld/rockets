@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { FIRESTORE_MAX_BATCH_WRITES } from '../constants/firestore-transaction.constants';
 import { FirestoreBatchWriteLimitExceededException } from '../exceptions/firestore-batch-write-limit-exceeded.exception';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
@@ -508,6 +509,7 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
  * collection names.
  */
 export class InMemoryFirestoreBackend implements FirestoreBackend {
+  readonly identity = `memory/${randomUUID()}`;
   private stores: TimedStoreMap = new Map();
   private generation = 0;
   private readonly clock = new UpdateClock();

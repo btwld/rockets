@@ -10,12 +10,14 @@ import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backen
 import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { isFirestoreRepository } from '../repository/firestore-repository';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 class CounterEntity {
   id!: string;
   name!: string;
   count!: number;
 }
+defineFirestoreEntity(CounterEntity, { columns: ['id', 'name', 'count'] });
 
 describe('FirestoreRepository.increment', () => {
   it('writes only the counter field (does not clobber concurrent siblings)', async () => {

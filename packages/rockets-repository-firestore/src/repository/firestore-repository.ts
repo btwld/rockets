@@ -21,10 +21,6 @@ import {
 } from '@concepta/nestjs-repository';
 import type { PlainLiteralObject } from '@nestjs/common';
 
-import {
-  FIRESTORE_ALT_SOFT_DELETE_FIELD,
-  FIRESTORE_DEFAULT_SOFT_DELETE_FIELD,
-} from '../constants/firestore-soft-delete.constants';
 import { FIRESTORE_DEFAULT_TRANSACTION_KEY } from '../constants/firestore-transaction.constants';
 import { FIRESTORE_MAX_BATCH_WRITES } from '../constants/firestore-transaction.constants';
 import { FirestoreDuplicateIdException } from '../exceptions/firestore-duplicate-id.exception';
@@ -57,6 +53,11 @@ export interface FirestoreRepositoryOptions<Entity extends PlainLiteralObject> {
   readonly entityKey: string;
   readonly collection: string;
   readonly metadata: RepositoryMetadataInterface<Entity>;
+  /**
+   * Values a read gives a declared field the document lacks, in place of
+   * `null` (a zod field's `.default()`).
+   */
+  readonly defaults?: Readonly<Record<string, unknown>>;
   readonly backend: FirestoreBackend;
   readonly transactionKey?: string;
   /** Derive document id from this field when `id` is omitted on create. */
@@ -176,7 +177,9 @@ export class FirestoreRepository<
       this.options.collection,
       this.buildQueryRequest(options),
     );
-    return rows.map((row) => this.fromStore(row));
+    return rows.map((row) =>
+      this.fromStore(row, { fill: true, select: options?.select }),
+    );
   }
 
   protected async doFindOne(
@@ -211,7 +214,12 @@ export class FirestoreRepository<
         softDeleteField: request.softDeleteField,
       }),
     ]);
-    return [rows.map((row) => this.fromStore(row)), total];
+    return [
+      rows.map((row) =>
+        this.fromStore(row, { fill: true, select: options?.select }),
+      ),
+      total,
+    ];
   }
 
   protected async doCreate(
@@ -224,7 +232,7 @@ export class FirestoreRepository<
       materializeSoftDeleteNull: true,
     });
     await client.create(this.options.collection, id, stored);
-    return this.fromStore(stored);
+    return this.fromStore(stored, { fill: true });
   }
 
   protected async doCreateMany(
@@ -269,7 +277,7 @@ export class FirestoreRepository<
           skipExistenceRead: true,
         });
       }
-      return prepared.map((row) => this.fromStore(row.stored));
+      return prepared.map((row) => this.fromStore(row.stored, { fill: true }));
     }
 
     for (
@@ -288,7 +296,7 @@ export class FirestoreRepository<
       );
     }
 
-    return prepared.map((row) => this.fromStore(row.stored));
+    return prepared.map((row) => this.fromStore(row.stored, { fill: true }));
   }
 
   /**
@@ -366,7 +374,7 @@ export class FirestoreRepository<
       materializeSoftDeleteNull: await this.isMissingDocument(client, id),
     });
     await client.set(this.options.collection, id, stored, true);
-    return this.fromStore(stored);
+    return this.fromStore(stored, { fill: false });
   }
 
   protected async doReplace(
@@ -403,7 +411,7 @@ export class FirestoreRepository<
 
     const stored = this.toStore(payload, { materializeSoftDeleteNull });
     await client.set(this.options.collection, id, stored, false);
-    return this.fromStore(stored);
+    return this.fromStore(stored, { fill: true });
   }
 
   protected async doDelete(
@@ -507,13 +515,16 @@ export class FirestoreRepository<
     // An empty patch is still a conditional write: the backend checks the
     // precondition and changes nothing (see the backends' `set`).
     await client.set(this.options.collection, id, patch, true, precondition);
-    return this.fromStore({
-      ...applyFirestoreUpdateLeaves(
-        { ...entity },
-        firestoreUpdateLeaves(patch),
-      ),
-      id,
-    });
+    return this.fromStore(
+      {
+        ...applyFirestoreUpdateLeaves(
+          { ...entity },
+          firestoreUpdateLeaves(patch),
+        ),
+        id,
+      },
+      { fill: false },
+    );
   }
 
   private async resolveClient(ctx?: PlainLiteralObject): Promise<StoreClient> {
@@ -569,7 +580,7 @@ export class FirestoreRepository<
   private requireSoftDeleteField(): string {
     if (!this.softDeleteField) {
       throw new Error(
-        `Firestore adapter: entity "${this.options.entityKey}" has no soft-delete column — add "${FIRESTORE_DEFAULT_SOFT_DELETE_FIELD}" or "${FIRESTORE_ALT_SOFT_DELETE_FIELD}" to the class.`,
+        `Firestore adapter: entity "${this.options.entityKey}" has no soft-delete column — declare softDeleteField with defineFirestoreEntity, or f.deletedAt() in its zod schema.`,
       );
     }
     return this.softDeleteField;
@@ -702,8 +713,43 @@ export class FirestoreRepository<
     return next;
   }
 
-  private fromStore(row: Record<string, unknown>): Entity {
-    return { ...row } as Entity;
+  /**
+   * The entity's declared columns, or the `select`ed ones, from a stored
+   * row. Stored fields that are not columns are left out.
+   *
+   * `fill` is for reads and whole-document writes (create, replace): a
+   * column the row lacks then reads as its zod default, or `null`, as a
+   * nullable SQL column would. Firestore keeps no schema, so a document
+   * written before the column existed lacks it. A merge write (update,
+   * upsert, soft delete, restore) only knows the fields it was given, so
+   * it never invents the others.
+   */
+  private fromStore(
+    row: Record<string, unknown>,
+    options: {
+      readonly fill: boolean;
+      readonly select?: ReadonlyArray<keyof Entity>;
+    },
+  ): Entity {
+    const names = options.select?.length
+      ? options.select.map(String)
+      : this.options.metadata.columns.map((column) => column.name);
+    const defaults = this.options.defaults ?? {};
+    const entity: Record<string, unknown> = {};
+    for (const name of names) {
+      if (name in row) {
+        entity[name] = row[name];
+      } else if (options.fill) {
+        // A copy per row: an array or object default handed out by
+        // reference would carry one row's mutation into every later read.
+        entity[name] =
+          name in defaults ? structuredClone(defaults[name]) : null;
+      }
+    }
+    // Sanctioned boundary assertion: the keys are the entity's declared
+    // columns. A filled `null` stands for a field the document lacks, the
+    // same value a nullable SQL column reads as.
+    return entity as Entity;
   }
 }
 

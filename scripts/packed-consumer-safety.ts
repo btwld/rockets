@@ -32,6 +32,7 @@ import {
 } from '@concepta/rockets-core';
 import {
   InMemoryFirestoreBackend,
+  defineFirestoreEntity,
   defineFirestoreRepository,
 } from '@concepta/rockets-repository-firestore';
 import { AccessControl } from 'accesscontrol';
@@ -45,6 +46,10 @@ class SafetyNoteEntity {
   body!: string;
   userId!: string;
 }
+
+defineFirestoreEntity(SafetyNoteEntity, {
+  columns: ['id', 'body', 'userId'],
+});
 
 const noteResponseSchema = withOpenApi(
   z.object({ id: z.uuid(), body: z.string(), userId: z.string() }),

@@ -24,6 +24,7 @@ import {
   FirestoreRepository,
   isFirestoreRepository,
 } from '../repository/firestore-repository';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 class NoteEntity {
   id!: string;
@@ -37,6 +38,21 @@ class NoteEntity {
   at?: Timestamp;
   dateRemoved!: Date | null;
 }
+defineFirestoreEntity(NoteEntity, {
+  columns: [
+    'id',
+    'title',
+    'body',
+    'profile',
+    'stats',
+    'count',
+    'stats.n',
+    'id.label',
+    'at',
+    'dateRemoved',
+  ],
+  softDeleteField: 'dateRemoved',
+});
 
 class SluggedEntity {
   id!: string;
@@ -44,6 +60,10 @@ class SluggedEntity {
   title!: string;
   dateRemoved!: Date | null;
 }
+defineFirestoreEntity(SluggedEntity, {
+  columns: ['id', 'slug', 'title', 'dateRemoved'],
+  softDeleteField: 'dateRemoved',
+});
 
 /** A domain exception, so the repository rethrows it as is. */
 class RowScopeDeniedError extends RuntimeException {}

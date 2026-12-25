@@ -17,6 +17,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
 import {
+  defineFirestoreEntity,
   defineFirestoreRepository,
   InMemoryFirestoreBackend,
 } from '@concepta/rockets-repository-firestore';
@@ -37,6 +38,7 @@ class RowEntity {
   @PrimaryColumn({ type: 'varchar' }) id!: string;
   @Column({ type: 'varchar' }) status!: string;
 }
+defineFirestoreEntity(RowEntity, { columns: ['id', 'status'] });
 
 const ENTITY_KEY = 'emptyPredicateRow';
 

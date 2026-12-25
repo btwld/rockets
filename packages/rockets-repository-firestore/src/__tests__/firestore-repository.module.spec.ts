@@ -10,9 +10,12 @@ import {
 import type { RepositoryInterface } from '@concepta/nestjs-repository';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
-import { FIRESTORE_BACKEND } from '../constants/firestore-repository.constants';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { backfillSoftDeleteNull } from '../utils/backfill-soft-delete-null';
+import {
+  defineFirestoreEntity,
+  registerFirestoreEntityColumns,
+} from '../repository/firestore-entity-columns';
 
 class WidgetEntity {
   id!: string;
@@ -20,18 +23,28 @@ class WidgetEntity {
   dateCreated!: Date;
   note?: string | null;
 }
+defineFirestoreEntity(WidgetEntity, {
+  columns: ['id', 'title', 'dateCreated', 'note'],
+});
 
 class SoftWidgetEntity {
   id!: string;
   title!: string;
   dateRemoved!: Date | null;
 }
+defineFirestoreEntity(SoftWidgetEntity, {
+  columns: ['id', 'title', 'dateRemoved'],
+  softDeleteField: 'dateRemoved',
+});
 
 class OwnedWidgetEntity {
   id!: string;
   title!: string;
   userId!: string;
 }
+defineFirestoreEntity(OwnedWidgetEntity, {
+  columns: ['id', 'title', 'userId'],
+});
 
 class OrderedWidgetEntity {
   id!: string;
@@ -39,6 +52,19 @@ class OrderedWidgetEntity {
   rank?: number;
   nested?: { rank: number };
 }
+defineFirestoreEntity(OrderedWidgetEntity, {
+  columns: ['id', 'group', 'rank', 'nested'],
+});
+
+class TaggedWidgetEntity {
+  id!: string;
+  tags!: string[];
+}
+// What `firestoreZodEntityCompiler` records for `tags: z.array(...).default([])`.
+registerFirestoreEntityColumns(TaggedWidgetEntity, {
+  columns: ['id', 'tags'],
+  defaults: { tags: [] },
+});
 
 describe(FirestoreRepositoryModule.name, () => {
   const backend = new InMemoryFirestoreBackend();
@@ -66,23 +92,9 @@ describe(FirestoreRepositoryModule.name, () => {
     );
 
     expect(dynModule.module).toBe(FirestoreRepositoryModule);
-    expect(dynModule.providers).toHaveLength(2);
-    expect(dynModule.exports).toHaveLength(2);
+    expect(dynModule.providers).toHaveLength(1);
+    expect(dynModule.exports).toHaveLength(1);
     expect(dynModule.transactionFactories).toHaveLength(1);
-  });
-
-  it('exposes the shared backend through FIRESTORE_BACKEND', async () => {
-    const shared = new InMemoryFirestoreBackend();
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        FirestoreRepositoryModule.forFeature(
-          [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-di' }],
-          { backend: shared },
-        ),
-      ],
-    }).compile();
-
-    expect(moduleRef.get(FIRESTORE_BACKEND)).toBe(shared);
   });
 
   it('persists and reads through an explicit in-memory backend', async () => {
@@ -119,6 +131,103 @@ describe(FirestoreRepositoryModule.name, () => {
       where: Where.eq('id', 'widget-1'),
     });
     expect(found?.title).toBe('Alpha');
+  });
+
+  it('reads declared columns only, fills what a document lacks, honours select', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [{ key: 'widget', entity: WidgetEntity, collection: 'widgets-cols' }],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<WidgetEntity>>(
+      getDynamicRepositoryToken('widget'),
+    );
+    await backend.set('widgets-cols', 'w1', {
+      id: 'w1',
+      title: 'Alpha',
+      legacy: 'not a column',
+    });
+
+    expect(await repo.findOne({ where: Where.eq('id', 'w1') })).toEqual({
+      id: 'w1',
+      title: 'Alpha',
+      dateCreated: null,
+      note: null,
+    });
+    expect(await repo.find({ select: ['id', 'title'] })).toEqual([
+      { id: 'w1', title: 'Alpha' },
+    ]);
+  });
+
+  it('gives each row its own copy of an object or array default', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'tagged',
+              entity: TaggedWidgetEntity,
+              collection: 'widgets-tagged',
+            },
+          ],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<TaggedWidgetEntity>>(
+      getDynamicRepositoryToken('tagged'),
+    );
+    await backend.set('widgets-tagged', 't1', { id: 't1' });
+
+    const first = await repo.findOne({ where: Where.eq('id', 't1') });
+    first?.tags.push('mutated');
+
+    expect(await repo.findOne({ where: Where.eq('id', 't1') })).toEqual({
+      id: 't1',
+      tags: [],
+    });
+  });
+
+  it('never invents the fields a merge write was not given', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        FirestoreRepositoryModule.forFeature(
+          [
+            {
+              key: 'widget',
+              entity: WidgetEntity,
+              collection: 'widgets-merge',
+            },
+          ],
+          { backend },
+        ),
+      ],
+    }).compile();
+    const repo = moduleRef.get<RepositoryInterface<WidgetEntity>>(
+      getDynamicRepositoryToken('widget'),
+    );
+    await backend.set('widgets-merge', 'w1', {
+      id: 'w1',
+      title: 'Alpha',
+      note: 'kept',
+    });
+
+    // Controlled partial: update merges into a row the caller identifies.
+    const partial = { id: 'w1' } as WidgetEntity;
+    expect(await repo.update(partial, { title: 'Beta' })).toEqual({
+      id: 'w1',
+      title: 'Beta',
+    });
+    expect(await repo.upsert({ id: 'w1', title: 'Gamma' })).toEqual({
+      id: 'w1',
+      title: 'Gamma',
+    });
   });
 
   it('applies take and skip', async () => {
@@ -1009,6 +1118,9 @@ describe(FirestoreRepositoryModule.name, () => {
       bucketKey!: string;
       title!: string;
     }
+    defineFirestoreEntity(BucketEntity, {
+      columns: ['id', 'bucketKey', 'title'],
+    });
 
     const moduleRef = await Test.createTestingModule({
       imports: [

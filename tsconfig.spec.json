@@ -11,6 +11,7 @@
   "include": [
     "packages/*/src/**/*.spec.ts",
     "packages/*/src/**/*.e2e-spec.ts",
+    "packages/*/src/**/*.emulator-spec.ts",
     "packages/*/src/**/__e2e__/**/*.ts",
     "packages/*/src/**/__fixtures__/**/*.ts",
     "examples/*/test/**/*.ts",
