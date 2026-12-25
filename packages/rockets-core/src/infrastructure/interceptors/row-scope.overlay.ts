@@ -58,6 +58,9 @@ export class RowScopeOverlay extends ContextOverlayInterceptor {
   }
 
   attach(context: ExecutionContext): void {
+    // HTTP only. Other transports have no request object here; leaving the
+    // overlay undefined there still denies, since `getRowScope` reads `{}`.
+    if (context.getType() !== 'http') return;
     const req = context.switchToHttp().getRequest<{ user?: AuthorizedUser }>();
     getAppContext(req).defineOverlay(
       this.ref,
