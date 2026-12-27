@@ -555,8 +555,11 @@ export class AdminFirestoreBackend implements FirestoreBackend {
         isPreconditionedWriteFailure(error, {})
       ) {
         const [first] = written;
+        const sameCollection = written.every(
+          (write) => write.collection === first.collection,
+        );
         throw new FirestorePreconditionFailedException(
-          first.collection,
+          sameCollection ? first.collection : 'unknown',
           written.length === 1 ? first.documentId : 'unknown',
         );
       }

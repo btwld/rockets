@@ -853,6 +853,32 @@ describe('Firestore partial writes (emulator)', () => {
     });
   });
 
+  it.each([true, false])(
+    'reports only the known location of a failed commit (same collection: %s)',
+    async (sameCollection) => {
+      const { collection } = await setup();
+      const other = sameCollection ? collection : `${collection}-other`;
+      const expected = sameCollection ? collection : 'unknown';
+      await expect(
+        admin.runTransaction(async (tx) => {
+          await tx.set(collection, 'n1', { title: 'After' }, true, {
+            exists: true,
+          });
+          await tx.set(other, 'missing', { title: 'Ghost' }, true, {
+            exists: true,
+          });
+        }),
+      ).rejects.toMatchObject({
+        errorCode: 'FIRESTORE_PRECONDITION_FAILED',
+        message: `Firestore precondition failed for "${expected}/unknown".`,
+      });
+      expect(await admin.get(collection, 'n1')).toMatchObject({
+        title: 'Title',
+      });
+      expect(await admin.get(other, 'missing')).toBeNull();
+    },
+  );
+
   it('increments a dotted field path inside its map', async () => {
     const { collection, repo, read } = await setup();
 
