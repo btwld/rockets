@@ -123,7 +123,7 @@ pattern:
 
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
-  @nestjs/common @nestjs/core reflect-metadata rxjs \
+  @nestjs/common @nestjs/core @nestjs/platform-express reflect-metadata rxjs \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   jsonwebtoken zod
 ```
@@ -139,9 +139,11 @@ them directly.
 
 ### Minimal working app
 
-A single CRUD resource (`pets`) and a single JWT adapter. `createServer()` is
-the canonical launch-facing API; it returns a Nest entry module that can be
-passed straight to `NestFactory.create()`.
+A single CRUD resource (`pets`) and a single JWT adapter. Pass the definition
+to `createApp()` for a Nest application or `createServer()` for a Nest module.
+On `0.1.0-alpha.3`, which predates `createApp`, use
+`NestFactory.create(createServer(definition))` with `NestFactory` from
+`@nestjs/core` and `createServer` from `@concepta/rockets`.
 
 ```typescript
 // src/auth/jwt.adapter.ts
@@ -270,7 +272,7 @@ export const petResponseSchema = withOpenApi(
 
 ```typescript
 // src/server.ts
-import { createServer, defineResource } from '@concepta/rockets';
+import { defineResource, type RocketsOptions } from '@concepta/rockets';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { jwtAuth } from './auth/jwt.adapter';
 import { PetEntity } from './pet.entity';
@@ -281,7 +283,7 @@ import {
 } from './pet.schemas';
 import { userMetadataConfig } from './user/user-metadata.schema';
 
-export const server = createServer({
+export const definition: RocketsOptions = {
   auth: jwtAuth,
   userMetadata: userMetadataConfig,
   repository: defineTypeOrmRepository({
@@ -299,18 +301,17 @@ export const server = createServer({
       },
     }),
   ],
-});
+};
 ```
 
 ```typescript
 // src/main.ts
-import { INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { SwaggerUiService } from '@concepta/rockets-core';
-import { server } from './server';
+import type { INestApplication } from '@nestjs/common';
+import { createApp, SwaggerUiService } from '@concepta/rockets';
+import { definition } from './server';
 
 export async function bootstrap(): Promise<INestApplication> {
-  const app = await NestFactory.create(server);
+  const app = await createApp(definition);
   // Core registers the Swagger module; mounting the UI is the app's call.
   app.get(SwaggerUiService).setup(app);
   await app.listen(Number(process.env.PORT || 3000));
@@ -505,11 +506,30 @@ Path B: `createServer({ auth: defineRocketsAuth(...), resources })`. The auth
 integration contributes its persistence rows, root repository, metadata
 contract, and guard preference; explicit server options still win.
 
+### `createApp(definition, nestOptions?)`
+
+Returns a `Promise<INestApplication>` built from `createServer(definition)`.
+Install `@nestjs/platform-express` matching your Nest version for this helper.
+You can set a global prefix, add middleware or mount Swagger before calling
+`listen()`. For tests, call `init()` and use `app.getHttpServer()`. Always
+call `close()` when finished.
+
+The second argument accepts Nest application options such as `logger` and
+`cors`. Rockets always sets `abortOnError: false` so definition, driver load
+and provider errors reject the promise. Initialization hooks and route
+policy checks run later, when you call `init()` or `listen()`.
+
+If startup fails before `createApp()` returns an application, Nest may
+leave connections opened by earlier providers active. In a long-running
+host, keep a cleanup handle for those resources and close them before
+retrying startup.
+
 ### `createServer(definition)`
 
-The canonical public facade. It accepts the same static definition as
-`RocketsModule.forRoot()` and returns a Nest `DynamicModule`. Pass it directly
-to `NestFactory.create()` or import it into a larger host module. Use
+Accepts the same static definition as `RocketsModule.forRoot()` and returns
+a Nest `DynamicModule`. Import it into a host or testing module, or pass it
+to `NestFactory.create()` with your own adapter. These paths do not require
+the Express peer when you use another adapter. Use
 `RocketsModule.forRootAsync()` only when the host itself must build the whole
 definition asynchronously.
 
@@ -617,7 +637,7 @@ migration note in the same change.
 
 OpenAPI is app-owned because only the application knows its complete entry
 module, global prefixes, and document settings. Build the document from the
-same `server` definition with Nest's `SwaggerModule.createDocument(app,
+same application with Nest's `SwaggerModule.createDocument(app,
 config)`. The runnable samples demonstrate both Swagger UI and document
 post-processing; the packages do not expose a misleading standalone CLI.
 

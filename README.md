@@ -282,7 +282,7 @@ Rockets publishes to npm under the `alpha` dist-tag:
 ```bash
 yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
-  @nestjs/common @nestjs/core \
+  @nestjs/common @nestjs/core @nestjs/platform-express \
   reflect-metadata rxjs zod jsonwebtoken
 ```
 
@@ -327,6 +327,7 @@ Optional add-ons (install when you need them):
 
 | Package                                                                                        | Why not transitive                                                                                                                          |
 | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nestjs/platform-express`                                                                     | `createApp` uses Nest's Express adapter. Hosts using `createServer` choose their own adapter. |
 | `@concepta/rockets-repository-typeorm`, `typeorm`, `@nestjs/typeorm`, driver (`sqlite3`, `pg`, …) | Persistence adapter is an **app choice** — `typeorm` and the driver are peers/app deps; Firestore-only apps use the Firestore adapter instead |
 | `rxjs`, `reflect-metadata`                                                                     | **peerDependencies** of Rockets / Nest — npm/yarn expect the host Nest app to provide them (install peers or enable your package manager’s peer auto-install). `class-validator` / `class-transformer` are no longer required: every wire shape is a zod schema |
 
@@ -497,7 +498,7 @@ export const petResponseSchema = withOpenApi(
 
 ```typescript
 // src/server.ts
-import { createServer, defineResource } from '@concepta/rockets';
+import { defineResource, type RocketsOptions } from '@concepta/rockets';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 import { OwnerStampHook, OwnerScopeHook } from '@concepta/rockets-core';
 import { jwtAuth } from './auth/jwt.adapter';
@@ -519,7 +520,7 @@ const repository = defineTypeOrmRepository({
   dropSchema: true,
 });
 
-export const server = createServer({
+export const definition: RocketsOptions = {
   auth: jwtAuth,
   userMetadata: userMetadataConfig,
   repository,
@@ -534,18 +535,24 @@ export const server = createServer({
       },
     }),
   ],
-});
+};
 ```
+
+Call `createApp(definition)` to get a Nest application. Configure it before
+`listen()`, or call `init()` in tests and `close()` when finished.
+For an existing Nest host, import `createServer(definition)` as a module.
+On `0.1.0-alpha.3`, which predates `createApp`, use
+`NestFactory.create(createServer(definition))` with `NestFactory` from
+`@nestjs/core` and `createServer` from `@concepta/rockets`.
 
 ```typescript
 // src/main.ts
-import { INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { SwaggerUiService } from '@concepta/rockets-core';
-import { server } from './server';
+import type { INestApplication } from '@nestjs/common';
+import { createApp, SwaggerUiService } from '@concepta/rockets';
+import { definition } from './server';
 
 export async function bootstrap(): Promise<INestApplication> {
-  const app = await NestFactory.create(server);
+  const app = await createApp(definition);
   // Core registers the Swagger module; the app decides where it is served.
   // Without this call nothing answers on /api.
   app.get(SwaggerUiService).setup(app);
