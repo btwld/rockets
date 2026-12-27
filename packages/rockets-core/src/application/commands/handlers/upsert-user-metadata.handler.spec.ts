@@ -57,6 +57,18 @@ async function run(existing: Row | null, data: object, ctx: object = {}) {
 }
 
 describe('UpsertUserMetadataHandler', () => {
+  it('rejects a non-string owner before reading or writing metadata', async () => {
+    const { repo, findOne, create, update } = repositoryWith(null);
+    const handler = new UpsertUserMetadataHandler(repo);
+    // @ts-expect-error JavaScript callers can supply an invalid owner.
+    const command = new UpsertUserMetadataCommand({}, ['owner'], {});
+
+    await expect(handler.execute(command)).rejects.toThrow(TypeError);
+    expect(findOne).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('creates from the sanitized fields and returns the full row', async () => {
     const { create, update, result } = await run(null, { nickname: 'neo' });
 

@@ -51,6 +51,15 @@ async function run(existing: Row | null, data: object, ctx: object = {}) {
 }
 
 describe('UserMetadataRepository (auth binding of the core writer)', () => {
+  it('rejects a non-string owner before the lookup', async () => {
+    const { repo, findOne } = repositoryWith(null);
+    const metadata = new UserMetadataRepository(repo);
+
+    // @ts-expect-error JavaScript callers can supply an invalid owner.
+    await expect(metadata.findByUserId({}, 42)).rejects.toThrow(TypeError);
+    expect(findOne).not.toHaveBeenCalled();
+  });
+
   it('finds by userId with the exact ctx', async () => {
     const ctx = {};
     const { repo, findOne } = repositoryWith(stored());

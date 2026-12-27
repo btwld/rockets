@@ -21,7 +21,13 @@ export class UserMetadataRepository<
 > {
   constructor(private readonly repo: RepositoryInterface<Row>) {}
 
-  findByUserId(ctx: PlainLiteralObject, userId: string): Promise<Row | null> {
+  async findByUserId(
+    ctx: PlainLiteralObject,
+    userId: string,
+  ): Promise<Row | null> {
+    if (typeof userId !== 'string') {
+      throw new TypeError('User metadata requires a string userId.');
+    }
     return this.repo.findOne({ where: Where.eq<Row>('userId', userId), ctx });
   }
 
