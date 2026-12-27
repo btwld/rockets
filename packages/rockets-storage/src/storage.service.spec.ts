@@ -293,7 +293,7 @@ describe('StorageService cross-store operations', () => {
     },
   );
 
-  it.each(['/archive', 'a/../archive', 'a//b', '\\archive'])(
+  it.each(['', '/archive', 'a/../archive', 'a//b', '\\archive'])(
     'rejects destinationPrefix %j before walking an empty source',
     async (destinationPrefix) => {
       const sourceDriver = createMemoryStorageDriver();
@@ -314,14 +314,18 @@ describe('StorageService cross-store operations', () => {
       }).compile();
       const storage = module.get(StorageService);
 
-      await expect(
-        storage.sync({
-          destinationPrefix,
-          from: 'source',
-          prune: true,
-          to: 'destination',
-        }),
-      ).rejects.toMatchObject({ code: StorageErrorCode.INVALID_ARGUMENT });
+      for (const dryRun of [true, false]) {
+        await expect(
+          storage.sync({
+            destinationPrefix,
+            dryRun,
+            from: 'source',
+            prefix: 'archive/',
+            prune: true,
+            to: 'destination',
+          }),
+        ).rejects.toMatchObject({ code: StorageErrorCode.INVALID_ARGUMENT });
+      }
       expect(sourceList).not.toHaveBeenCalled();
       expect(destinationList).not.toHaveBeenCalled();
       await expect(

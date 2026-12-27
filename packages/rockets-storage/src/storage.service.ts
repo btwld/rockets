@@ -47,7 +47,7 @@ function assertCanonicalStorageKey(label: string, value: string): void {
 function resolveDestinationDirectory(
   prefix: string | undefined,
 ): string | undefined {
-  if (prefix === undefined || prefix.length === 0) {
+  if (prefix === undefined) {
     return undefined;
   }
   const normalizedPrefix = prefix.replace(/\/+$/u, '');
@@ -283,17 +283,12 @@ export class StorageService {
     };
     const compare = resolveSyncCompare(options, source, destination);
     const sourceObjects = await walk(source, options);
-    const listedDestinationObjects = await walk(destination, {
-      ...(destinationDirectory !== undefined
-        ? { prefix: destinationDirectory }
-        : options.destinationPrefix !== undefined
-        ? { prefix: options.destinationPrefix }
-        : options.prefix !== undefined
-        ? { prefix: options.prefix }
-        : {}),
-      ...(options.limit !== undefined && { limit: options.limit }),
-      ...(options.signal !== undefined && { signal: options.signal }),
-    });
+    const listedDestinationObjects = await walk(
+      destination,
+      destinationDirectory === undefined
+        ? options
+        : { ...options, prefix: destinationDirectory },
+    );
     // A driver may return keys outside the requested prefix; never compare
     // against or prune anything outside the destination directory.
     const destinationObjects =

@@ -400,9 +400,9 @@ cap on the number of objects.
 
 `destinationPrefix` is a directory: `'archive'` and `'archive/'` both mean
 `archive/`, so a pruning sync never touches an object named `archive` or a
-sibling such as `archive-old/`. It must be a canonical relative key and is
-validated before either store is listed. Without it, the destination is listed
-by the raw `prefix`.
+sibling such as `archive-old/`. An empty or invalid `destinationPrefix` is
+rejected before either store is listed, even on a dry run. Omit
+`destinationPrefix` to list the destination by the raw `prefix`.
 
 `sync()` decides what is unchanged with `compare`, which is `'etag'`,
 `'size'`, or a predicate. ETags are opaque, per-driver tokens: the filesystem
