@@ -108,7 +108,7 @@ function applyWriteData(
   merge: boolean,
 ): Record<string, unknown> {
   const base = merge && current ? { ...current } : {};
-  for (const [key, value] of Object.entries(data)) {
+  for (const [key, value] of Object.entries(snapshotDocument(data))) {
     if (isFirestoreIncrementSentinel(value)) {
       const existing = base[key];
       const currentNumber = typeof existing === 'number' ? existing : 0;
@@ -126,6 +126,26 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
+}
+
+// Stored values must change only through writes, or a caller can change
+// the document without advancing its update time. Keep SDK values such as
+// Timestamp and DocumentReference intact.
+function snapshotDocument(
+  data: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(data).map(([key, value]) => [key, snapshotValue(value)]),
+  );
+}
+
+function snapshotValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(snapshotValue);
+  if (isPlainRecord(value)) return snapshotDocument(value);
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Buffer.isBuffer(value)) return Buffer.from(value);
+  if (value instanceof Uint8Array) return value.slice();
+  return value;
 }
 
 /**
@@ -167,7 +187,10 @@ function setDocumentData(
 ): Record<string, unknown> {
   const next =
     precondition !== undefined
-      ? applyFirestoreUpdateLeaves(current?.data, firestoreUpdateLeaves(data))
+      ? applyFirestoreUpdateLeaves(
+          current?.data,
+          firestoreUpdateLeaves(snapshotDocument(data)),
+        )
       : applyWriteData(current?.data, data, merge);
   return { ...next, id: documentId };
 }
@@ -340,9 +363,8 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
     documentId: string,
   ): Promise<Record<string, unknown> | null> {
     this.assertReadable();
-    return (
-      collectionStore(this.stores, collection).get(documentId)?.data ?? null
-    );
+    const entry = collectionStore(this.stores, collection).get(documentId);
+    return entry ? snapshotDocument(entry.data) : null;
   }
 
   async create(
@@ -470,8 +492,8 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
       return rows;
     }
 
-    return [...collectionStore(this.stores, collection).values()].map(
-      (entry) => entry.data,
+    return [...collectionStore(this.stores, collection).values()].map((entry) =>
+      snapshotDocument(entry.data),
     );
   }
 }
@@ -498,7 +520,8 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
     collection: string,
     documentId: string,
   ): Promise<Record<string, unknown> | null> {
-    return this.rootCollectionStore(collection).get(documentId)?.data ?? null;
+    const entry = this.rootCollectionStore(collection).get(documentId);
+    return entry ? snapshotDocument(entry.data) : null;
   }
 
   async set(
@@ -669,8 +692,8 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
       return rows;
     }
 
-    return [...this.rootCollectionStore(collection).values()].map(
-      (entry) => entry.data,
+    return [...this.rootCollectionStore(collection).values()].map((entry) =>
+      snapshotDocument(entry.data),
     );
   }
 }

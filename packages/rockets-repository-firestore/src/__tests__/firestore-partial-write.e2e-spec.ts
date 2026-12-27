@@ -372,6 +372,79 @@ describe('Firestore partial writes (e2e)', () => {
     expect((await backend.get(COLLECTION, 'n1'))?.profile).toEqual({});
   });
 
+  it('advances the version after an in-place edit to a loaded profile', async () => {
+    const now = new Date('2026-01-02T03:04:05.006Z');
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    const { repo, read } = await setup();
+    const note = await read();
+    if (!note.profile) throw new Error('missing profile');
+    note.profile.name = 'Grace';
+    const options = { precondition: { lastUpdateTime: now } };
+
+    expect((await read()).profile?.name).toBe('Ada');
+    await repo.updateWithPrecondition(note, { profile: note.profile }, options);
+    await expect(
+      repo.updateWithPrecondition(note, { title: 'Stale' }, options),
+    ).rejects.toBeInstanceOf(FirestorePreconditionFailedException);
+    expect((await read()).profile?.name).toBe('Grace');
+  });
+
+  it('owns values supplied to batch creates and conditional writes', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const at = new Timestamp(123, 456_000);
+    const date = new Date(123);
+    const bytes = Buffer.from([1]);
+    const view = new Uint8Array([3]);
+    const data = { at, date, bytes, view };
+    await backend.writeBatch([
+      { op: 'create', collection: COLLECTION, id: 'n1', data },
+    ]);
+    const items = [{ n: 1 }];
+    await backend.set(COLLECTION, 'n1', { items }, true, { exists: true });
+    date.setTime(456);
+    bytes[0] = 2;
+    view[0] = 4;
+    items[0].n = 2;
+
+    const stored = await backend.get(COLLECTION, 'n1');
+    expect(stored?.at).toBeInstanceOf(Timestamp);
+    expect(stored).toMatchObject({
+      at,
+      date: new Date(123),
+      bytes: Buffer.from([1]),
+      view: new Uint8Array([3]),
+      items: [{ n: 1 }],
+    });
+  });
+
+  it('isolates direct and query results even when a transaction rolls back', async () => {
+    const backend = new InMemoryFirestoreBackend();
+    const query = { branch: { filters: [], postFilters: [] } };
+    const items = [{ n: 1 }];
+    function append(value: unknown, n: number) {
+      if (!Array.isArray(value)) throw new Error('expected items');
+      value.push({ n });
+    }
+    await backend.create(COLLECTION, 'n1', { items });
+    items[0].n = 2;
+    const [row] = await backend.queryBranch(COLLECTION, query);
+    expect(row.items).toEqual([{ n: 1 }]);
+    append(row.items, 3);
+
+    await expect(
+      backend.runTransaction(async (tx) => {
+        const direct = await tx.get(COLLECTION, 'n1');
+        const [found] = await tx.queryBranch(COLLECTION, query);
+        expect(direct?.items).toEqual([{ n: 1 }]);
+        append(found.items, 4);
+        expect(direct?.items).toEqual([{ n: 1 }]);
+        append(direct?.items, 5);
+        throw new Error('rollback');
+      }),
+    ).rejects.toThrow('rollback');
+    expect((await backend.get(COLLECTION, 'n1'))?.items).toEqual([{ n: 1 }]);
+  });
+
   it('preserves a version for equal arrays and advances it when a nested map becomes a scalar', async () => {
     const now = new Date('2026-01-02T03:04:05.006Z');
     vi.useFakeTimers({ toFake: ['Date'], now });
