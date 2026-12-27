@@ -740,8 +740,21 @@ providers: [
 ],
 ```
 
-`CsrfGuard` no-ops on every route that is not `AuthSession()` — a
-bearer-only app that registers it anyway sees no behavior change.
+Register `CsrfGuard` AFTER `AuthServerGuard`. It checks every
+state-changing request that a cookie authenticated — on any route — and
+every write to an `AuthSession()` route, verifying the token against the
+cookie that actually authenticated the request. It no-ops on everything
+else: a bearer-only app sees no behavior change, and neither does a
+bearer request carrying an unrelated cookie.
+
+A custom cookie adapter participates by declaring
+`static readonly usesCookieCredential = true` on its class and returning
+`{ matched: true, user, cookie: { name, value } }` (or `cookie: null`
+when another credential authenticated). That protection is mandatory:
+with such an adapter in the `auth` chain, the boot fails unless the
+built-in `CsrfGuard` runs globally after `AuthServerGuard`.
+`routePolicy.requireCsrf` is the separate, opt-in audit of
+`@AuthSession()` routes.
 
 Two things to know before shipping it:
 
@@ -1476,7 +1489,7 @@ stop, throw.
 | `@AuthPublic()`                                         | Decorator to skip the global guard on a route.                         |
 | `AUTH_ADAPTERS_TOKEN`                                   | Inject the configured adapter chain.                                   |
 | `@AuthSession()`                                        | Marks a route session-cookie authenticated + CSRF-protected (#58).     |
-| `CsrfGuard`                                             | Enforces CSRF on `@AuthSession()` routes; no-ops elsewhere (#58).      |
+| `CsrfGuard`                                             | CSRF on cookie-authenticated + `@AuthSession()` writes (#58).          |
 | `generateCsrfToken` / `verifyCsrfToken`                 | Signed double-submit CSRF token mint/verify (#58).                     |
 | `parseCookies(header)` / `extractCookie(request, name)` | Parse the raw `Cookie` header; duplicates are first-wins (#58).        |
 

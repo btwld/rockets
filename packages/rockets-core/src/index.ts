@@ -30,7 +30,8 @@ export { AuthServerGuard } from './infrastructure/guards/auth-server.guard';
 // Session-cookie route policy + CSRF (issue #58). `AuthSession()` is the
 // "session" leg of the ternary public | internal | session policy —
 // `AuthPublic()` is "public", no decorator is "internal". `CsrfGuard`
-// no-ops on every route that is not `@AuthSession()`.
+// checks writes a cookie authenticated (any route) and writes to
+// `@AuthSession()` routes, and no-ops on everything else.
 export {
   AuthSession,
   ROCKETS_AUTH_SESSION_TOKEN,
