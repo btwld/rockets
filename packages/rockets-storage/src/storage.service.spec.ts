@@ -159,7 +159,7 @@ describe('StorageService cross-store operations', () => {
     await module.close();
   });
 
-  describe.each(['archive', 'archive/'])(
+  describe.each(['archive', 'archive/', 'archive///'])(
     'pruning with destinationPrefix %j',
     (destinationPrefix) => {
       const destinationSeed = {
@@ -293,7 +293,7 @@ describe('StorageService cross-store operations', () => {
     },
   );
 
-  it.each(['', '/archive', 'a/../archive', 'a//b', '\\archive'])(
+  it.each(['', '///', '/archive', 'a/../archive', 'a//b', '\\archive'])(
     'rejects destinationPrefix %j before walking an empty source',
     async (destinationPrefix) => {
       const sourceDriver = createMemoryStorageDriver();

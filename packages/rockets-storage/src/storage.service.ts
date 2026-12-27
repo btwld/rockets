@@ -50,7 +50,11 @@ function resolveDestinationDirectory(
   if (prefix === undefined) {
     return undefined;
   }
-  const normalizedPrefix = prefix.replace(/\/+$/u, '');
+  let end = prefix.length;
+  while (end > 0 && prefix[end - 1] === '/') {
+    end -= 1;
+  }
+  const normalizedPrefix = prefix.slice(0, end);
   assertCanonicalStorageKey('destinationPrefix', normalizedPrefix);
   return `${normalizedPrefix}/`;
 }
