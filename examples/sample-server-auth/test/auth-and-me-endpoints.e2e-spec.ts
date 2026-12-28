@@ -9,8 +9,18 @@ import { ExceptionsFilter } from '@concepta/rockets';
 import { CreateRoleCommand, AssignRoleCommand } from '@concepta/nestjs-role';
 import {
   ROLE_CRUD_ENTITY_KEY,
+  SaveUserMetadataCommand,
   USER_ROLE_ENTITY_KEY,
 } from '@concepta/rockets-auth';
+import {
+  AppContextHost,
+  TransactionScope,
+  USER_METADATA_MODULE_ENTITY_KEY,
+  Where,
+  getDynamicRepositoryToken,
+  type RepositoryInterface,
+} from '@concepta/rockets-core';
+import { UserMetadataEntity } from '../src/modules/user/entities/user-metadata.entity';
 import { AppModule } from '../src/app.module';
 
 /**
@@ -59,6 +69,7 @@ describe('Auth & Me Endpoints (e2e)', () => {
   describe('Signup + Login Flow', () => {
     let accessToken: string;
     let refreshToken: string;
+    let metadataId: string;
 
     it('POST /signup — creates new user', async () => {
       const res = await request(app.getHttpServer())
@@ -165,6 +176,7 @@ describe('Auth & Me Endpoints (e2e)', () => {
         lastName: 'User',
         bio: 'E2e test user',
       });
+      metadataId = res.body.userMetadata.id;
     });
 
     it('PATCH /me — partial metadata update preserves existing fields', async () => {
@@ -180,6 +192,8 @@ describe('Auth & Me Endpoints (e2e)', () => {
 
       expect(res.body.userMetadata.bio).toBe('Updated bio');
       expect(res.body.userMetadata.firstName).toBe('Test');
+      // The update targets the existing row: its primary key is kept.
+      expect(res.body.userMetadata.id).toBe(metadataId);
     });
 
     it('GET /me — reflects updated metadata', async () => {
@@ -193,6 +207,95 @@ describe('Auth & Me Endpoints (e2e)', () => {
         lastName: 'User',
         bio: 'Updated bio',
       });
+    });
+  });
+
+  // The command is what `PATCH /me` dispatches; driving it directly is the
+  // only way to hand it an outer transaction and a top-level `undefined`
+  // (JSON cannot carry one).
+  describe('SaveUserMetadataCommand — transaction context', () => {
+    let owner: string;
+    let bare: string;
+    const fresh = () => AppContextHost.from();
+    const metadata = (): RepositoryInterface<UserMetadataEntity> =>
+      app.get(getDynamicRepositoryToken(USER_METADATA_MODULE_ENTITY_KEY));
+    const readFresh = (userId: string) =>
+      metadata().findOne({
+        where: Where.eq<UserMetadataEntity>('userId', userId),
+        ctx: fresh(),
+      });
+    const signup = async (email: string): Promise<string> => {
+      const res = await request(app.getHttpServer())
+        .post('/signup')
+        .send({
+          username: email,
+          email,
+          password: 'Test@Pass123',
+          active: true,
+        })
+        .expect(201);
+      return res.body.id;
+    };
+
+    beforeAll(async () => {
+      owner = await signup('metadata-tx@test.com');
+      bare = await signup('metadata-tx-bare@test.com');
+      await app.get(CommandBus).execute(
+        new SaveUserMetadataCommand(fresh(), owner, {
+          firstName: 'Kept',
+          lastName: 'Kept',
+        }),
+      );
+    });
+
+    it('an undefined field leaves the stored column alone', async () => {
+      const before = await readFresh(owner);
+      const row = await app.get(TransactionScope).run(fresh(), (txCtx) =>
+        app.get(CommandBus).execute(
+          new SaveUserMetadataCommand(txCtx, owner, {
+            firstName: 'Cmd',
+            lastName: undefined,
+          }),
+        ),
+      );
+
+      expect(row).toMatchObject({
+        id: before?.id,
+        userId: owner,
+        firstName: 'Cmd',
+        lastName: 'Kept',
+      });
+      expect(await readFresh(owner)).toMatchObject({ lastName: 'Kept' });
+    });
+
+    it('rolls an update back with the outer scope', async () => {
+      const before = await readFresh(owner);
+      await expect(
+        app.get(TransactionScope).run(fresh(), async (txCtx) => {
+          await app
+            .get(CommandBus)
+            .execute(
+              new SaveUserMetadataCommand(txCtx, owner, { bio: 'gone' }),
+            );
+          throw new Error('probe: fail after the write');
+        }),
+      ).rejects.toThrow('probe: fail after the write');
+
+      expect(await readFresh(owner)).toEqual(before);
+    });
+
+    it('rolls a create back with the outer scope', async () => {
+      expect(await readFresh(bare)).toBeNull();
+      await expect(
+        app.get(TransactionScope).run(fresh(), async (txCtx) => {
+          await app
+            .get(CommandBus)
+            .execute(new SaveUserMetadataCommand(txCtx, bare, { bio: 'gone' }));
+          throw new Error('probe: fail after the write');
+        }),
+      ).rejects.toThrow('probe: fail after the write');
+
+      expect(await readFresh(bare)).toBeNull();
     });
   });
 

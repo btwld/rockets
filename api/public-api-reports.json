@@ -487,7 +487,7 @@
         "name": "UpsertUserMetadataHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class UpsertUserMetadataHandler extends AbstractUpsertUserMetadataHandler {\n    private readonly repo;\n    private readonly logger;\n    constructor(repo: RepositoryInterface<UserMetadataEntityInterface>);\n    execute(command: UpsertUserMetadataCommand): Promise<UserMetadataEntityInterface>;\n    private upsert;\n}"
+        "signature": "export declare class UpsertUserMetadataHandler extends AbstractUpsertUserMetadataHandler {\n    private readonly logger;\n    private readonly writer;\n    constructor(repo: RepositoryInterface<UserMetadataEntityInterface>);\n    execute(command: UpsertUserMetadataCommand): Promise<UserMetadataEntityInterface>;\n}"
       },
       {
         "name": "UserCreatableInterface",
@@ -3247,7 +3247,7 @@
         "name": "UpsertUserMetadataHandler",
         "kind": "class",
         "runtime": true,
-        "signature": "export declare class UpsertUserMetadataHandler extends AbstractUpsertUserMetadataHandler {\n    private readonly repo;\n    private readonly logger;\n    constructor(repo: RepositoryInterface<UserMetadataEntityInterface>);\n    execute(command: UpsertUserMetadataCommand): Promise<UserMetadataEntityInterface>;\n    private upsert;\n}"
+        "signature": "export declare class UpsertUserMetadataHandler extends AbstractUpsertUserMetadataHandler {\n    private readonly logger;\n    private readonly writer;\n    constructor(repo: RepositoryInterface<UserMetadataEntityInterface>);\n    execute(command: UpsertUserMetadataCommand): Promise<UserMetadataEntityInterface>;\n}"
       },
       {
         "name": "UserCreatableInterface",
@@ -3278,6 +3278,12 @@
         "kind": "interface",
         "runtime": false,
         "signature": "export interface UserMetadataModelUpdatableInterface extends UserMetadataUpdatableInterface {\n    id: string;\n}"
+      },
+      {
+        "name": "UserMetadataRepository",
+        "kind": "class",
+        "runtime": true,
+        "signature": "export declare class UserMetadataRepository<Row extends {\n    id: string;\n    userId: string;\n}> {\n    private readonly repo;\n    constructor(repo: RepositoryInterface<Row>);\n    findByUserId(ctx: PlainLiteralObject, userId: string): Promise<Row | null>;\n    save(ctx: PlainLiteralObject, userId: string, data: Partial<Row>): Promise<Row>;\n    createOrUpdate(ctx: PlainLiteralObject, userId: string, data: Partial<Row>): Promise<Row>;\n}"
       },
       {
         "name": "UserMetadataUpdatableInterface",
