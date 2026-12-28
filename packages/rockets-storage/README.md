@@ -398,6 +398,12 @@ Both take `prefix`, `transformKey`, and `onProgress`; `destinationPrefix`,
 `transfer()`. On both, `limit` is the list page size used while walking, not a
 cap on the number of objects.
 
+`destinationPrefix` is a directory: `'archive'` and `'archive/'` both mean
+`archive/`, so a pruning sync never touches an object named `archive` or a
+sibling such as `archive-old/`. An empty or invalid `destinationPrefix` is
+rejected before either store is listed, even on a dry run. Omit
+`destinationPrefix` to list the destination by the raw `prefix`.
+
 `sync()` decides what is unchanged with `compare`, which is `'etag'`,
 `'size'`, or a predicate. ETags are opaque, per-driver tokens: the filesystem
 driver emits a truncated sha1, S3 an md5. Syncing across two stores whose
