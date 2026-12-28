@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.4 - 2026-12-10
 
 ### Fixed
 
@@ -11,13 +11,6 @@
   `archive/`, keys a driver returns outside it are never compared or deleted,
   and an invalid `destinationPrefix` is rejected before either store is
   listed, even when the source is empty.
-
-## 0.1.0-alpha.4 - 2026-12-10
-
-### Release preparation
-
-- No changes in this package; released in lockstep with
-  `@concepta/rockets-core` `0.1.0-alpha.4`.
 
 ## 0.1.0-alpha.3 - 2026-09-23
 

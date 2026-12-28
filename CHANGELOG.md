@@ -5,20 +5,11 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
-### Changed
-
-- **One user-metadata writer.** `UpsertUserMetadataHandler` (core) and
-  `@concepta/rockets-auth`'s `USER_METADATA_REPOSITORY_TOKEN` binding
-  both delegate to core's `UserMetadataRepository`, now exported from
-  `@concepta/rockets-core`. Both drop the server-managed fields, pin the
-  caller's `userId`, keep the existing row's primary key and forward
-  `ctx` on every call. Top-level `undefined` is now stripped on create
-  as well as on update; `null` is still written.
-
 ## [0.1.0-alpha.4] - 2026-12-10
 
-Ships the two security fixes merged after `0.1.0-alpha.3`. Both are
-absent from the published `0.1.0-alpha.3` tarballs.
+Ships everything merged after `0.1.0-alpha.3`: three security fixes
+(ACL grants without a guard, Firestore hooks, cookie CSRF) and the fixes
+below. None of them is in the published `0.1.0-alpha.3` tarballs.
 
 ### Security
 
@@ -36,13 +27,53 @@ absent from the published `0.1.0-alpha.3` tarballs.
   another user's id and read or update every row. Direct
   `new FirestoreRepository(options, hookResolver)` callers must pass the
   resolver.
+- **CSRF is enforced for the cookie that authenticated a write (#147).**
+  `CsrfGuard` used to check only `@AuthSession()` routes, against the cookie
+  its `sessionCookieName` named, so a cookie-authenticated write to an
+  undecorated route needed no token. It now checks every state-changing
+  request a cookie authenticated and binds the token to that cookie. A cookie
+  adapter declares itself with `static readonly usesCookieCredential = true`
+  and reports `cookie` on each success (`FirebaseSessionCookieAdapter` does).
+  **Breaking:** an app with a declared cookie adapter fails the boot
+  (`requireCsrf`) unless the built-in `CsrfGuard` runs globally after
+  `AuthServerGuard`, and cookie writes through hand-registered guards answer
+  `500`.
+
+### Changed
+
+- **One user-metadata writer.** `UpsertUserMetadataHandler` (core) and
+  `@concepta/rockets-auth`'s `USER_METADATA_REPOSITORY_TOKEN` binding
+  both delegate to core's `UserMetadataRepository`, now exported from
+  `@concepta/rockets-core`. Both drop the server-managed fields, pin the
+  caller's `userId`, keep the existing row's primary key and forward
+  `ctx` on every call. Top-level `undefined` is now stripped on create
+  as well as on update; `null` is still written.
+
+### Fixed
+
+- **An operation's deadline covers the whole request (#148).** Request-scoped
+  handler resolution and output validation ran outside `deadlineMs`, so a
+  stalled provider or async validator held the response past it, and a handler
+  could start after its request was cancelled. The deadline now covers
+  resolution, dispatch and output validation; cancelled work never starts, and
+  an async output refinement runs once.
+- **Firestore `update`, `softDelete` and `restore` write only what changed
+  (#145).** They wrote the caller's whole loaded entity back, so two readers
+  editing different fields lost one edit. They now require the document to
+  exist, and `lastUpdateTime` preconditions compare to the nanosecond. Details
+  in the Firestore package changelog.
+- **Storage sync prunes only inside `destinationPrefix` (#144).**
+  `sync({ destinationPrefix, prune: true })` matched the raw string, so
+  `'archive'` could delete an object named `archive` and siblings such as
+  `archive-old/`. The prefix is now a directory, and an empty one is rejected
+  before either store is listed.
 
 ### Release verification
 
-- `yarn release:consumer` now proves both fixes from the installed
-  tarballs: the ACL guard opt-out fails the boot without a replacement and
-  a registered replacement enforces requests; Firestore stamps writes and
-  scopes reads and updates between two actors.
+- `yarn release:consumer` now proves the ACL and Firestore fixes from the
+  installed tarballs: the ACL guard opt-out fails the boot without a
+  replacement and a registered replacement enforces requests; Firestore
+  stamps writes and scopes reads and updates between two actors.
   `node scripts/verify-packed-consumer.mjs --published alpha --expect-version
   0.1.0-alpha.4` runs the same checks against the registry release after
   publishing and fails unless all seven installed packages resolve to that
