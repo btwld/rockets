@@ -1221,6 +1221,59 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         }
       });
 
+      it('checks the row as saved, not as the write returned it', async () => {
+        const trim = {
+          to: (value: string) => value.trim(),
+          from: (value: string) => value,
+        };
+        @Entity('record_trimmed_notes')
+        class TrimmedNote {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+          @Column({ type: 'varchar', transformer: trim }) title!: string;
+        }
+        const notes = defineResource({
+          name: 'TrimmedNote',
+          entity: TrimmedNote,
+          owner: false,
+          output: z.strictObject({ id: z.uuid(), title: z.string().min(1) }),
+          operations: {
+            read: true,
+            create: { input: z.strictObject({ title: z.string() }) },
+            update: { input: z.strictObject({ title: z.string() }) },
+          },
+        });
+        const mapped = await boot(notes, typeorm());
+        try {
+          const server = mapped.getHttpServer();
+          const rows = () =>
+            mapped.get(DataSource).getRepository(TrimmedNote).find();
+          const send = (method: 'post' | 'patch', path: string, body: object) =>
+            request(server)
+              [method](path)
+              .auth('user-a', { type: 'bearer' })
+              .send(body);
+
+          await send('post', '/trimmed-notes', { title: '   ' }).expect(400);
+          expect(await rows()).toEqual([]);
+
+          const created = await send('post', '/trimmed-notes', {
+            title: '  Kept  ',
+          }).expect(201);
+          expect(created.body).toEqual({ id: created.body.id, title: 'Kept' });
+          const id = created.body.id;
+          await send('patch', `/trimmed-notes/${id}`, { title: '   ' }).expect(
+            400,
+          );
+          expect(await rows()).toEqual([{ id, title: 'Kept' }]);
+          await request(server)
+            .get(`/trimmed-notes/${id}`)
+            .auth('user-a', { type: 'bearer' })
+            .expect(200, { id, title: 'Kept' });
+        } finally {
+          await mapped.close();
+        }
+      });
+
       it('stores a key on the row but no link with persistence off', async () => {
         @Entity('record_unlinked_keepers')
         class UnlinkedKeeper {

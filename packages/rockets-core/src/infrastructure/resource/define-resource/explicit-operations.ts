@@ -393,7 +393,7 @@ export function defineExplicitResource(
       tags: options.tags,
       decorators: [
         ...(options.decorators ?? []),
-        transactRecordWrites(name, response, writes),
+        transactRecordWrites(name, key, response, writes),
       ],
       repository,
       dto: { response },

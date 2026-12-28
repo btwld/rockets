@@ -381,11 +381,14 @@ one generated operation in a record resource.
   keeps its `null`. A
   `z.preprocess` output receives the stored row unchanged, and its declared
   object applies the same rule.
-- **Saved rows**. Generated create and update run in a transaction. The
-  saved row includes repository ids and defaults and, for an edit, the
-  stored fields the request left out. Before commit, Rockets validates it
-  against `output`. A row that breaks a constraint returns 400 and the
-  write rolls back, so the stored row stays unchanged. Output transforms
+- **Saved rows**. Generated create and update run in a transaction. Before
+  commit, Rockets reads the saved row back by `id`, through the same
+  repository and hooks as a read, and validates it against `output`. That
+  row includes repository ids and defaults, the stored fields an edit left
+  out, and any value the store changed on save, such as a column
+  transformer's. The read-back costs one extra query per write. A row
+  that breaks a constraint returns 400 and the write rolls back, so the
+  stored row stays unchanged. Output transforms
   and checks run once per response. A resource-level `Transactional()`
   keeps its timeout on these writes, counted from input validation to the
   output check. A write that exceeds it returns 500 at once and rolls back

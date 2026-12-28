@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Optional,
+  type PlainLiteralObject,
   RequestMethod,
   UseInterceptors,
   type CallHandler,
@@ -18,11 +19,14 @@ import {
   TransactionScope,
   TransactionTimeoutException,
   TrxCtx,
+  Where,
+  type RepositoryInterface,
 } from '@concepta/nestjs-repository';
 import type { StandardSchemaV1 } from '@standard-schema/spec';
 import { defer, lastValueFrom, type Observable } from 'rxjs';
 import type { z } from 'zod';
 import { standardSchemaBadRequest } from '../../../common/utils/standard-schema.util';
+import { InjectDynamicRepository } from '../../../common';
 
 type Result = StandardSchemaV1.Result<unknown>;
 
@@ -31,10 +35,11 @@ function isRow(value: unknown): value is object {
 }
 
 /**
- * Checks the row a generated create or update returns against the record's
- * output, inside the operation's transaction. That row is the complete
- * candidate: the stored row merged with the edit, plus repository-produced
- * ids and defaults. A row that breaks the output fails with 400 and the
+ * Checks a generated create or update against the record's output, inside
+ * the operation's transaction. The row checked is the one the write saved,
+ * read back the way a read loads it, so a value the store changes on save
+ * (a column transformer, a trigger, a default) is checked as a later read
+ * will serve it. A row that breaks the output fails with 400 and the
  * transaction rolls the write back.
  *
  * The serializer validates the same row object again after the commit. The
@@ -267,18 +272,45 @@ export const answerTimedOutWrites: ClassDecorator = UseInterceptors({
 } satisfies NestInterceptor);
 
 /**
+ * Reads a saved row back inside the write's transaction, through the same
+ * repository and hooks a read uses. Falls back to the returned row when it
+ * has no id or the read finds nothing (a read hook hides it): the check
+ * then sees what the write returned.
+ */
+async function reloadSavedRow(
+  repository: RepositoryInterface<PlainLiteralObject>,
+  request: object,
+  row: unknown,
+): Promise<unknown> {
+  if (!isRow(row) || !('id' in row) || row.id == null) return row;
+  const saved = await repository.findOne({
+    where: Where.eq<PlainLiteralObject>('id', row.id),
+    ctx: getAppContext(request),
+  });
+  return saved ?? row;
+}
+
+/**
  * Times out a generated write from inside its transaction. The client gets
  * its answer at once, but the transaction rolls back only after the handler
  * settles. A rollback between two statements of a running save would let the
- * second one commit on its own. The output check cannot write, so it does
- * not delay the rollback.
+ * second one commit on its own. The read-back and the output check cannot
+ * write, so they do not delay the rollback.
  */
 function timeOutRecordWrite(
   timeout: number,
   check: (row: unknown) => Promise<unknown>,
+  key?: string,
 ): MethodDecorator {
-  return UseInterceptors({
-    intercept(context, next) {
+  @Injectable()
+  class TimeOutRecordWrite implements NestInterceptor {
+    constructor(
+      @Optional()
+      private readonly repository?: RepositoryInterface<PlainLiteralObject>,
+    ) {}
+
+    intercept(context: ExecutionContext, next: CallHandler) {
+      const { repository } = this;
       const request = context.switchToHttp().getRequest<object>();
       const route = next.handle();
       return defer(async () => {
@@ -298,13 +330,19 @@ function timeOutRecordWrite(
         expired.catch(() => undefined);
         try {
           const row = await lastValueFrom(route);
-          return await Promise.race([expired, check(row)]);
+          const checked = (async () =>
+            check(
+              repository ? await reloadSavedRow(repository, request, row) : row,
+            ))();
+          return await Promise.race([expired, checked]);
         } finally {
           clearTimeout(timer);
         }
       });
-    },
-  } satisfies NestInterceptor);
+    }
+  }
+  if (key) InjectDynamicRepository(key)(TimeOutRecordWrite, undefined, 0);
+  return UseInterceptors(TimeOutRecordWrite);
 }
 
 // The default of `TransactionScope`, which Rockets does not configure.
@@ -318,6 +356,7 @@ const DEFAULT_TIMEOUT = 30_000;
  */
 export function transactRecordWrites(
   name: string,
+  key: string,
   response: z.ZodType,
   writes: readonly ('create' | 'update' | 'delete')[],
 ): ClassDecorator {
@@ -338,11 +377,12 @@ export function transactRecordWrites(
     for (const op of writes) {
       const route = Object.getOwnPropertyDescriptor(controller.prototype, op);
       if (!route) throw new Error(`${name}.${op} has no generated route.`);
-      const check = op === 'delete' ? async (row: unknown) => row : checkOutput;
       const steps =
-        op === 'delete' && !options
-          ? []
-          : [transactional, timeOutRecordWrite(timeout, check)];
+        op === 'delete'
+          ? options
+            ? [transactional, timeOutRecordWrite(timeout, async (row) => row)]
+            : []
+          : [transactional, timeOutRecordWrite(timeout, checkOutput, key)];
       applyDecorators(...steps, settleRecordWrite)(
         controller.prototype,
         op,
