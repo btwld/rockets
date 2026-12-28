@@ -1221,6 +1221,77 @@ describe('explicit defineResource stored-row contract (e2e)', () => {
         }
       });
 
+      it('stores a key on the row but no link with persistence off', async () => {
+        @Entity('record_unlinked_keepers')
+        class UnlinkedKeeper {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+        }
+        @Entity('record_unlinked_boxes')
+        class UnlinkedBox {
+          @PrimaryGeneratedColumn('uuid') id!: string;
+          @ManyToOne(() => UnlinkedKeeper, { persistence: false })
+          keeper!: UnlinkedKeeper;
+          @ManyToMany(() => UnlinkedKeeper, { persistence: false })
+          @JoinTable()
+          watchers!: UnlinkedKeeper[];
+        }
+        const ref = z.strictObject({ id: z.uuid() });
+        const keepers = defineResource({
+          name: 'UnlinkedKeeper',
+          entity: UnlinkedKeeper,
+          owner: false,
+          output: ref,
+          operations: { create: { input: z.strictObject({}) } },
+        });
+        const boxes = (input: z.ZodObject) =>
+          defineResource({
+            name: 'UnlinkedBox',
+            entity: UnlinkedBox,
+            owner: false,
+            output: ref,
+            operations: { create: { input }, update: { input } },
+          });
+
+        await expect(
+          boot(
+            boxes(z.strictObject({ watchers: z.array(ref) }).partial()),
+            typeorm(),
+            [keepers],
+          ),
+        ).rejects.toThrow(
+          'UnlinkedBox.create input "watchers" is not stored by the entity.',
+        );
+
+        const mapped = await boot(
+          boxes(z.strictObject({ keeper: ref }).partial()),
+          typeorm(),
+          [keepers],
+        );
+        try {
+          const server = mapped.getHttpServer();
+          const keeper = await request(server)
+            .post('/unlinked-keepers')
+            .auth('user-a', { type: 'bearer' })
+            .send({})
+            .expect(201);
+          const box = await request(server)
+            .post('/unlinked-boxes')
+            .auth('user-a', { type: 'bearer' })
+            .send({ keeper: { id: keeper.body.id } })
+            .expect(201);
+          const stored = await mapped
+            .get(DataSource)
+            .getRepository(UnlinkedBox)
+            .findOne({
+              where: { id: box.body.id },
+              relations: { keeper: true },
+            });
+          expect(stored?.keeper).toEqual({ id: keeper.body.id });
+        } finally {
+          await mapped.close();
+        }
+      });
+
       it('loads a relation without an FK column only when it is eager', async () => {
         @Entity('record_mapped_owners')
         class MappedOwner {
