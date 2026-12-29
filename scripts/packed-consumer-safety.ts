@@ -1,6 +1,8 @@
 import 'reflect-metadata';
 
 import { randomUUID } from 'node:crypto';
+import { request, type IncomingMessage } from 'node:http';
+import { text } from 'node:stream/consumers';
 
 import {
   CanActivate,
@@ -148,24 +150,30 @@ async function boot(
 }
 
 async function call(
-  url: URL,
+  { port }: URL,
   method: string,
   path: string,
   headers: Record<string, string>,
   body?: object,
 ): Promise<{ status: number; json: unknown }> {
-  // Keep both actors' credentials on the local test server, even on redirects.
-  const target = new URL('http://127.0.0.1');
-  target.port = url.port;
-  target.pathname = path;
-  const response = await fetch(target, {
-    method,
-    redirect: 'error',
-    headers: { 'content-type': 'application/json', ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
+  // Only the listening port varies. Keep credentials on loopback and never follow redirects.
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    const req = request(
+      {
+        hostname: '127.0.0.1',
+        port,
+        path,
+        method,
+        headers: { 'content-type': 'application/json', ...headers },
+      },
+      resolve,
+    );
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
   });
-  const text = await response.text();
-  return { status: response.status, json: text ? JSON.parse(text) : null };
+  const payload = await text(response);
+  if (response.statusCode === undefined) throw new Error('Missing HTTP status');
+  return { status: response.statusCode, json: payload ? JSON.parse(payload) : null };
 }
 
 function aclCore(
