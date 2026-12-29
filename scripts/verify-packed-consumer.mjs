@@ -260,10 +260,15 @@ try {
     `Installed ${installedVersions.length} public packages at ${resolvedVersion}.`,
   );
 
+  // `@concepta/nestjs-core` is held to the same rule: it is an exact peer
+  // of `@concepta/rockets-core`, while the upstream modules accept a caret
+  // range, so a newer upstream release can nest a second copy whose
+  // exports no longer match.
   for (const nestPackage of [
     '@nestjs/core',
     '@nestjs/common',
     '@nestjs/cqrs',
+    '@concepta/nestjs-core',
   ]) {
     assertSingleNestInstance(consumerRoot, nestPackage);
   }

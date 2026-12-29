@@ -5,7 +5,7 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
-## [0.1.0-alpha.4] - 2026-12-10
+## [0.1.0-alpha.4] - 2026-12-29
 
 Ships everything merged after `0.1.0-alpha.3`: three security fixes
 (ACL grants without a guard, Firestore hooks, cookie CSRF) and the fixes

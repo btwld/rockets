@@ -169,7 +169,7 @@ done
 ```bash
 npm view @concepta/rockets
 npm dist-tag ls @concepta/rockets
-node scripts/verify-packed-consumer.mjs --published alpha --expect-version 0.1.0-alpha.4
+node scripts/verify-packed-consumer.mjs --published alpha --expect-version <version>
 ```
 
 The last command re-runs the packed-consumer checks against the registry

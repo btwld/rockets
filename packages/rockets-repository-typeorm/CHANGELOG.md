@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.4 - 2026-12-10
+## 0.1.0-alpha.4 - 2026-12-29
 
 ### Release preparation
 

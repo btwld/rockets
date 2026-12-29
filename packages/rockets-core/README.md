@@ -20,8 +20,9 @@ and the tag moves.
 repository/CRUD/hook motor. It solves: _“I already use Concepta motors, but I
 still hand-wire Nest modules, entity lists, and auth guards on every new
 service.”_ The motor is `@concepta/nestjs-repository`, `@concepta/nestjs-crud`,
-and `@concepta/nestjs-core` (hook resolution) — core depends on them directly
-and re-exports the symbols apps need (`InjectDynamicRepository`,
+and `@concepta/nestjs-core` (hook resolution) — core depends on the first two
+directly, takes `@concepta/nestjs-core` as a peer dependency your app
+installs, and re-exports the symbols apps need (`InjectDynamicRepository`,
 `RepositoryInterface`, `AuthUser`, `SwaggerUiModule`, …; the former
 `@concepta/rockets-common` package was merged into core). Core owns:
 
