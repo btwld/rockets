@@ -88,7 +88,7 @@ function describeSubject(id: string): string {
 class TwoUserAuthAdapter implements AuthAdapterInterface {
   async authenticate(authRequest: AuthRequest): Promise<AuthAttemptResult> {
     const token = extractBearerToken(authRequest);
-    if (token === null) return { matched: false };
+    if (!token) return { matched: false };
     const actor = actorsByToken.get(token);
     if (actor === undefined) {
       return { matched: true, error: new UnauthorizedException() };
@@ -129,7 +129,7 @@ async function runCase(name: string, body: () => Promise<void>): Promise<void> {
 async function boot(
   core: () => ReturnType<typeof RocketsCoreModule.forRoot>,
   guards: Type<CanActivate>[],
-): Promise<{ app: INestApplication; url: string }> {
+): Promise<{ app: INestApplication; url: URL }> {
   const providers: Provider[] = guards.map((useClass) => ({
     provide: APP_GUARD,
     useClass,
@@ -144,18 +144,23 @@ async function boot(
     logger: false,
   });
   await app.listen(0, '127.0.0.1');
-  return { app, url: await app.getUrl() };
+  return { app, url: new URL(await app.getUrl()) };
 }
 
 async function call(
-  url: string,
+  url: URL,
   method: string,
   path: string,
   headers: Record<string, string>,
   body?: object,
 ): Promise<{ status: number; json: unknown }> {
-  const response = await fetch(`${url}${path}`, {
+  // Keep both actors' credentials on the local test server, even on redirects.
+  const target = new URL('http://127.0.0.1');
+  target.port = url.port;
+  target.pathname = path;
+  const response = await fetch(target, {
     method,
+    redirect: 'error',
     headers: { 'content-type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -301,6 +306,36 @@ function note(
   return noteResponseSchema.parse(response.json);
 }
 
+// A write can return a locally constructed response. Read the same row back
+// as both actors to verify what was stored and who can actually read it.
+async function verifyStoredNote(
+  url: URL,
+  id: string,
+  expectedBody: string,
+  operation: 'POST' | 'PATCH',
+): Promise<void> {
+  const path = `/owned-notes/${id}`;
+  const label = `Firestore stamp after ${operation}`;
+  const stored = note(
+    await call(url, 'GET', path, as(firstActor)),
+    200,
+    `${label}: owner read`,
+  );
+  if (stored !== undefined) {
+    check(stored.id === id, `${label}: owner read returned a different row`);
+    check(
+      stored.userId === firstActor.id,
+      `${label}: expected the first actor as owner, got ${describeSubject(stored.userId)}`,
+    );
+    check(
+      stored.body === expectedBody,
+      `${label}: expected "${expectedBody}", got "${stored.body}"`,
+    );
+  }
+  const foreign = await call(url, 'GET', path, as(secondActor));
+  check(foreign.status === 404, `${label}: second actor must get 404, got ${foreign.status}`);
+}
+
 async function verifyFirestoreOwnerStamp(): Promise<void> {
   const { app, url } = await boot(ownedNotesCore(), [AuthServerGuard]);
   try {
@@ -310,10 +345,12 @@ async function verifyFirestoreOwnerStamp(): Promise<void> {
       'Firestore stamp: create',
     );
     if (created !== undefined) {
+      check(created.body === 'mine', 'Firestore stamp: create returned an unexpected body');
       check(
         created.userId === firstActor.id,
         `Firestore stamp: create must stamp the actor over a body userId; got ${describeSubject(created.userId)}`,
       );
+      await verifyStoredNote(url, created.id, 'mine', 'POST');
     }
 
     // Its own row, created already owned by the first actor, so this check
@@ -333,10 +370,13 @@ async function verifyFirestoreOwnerStamp(): Promise<void> {
       'Firestore stamp: update own row',
     );
     if (updated !== undefined) {
+      check(updated.id === own.id, 'Firestore stamp: update returned a different row');
+      check(updated.body === 'updated', 'Firestore stamp: update returned an unexpected body');
       check(
         updated.userId === firstActor.id,
         `Firestore stamp: update must keep the actor stamp over a body userId; got ${describeSubject(updated.userId)}`,
       );
+      await verifyStoredNote(url, own.id, 'updated', 'PATCH');
     }
   } finally {
     await app.close();

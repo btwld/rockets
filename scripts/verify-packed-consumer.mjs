@@ -12,8 +12,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseConsumerOptions } from './packed-consumer-options.mjs';
 import { readPublicPackageManifests } from './public-package-manifests.mjs';
 
+const { publishedTag, expectedVersion } = parseConsumerOptions(
+  process.argv.slice(2),
+);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryPrefix = join(tmpdir(), 'rockets-packed-consumer-');
 const temporaryRoot = mkdtempSync(temporaryPrefix);
@@ -177,21 +181,6 @@ try {
   // `--published <dist-tag>` installs the registry release under that tag
   // instead of packing the workspace: the same checks then confirm what a
   // consumer actually receives after a publish.
-  const publishedFlag = process.argv.indexOf('--published');
-  const publishedTag =
-    publishedFlag === -1 ? undefined : process.argv[publishedFlag + 1];
-  if (publishedFlag !== -1 && !publishedTag) {
-    throw new Error('--published requires a dist-tag or version.');
-  }
-  // `--expect-version <version>` pins the release every installed package
-  // must resolve to. Optional so a baseline run against an older tag works.
-  const expectFlag = process.argv.indexOf('--expect-version');
-  const expectedVersion =
-    expectFlag === -1 ? undefined : process.argv[expectFlag + 1];
-  if (expectFlag !== -1 && !expectedVersion) {
-    throw new Error('--expect-version requires a version.');
-  }
-
   const tarballs = workspaces.map((manifest) => {
     if (publishedTag !== undefined) return `${manifest.name}@${publishedTag}`;
     const filename = `${manifest.name.replace('@', '').replace('/', '-')}-${

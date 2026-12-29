@@ -27,6 +27,10 @@
 
 ### Changed
 
+- **New required peer dependency.** When upgrading to alpha.4, install or
+  pin `@concepta/nestjs-core@8.0.0-alpha.12` in your application. Using the
+  same version throughout the dependency tree keeps Nest injection tokens
+  consistent.
 - **One user-metadata writer.** `UpsertUserMetadataHandler` delegates to
   `UserMetadataRepository`, now exported. It drops server-managed fields, pins
   the caller's `userId`, keeps the existing primary key and forwards `ctx`.

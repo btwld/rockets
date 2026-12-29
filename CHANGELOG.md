@@ -41,6 +41,9 @@ below. None of them is in the published `0.1.0-alpha.3` tarballs.
 
 ### Changed
 
+- **Upgrade step for `@concepta/rockets-core`.** Install or pin its new
+  required peer `@concepta/nestjs-core@8.0.0-alpha.12` in your application
+  to avoid loading incompatible copies of Concepta core.
 - **One user-metadata writer.** `UpsertUserMetadataHandler` (core) and
   `@concepta/rockets-auth`'s `USER_METADATA_REPOSITORY_TOKEN` binding
   both delegate to core's `UserMetadataRepository`, now exported from
