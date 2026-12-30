@@ -38,6 +38,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   Column,
   CreateDateColumn,
+  DeleteDateColumn,
   Entity,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
@@ -149,6 +150,15 @@ class DerivedEntity {
   @UpdateDateColumn() dateUpdated!: Date;
 }
 
+@Entity('io_archivables')
+class ArchivableEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) label!: string;
+  @CreateDateColumn() dateCreated!: Date;
+  @UpdateDateColumn() dateUpdated!: Date;
+  @DeleteDateColumn() dateDeleted?: Date | null;
+}
+
 // ── Resources ──
 
 const articleSchema = baseEntity({
@@ -239,6 +249,16 @@ const derivedResource = zodResource({
   path: 'deriveds',
   tags: ['Deriveds'],
   operations: ['list', 'read', 'create'],
+});
+
+/** Soft delete and restore that return no row: both answer 204. */
+const archivableResource = zodResource({
+  name: 'Archivable',
+  schema: baseEntity({ label: f.string(), dateDeleted: f.deletedAt() }),
+  entity: ArchivableEntity,
+  path: 'archivables',
+  tags: ['Archivables'],
+  operations: { create: true, delete: { soft: true }, restore: true },
 });
 
 // ── strictInput (issue #79): unknown keys become 400, not silence ──
@@ -417,6 +437,7 @@ describe('zodResource per-operation input/output (e2e)', () => {
             WidgetEntity,
             StrictEntity,
             StrictEchoEntity,
+            ArchivableEntity,
           ],
           synchronize: true,
           dropSchema: true,
@@ -432,6 +453,7 @@ describe('zodResource per-operation input/output (e2e)', () => {
             widgetResource,
             strictResource,
             strictEchoResource,
+            archivableResource,
           ],
           global: true,
         }),
@@ -626,6 +648,68 @@ describe('zodResource per-operation input/output (e2e)', () => {
       expect(
         Object.keys(requestBody('/deriveds', 'post').properties ?? {}).sort(),
       ).toEqual(['label']);
+    });
+  });
+
+  // Upstream documents every generated CRUD route as 200; the document
+  // must name the status the route actually answers.
+  describe('OpenAPI success status matches the runtime status', () => {
+    const documented2xx = (path: string, method: string): string[] => {
+      const route = paths[path] as
+        | Record<string, { responses?: Record<string, unknown> }>
+        | undefined;
+      return Object.keys(route?.[method]?.responses ?? {}).filter((k) =>
+        /^2\d\d$/.test(k),
+      );
+    };
+
+    it('create answers and documents 201 (top-level and sub-resource)', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/articles')
+        .set('Authorization', 'Bearer u1')
+        .send({ title: 'status', body: 'b' })
+        .expect(201);
+      expect(created.body.title).toBe('status');
+      expect(documented2xx('/articles', 'post')).toEqual(['201']);
+
+      await request(app.getHttpServer())
+        .post(`/articles/${articleId}/comments`)
+        .set('Authorization', 'Bearer u1')
+        .send({ text: 'status' })
+        .expect(201);
+      expect(documented2xx('/articles/{articleId}/comments', 'post')).toEqual([
+        '201',
+      ]);
+    });
+
+    it('a delete that returns the row keeps 200', () => {
+      // Runtime 200 is pinned by 'hard delete returning the removed row'.
+      expect(documented2xx('/articles/{id}', 'delete')).toEqual(['200']);
+    });
+
+    it('soft delete and restore without a returned row answer and document 204', async () => {
+      const created = await request(app.getHttpServer())
+        .post('/archivables')
+        .set('Authorization', 'Bearer u1')
+        .send({ label: 'synthetic' })
+        .expect(201);
+      expect(documented2xx('/archivables', 'post')).toEqual(['201']);
+
+      const deleted = await request(app.getHttpServer())
+        .delete(`/archivables/${created.body.id}`)
+        .set('Authorization', 'Bearer u1')
+        .expect(204);
+      expect(deleted.text).toBe('');
+      expect(documented2xx('/archivables/{id}', 'delete')).toEqual(['204']);
+
+      const restored = await request(app.getHttpServer())
+        .patch(`/archivables/restore/${created.body.id}`)
+        .set('Authorization', 'Bearer u1')
+        .expect(204);
+      expect(restored.text).toBe('');
+      expect(documented2xx('/archivables/restore/{id}', 'patch')).toEqual([
+        '204',
+      ]);
     });
   });
 

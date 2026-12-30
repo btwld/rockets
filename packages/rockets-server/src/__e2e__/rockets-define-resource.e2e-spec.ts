@@ -277,5 +277,16 @@ describe('RocketsModule — defineResource() bundle (e2e)', () => {
     });
     expect(document.components?.schemas).toHaveProperty('GadgetCreateDto');
     expect(document.components?.schemas).toHaveProperty('GadgetUpdateDto');
+
+    // The documented success status is the one the routes answer above
+    // (201 with the created row, 204 with no body) — not upstream's 200.
+    const documented2xx = (responses: object | undefined): string[] =>
+      Object.keys(responses ?? {}).filter((k) => /^2\d\d$/.test(k));
+    expect(documented2xx(document.paths['/gadgets']?.post?.responses)).toEqual([
+      '201',
+    ]);
+    expect(
+      documented2xx(document.paths['/gadgets/{id}']?.delete?.responses),
+    ).toEqual(['204']);
   });
 });

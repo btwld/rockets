@@ -16,6 +16,7 @@ import {
   buildAppRegistrationPlan,
   type AppRegistrationPlan,
 } from './infrastructure/resource/aggregate-resources';
+import { withCrudSuccessStatuses } from './infrastructure/resource/define-resource/build-operation';
 import {
   AUTH_ADAPTERS_TOKEN,
   ROCKETS_CORE_SETTINGS_TOKEN,
@@ -171,7 +172,7 @@ function createCoreImports(
     }),
   );
   for (const resource of plan.crudResources) {
-    imports.push(CrudModule.forFeature(resource));
+    imports.push(CrudModule.forFeature(withCrudSuccessStatuses(resource)));
   }
 
   // Swagger UI is registered here so all Rockets entrypoints share the same docs
