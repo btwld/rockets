@@ -9,7 +9,7 @@
 > `auth` chain.
 
 **Status:** pre-1.0 preview, published on the `alpha` dist-tag at
-`0.1.0-alpha.3`. Pin the exact version in an application you deploy:
+`0.1.0-alpha.4`. Pin the exact version in an application you deploy:
 breaking changes land between alphas,
 and the tag moves. Public shapes may still change before 1.0.
 
@@ -57,6 +57,7 @@ is an optional peer dep; the package types model only the subset of
 ```bash
 yarn add @concepta/rockets-adapter-firebase@alpha firebase-admin \
   @concepta/rockets@alpha @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core
 ```
@@ -247,9 +248,11 @@ const cookie = await this.verifier.createSessionCookie(idToken, {
 
 `FirebaseSessionCookieAdapter` is ALWAYS registered as a provider, same
 as `FirebaseAuthAdapter` — a bearer-only app that never adds it to its
-own `auth` array sees no behavior change. State-changing requests to a
-session route still need CSRF protection: pair this with `@AuthSession()`
-and `CsrfGuard` from `@concepta/rockets-core` — full pattern in
+own `auth` array sees no behavior change. Every state-changing request
+the session cookie authenticates needs CSRF protection: register
+`CsrfGuard` from `@concepta/rockets-core` as an `APP_GUARD` after
+`AuthServerGuard`. With this adapter in the `auth` chain and no CSRF
+guard after the authentication guard, the boot fails — full pattern in
 [CONFIGURATION.md §7c](https://github.com/btwld/rockets/blob/main/CONFIGURATION.md#7c-session-cookie-auth-csrf-and-the-ternary-route-policy-issue-58).
 
 **`sessionCookie.checkRevoked` defaults to `true`**, the opposite of the
