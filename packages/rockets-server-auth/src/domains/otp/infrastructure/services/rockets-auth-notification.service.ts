@@ -31,7 +31,7 @@ export class RocketsAuthNotificationService
 
     try {
       const { fileName, subject } = this.settings.email.templates.sendOtp;
-      const { from, baseUrl } = this.settings.email;
+      const { from, baseUrl, tokenUrlFormatter } = this.settings.email;
 
       await this.emailService.sendMail({
         to: email,
@@ -40,7 +40,9 @@ export class RocketsAuthNotificationService
         template: fileName,
         context: {
           passcode,
-          tokenUrl: `${baseUrl}/${passcode}`,
+          tokenUrl: tokenUrlFormatter
+            ? tokenUrlFormatter(baseUrl, passcode)
+            : `${baseUrl}/${passcode}`,
         },
       });
 

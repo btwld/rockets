@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { FactoryProvider } from '@nestjs/common';
 
 import { RocketsAuthSettingsInterface } from '../interfaces/rockets-auth-settings.interface';
@@ -10,6 +11,24 @@ import { ROCKETS_AUTH_OTP_ASSIGNMENT } from '../constants/rockets-auth.constants
  */
 export const ROCKETS_AUTH_SETTINGS_DEFAULTS_TOKEN =
   'ROCKETS_AUTH_SETTINGS_DEFAULTS_TOKEN';
+
+/**
+ * Absolute path of a default email template. The templates ship as source
+ * assets under `src/assets/` (see `files` in package.json). This file sits
+ * three directories below the package root in both layouts
+ * (`src/shared/config` in the workspace, `dist/shared/config` in an npm
+ * install), so the root is reached from `__dirname`, independent of the
+ * application's working directory.
+ *
+ * Deliberately no `require.resolve` of this package: this factory runs on
+ * every boot, and an application bundled into a single file has no
+ * `node_modules/@concepta/rockets-auth` to resolve, so a lookup here would
+ * crash it at startup even when it supplies its own templates. A bundled
+ * application that wants the defaults copies `src/assets/` next to its
+ * bundle and points `fileName` at the copies.
+ */
+const defaultAsset = (...segments: string[]): string =>
+  join(__dirname, '..', '..', '..', 'src', 'assets', ...segments);
 
 /**
  * Authentication combined configuration
@@ -32,17 +51,17 @@ export const rocketsAuthOptionsDefaultConfig = {
         },
         templates: {
           sendOtp: {
-            fileName: __dirname + '/../assets/send-otp.template.hbs',
+            fileName: defaultAsset('templates', 'email', 'otp.template.hbs'),
             subject: 'Your One Time Password',
           },
           invitation: {
             logo: '',
-            fileName: __dirname + '/../assets/invitation.template.hbs',
+            fileName: defaultAsset('invitation.template.hbs'),
             subject: 'You have been invited',
           },
           invitationAccepted: {
             logo: '',
-            fileName: __dirname + '/../assets/invitation-accepted.template.hbs',
+            fileName: defaultAsset('invitation-accepted.template.hbs'),
             subject: 'Invitation Accepted',
           },
         },

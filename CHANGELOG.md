@@ -70,6 +70,15 @@ below. None of them is in the published `0.1.0-alpha.3` tarballs.
   `'archive'` could delete an object named `archive` and siblings such as
   `archive-old/`. The prefix is now a directory, and an empty one is rejected
   before either store is listed.
+- **`@concepta/rockets-auth` ships its default email templates (#149).** The
+  default `fileName` paths pointed into `dist/`, and the tarball carried no
+  `.hbs` file, so the OTP and invitation emails failed with `ENOENT` in an
+  app installed from npm. The three templates now ship under `src/assets/`
+  and the defaults point at them by absolute path, found from the package's
+  own directory without a `require.resolve`, so an application bundled into
+  a single file still boots. The OTP email also honours
+  `settings.email.tokenUrlFormatter`, which was ignored. Details in the auth
+  package changelog.
 
 ### Release verification
 

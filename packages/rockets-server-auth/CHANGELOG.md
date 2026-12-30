@@ -16,6 +16,31 @@
 - The `USER_METADATA_REPOSITORY_TOKEN` binding delegates to core's
   `UserMetadataRepository`, the same writer core's upsert handler uses.
 
+### Fixed
+
+- **The default email templates ship in the package (#149).**
+  `rocketsAuthOptionsDefaultConfig` pointed `fileName` at `.hbs` files the
+  tarball did not carry, so the OTP and invitation emails failed with
+  `ENOENT` in an app installed from npm. The tarball now carries
+  `src/assets/invitation.template.hbs`,
+  `src/assets/invitation-accepted.template.hbs` and
+  `src/assets/templates/email/otp.template.hbs`, and the defaults are
+  absolute paths, independent of the working directory.
+- **The templates are located without `require.resolve` (#149).** The
+  defaults factory runs on every boot, including when the app supplies its
+  own templates, so it finds the package root from its own directory. An
+  application bundled into a single file has no
+  `node_modules/@concepta/rockets-auth` to resolve; it boots, and to use
+  the defaults it copies `src/assets/` next to the bundle and points
+  `fileName` at the copies.
+- **The OTP email honours `settings.email.tokenUrlFormatter` (#149).**
+  `context.tokenUrl` was always `${baseUrl}/${passcode}`; it is now
+  `tokenUrlFormatter(baseUrl, passcode)` when the formatter is set.
+- **The default templates render with partial context (#149).** The
+  invitation template shows the invitation code and passcode when there is
+  no `tokenUrl`, and the logo and expiry blocks are skipped when their
+  values are absent.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Release preparation

@@ -80,6 +80,7 @@ still come from core (which re-exports the `@concepta/nestjs-*` motors).
 yarn add @concepta/rockets-auth@alpha @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @concepta/nestjs-event@7.0.0-alpha.10 @concepta/nestjs-authentication@8.0.0-alpha.12 \
+  @concepta/nestjs-repository@8.0.0-alpha.12 \
   @concepta/nestjs-core@8.0.0-alpha.12 @concepta/nestjs-role@8.0.0-alpha.12 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger @nestjs/passport \
   reflect-metadata rxjs zod
@@ -411,6 +412,7 @@ import { EventModule } from '@concepta/nestjs-event';
 import { RocketsModule } from '@concepta/rockets';
 import {
   defineRocketsAuth,
+  rocketsAuthOptionsDefaultConfig,
   rocketsAuthRoleSchema,
   type DefineRocketsAuthInput,
   type EmailSendOptionsInterface,
@@ -484,20 +486,12 @@ const rocketsAuthInput: DefineRocketsAuthInput = {
       email: {
         from: 'noreply@example.com',
         baseUrl: 'http://localhost:3000',
-        // All three templates are required; the files are yours.
-        templates: {
-          sendOtp: { fileName: 'assets/otp.hbs', subject: 'Your code' },
-          invitation: {
-            logo: '',
-            fileName: 'assets/invitation.hbs',
-            subject: 'You have been invited',
-          },
-          invitationAccepted: {
-            logo: '',
-            fileName: 'assets/invitation-accepted.hbs',
-            subject: 'Invitation accepted',
-          },
-        },
+        // All three templates are required. These are the Handlebars
+        // defaults shipped in the package (absolute paths, independent of
+        // the working directory); point `fileName` at your own files to
+        // replace one. The OTP mail's `context.tokenUrl` comes from the
+        // optional `tokenUrlFormatter(baseUrl, passcode)`.
+        templates: rocketsAuthOptionsDefaultConfig.useFactory().email.templates,
       },
       otp: {
         assignment: 'userOtp' as const,
