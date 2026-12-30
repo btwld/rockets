@@ -5992,9 +5992,9 @@
         "signature": "export interface ActionOptions extends Pick<OperationResourceDefinition, 'imports' | 'providers' | 'tags' | 'decorators'> {\n    readonly operations: object;\n}",
         "referencedBy": [
           "defineResource"
-          ]
-        },
-        {
+        ]
+      },
+      {
         "name": "AuthCookieCredential",
         "kind": "interface",
         "signature": "export interface AuthCookieCredential {\n    readonly name: string;\n    readonly value: string;\n}",
