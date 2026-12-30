@@ -6099,19 +6099,19 @@
     ],
     "@concepta/rockets-core": [
       {
-        "name": "BuilderHandler",
-        "kind": "type",
-        "signature": "export type BuilderHandler<I, O, P extends object> = OperationHandlerFn<I, O, P> | Type<{\n    readonly handle: OperationHandlerFn<I, O, P>;\n}> | {\n    readonly useClass: Type<{\n        readonly handle: OperationHandlerFn<I, O, P>;\n    }>;\n};",
-        "referencedBy": [
-          "BoundBuilders"
-        ]
-      },
-      {
         "name": "AuthCookieCredential",
         "kind": "interface",
         "signature": "export interface AuthCookieCredential {\n    readonly name: string;\n    readonly value: string;\n}",
         "referencedBy": [
           "AuthAttemptResult"
+        ]
+      },
+      {
+        "name": "BuilderHandler",
+        "kind": "type",
+        "signature": "export type BuilderHandler<I, O, P extends object> = OperationHandlerFn<I, O, P> | Type<{\n    readonly handle: OperationHandlerFn<I, O, P>;\n}> | {\n    readonly useClass: Type<{\n        readonly handle: OperationHandlerFn<I, O, P>;\n    }>;\n};",
+        "referencedBy": [
+          "BoundBuilders"
         ]
       },
       {
