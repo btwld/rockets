@@ -8,7 +8,7 @@
 > upstream `@concepta/nestjs-*` modules registered as Nest imports.
 
 **Status:** pre-1.0 preview, published on the `alpha` dist-tag at
-`0.1.0-alpha.3`. Pin the exact
+`0.1.0-alpha.4`. Pin the exact
 version in an application you deploy: breaking changes land between alphas,
 and the tag moves.
 
@@ -20,8 +20,9 @@ and the tag moves.
 repository/CRUD/hook motor. It solves: _“I already use Concepta motors, but I
 still hand-wire Nest modules, entity lists, and auth guards on every new
 service.”_ The motor is `@concepta/nestjs-repository`, `@concepta/nestjs-crud`,
-and `@concepta/nestjs-core` (hook resolution) — core depends on them directly
-and re-exports the symbols apps need (`InjectDynamicRepository`,
+and `@concepta/nestjs-core` (hook resolution) — core depends on the first two
+directly, takes `@concepta/nestjs-core` as a peer dependency your app
+installs, and re-exports the symbols apps need (`InjectDynamicRepository`,
 `RepositoryInterface`, `AuthUser`, `SwaggerUiModule`, …; the former
 `@concepta/rockets-common` package was merged into core). Core owns:
 
@@ -67,6 +68,7 @@ facade. Depend on core directly when you use one of those lower-level seams.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger zod jsonwebtoken
 ```

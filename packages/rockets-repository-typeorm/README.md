@@ -6,7 +6,7 @@
 
 TypeORM implementation of the Rockets dynamic repository contract.
 
-**Status:** pre-1.0 preview on the `alpha` dist-tag. Pin `0.1.0-alpha.3`:
+**Status:** pre-1.0 preview on the `alpha` dist-tag. Pin `0.1.0-alpha.4`:
 breaking changes land between alphas.
 
 ---
@@ -54,6 +54,7 @@ reaching for the upstream one directly.
 ```bash
 yarn add @concepta/rockets-repository-typeorm@alpha \
   @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @nestjs/common @nestjs/core @nestjs/typeorm typeorm \
   reflect-metadata rxjs sqlite3 zod
 ```
