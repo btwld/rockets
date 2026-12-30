@@ -20,6 +20,23 @@ describe('toAdminPrecondition', () => {
     expect(result?.lastUpdateTime?.toDate()).toEqual(when);
   });
 
+  it('keeps the nanoseconds of a timestamp lastUpdateTime', () => {
+    const result = toAdminPrecondition({
+      lastUpdateTime: { seconds: 1_700_000_000, nanoseconds: 123_456_789 },
+    });
+    expect(result?.lastUpdateTime).toBeInstanceOf(Timestamp);
+    expect(result?.lastUpdateTime?.seconds).toBe(1_700_000_000);
+    expect(result?.lastUpdateTime?.nanoseconds).toBe(123_456_789);
+  });
+
+  it('rejects out-of-range nanoseconds', () => {
+    expect(() =>
+      toAdminPrecondition({
+        lastUpdateTime: { seconds: 1, nanoseconds: -1 },
+      }),
+    ).toThrow(FirestoreInvalidPreconditionException);
+  });
+
   it('rejects exists and lastUpdateTime together', () => {
     expect(() =>
       toAdminPrecondition({

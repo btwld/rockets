@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-alpha.4 - 2026-12-29
+
+### Security
+
+- `FirebaseSessionCookieAdapter` declares itself a cookie adapter and reports
+  the session cookie it authenticated with, so core enforces CSRF on its
+  writes. **Breaking:** an app using it fails the boot unless the built-in
+  `CsrfGuard` is registered globally after `AuthServerGuard`.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Release preparation

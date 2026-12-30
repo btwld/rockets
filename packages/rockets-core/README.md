@@ -8,7 +8,7 @@
 > upstream `@concepta/nestjs-*` modules registered as Nest imports.
 
 **Status:** pre-1.0 preview, published on the `alpha` dist-tag at
-`0.1.0-alpha.3`. Pin the exact
+`0.1.0-alpha.4`. Pin the exact
 version in an application you deploy: breaking changes land between alphas,
 and the tag moves.
 
@@ -20,8 +20,9 @@ and the tag moves.
 repository/CRUD/hook motor. It solves: _“I already use Concepta motors, but I
 still hand-wire Nest modules, entity lists, and auth guards on every new
 service.”_ The motor is `@concepta/nestjs-repository`, `@concepta/nestjs-crud`,
-and `@concepta/nestjs-core` (hook resolution) — core depends on them directly
-and re-exports the symbols apps need (`InjectDynamicRepository`,
+and `@concepta/nestjs-core` (hook resolution) — core depends on the first two
+directly, takes `@concepta/nestjs-core` as a peer dependency your app
+installs, and re-exports the symbols apps need (`InjectDynamicRepository`,
 `RepositoryInterface`, `AuthUser`, `SwaggerUiModule`, …; the former
 `@concepta/rockets-common` package was merged into core). Core owns:
 
@@ -67,6 +68,7 @@ facade. Depend on core directly when you use one of those lower-level seams.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
+  @concepta/nestjs-core@8.0.0-alpha.12 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger zod jsonwebtoken
 ```
@@ -856,8 +858,21 @@ providers: [
 ],
 ```
 
-`CsrfGuard` no-ops on every route that is not `AuthSession()` — a
-bearer-only app that registers it anyway sees no behavior change.
+Register `CsrfGuard` AFTER `AuthServerGuard`. It checks every
+state-changing request that a cookie authenticated — on any route — and
+every write to an `AuthSession()` route, verifying the token against the
+cookie that actually authenticated the request. It no-ops on everything
+else: a bearer-only app sees no behavior change, and neither does a
+bearer request carrying an unrelated cookie.
+
+A custom cookie adapter participates by declaring
+`static readonly usesCookieCredential = true` on its class and returning
+`{ matched: true, user, cookie: { name, value } }` (or `cookie: null`
+when another credential authenticated). That protection is mandatory:
+with such an adapter in the `auth` chain, the boot fails unless the
+built-in `CsrfGuard` runs globally after `AuthServerGuard`.
+`routePolicy.requireCsrf` is the separate, opt-in audit of
+`@AuthSession()` routes.
 
 Two things to know before shipping it:
 
@@ -1594,7 +1609,7 @@ stop, throw.
 | `@AuthPublic()`                                         | Decorator to skip the global guard on a route.                         |
 | `AUTH_ADAPTERS_TOKEN`                                   | Inject the configured adapter chain.                                   |
 | `@AuthSession()`                                        | Marks a route session-cookie authenticated + CSRF-protected (#58).     |
-| `CsrfGuard`                                             | Enforces CSRF on `@AuthSession()` routes; no-ops elsewhere (#58).      |
+| `CsrfGuard`                                             | CSRF on cookie-authenticated + `@AuthSession()` writes (#58).          |
 | `generateCsrfToken` / `verifyCsrfToken`                 | Signed double-submit CSRF token mint/verify (#58).                     |
 | `parseCookies(header)` / `extractCookie(request, name)` | Parse the raw `Cookie` header; duplicates are first-wins (#58).        |
 

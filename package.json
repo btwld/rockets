@@ -159,7 +159,7 @@
     "api:report": "yarn build && yarn api:report:check-built",
     "api:report:check-built": "node scripts/public-api-reports.mjs && node --test scripts/public-api-reports.test.mjs",
     "api:report:update": "yarn build && node scripts/public-api-reports.mjs --update && node --test scripts/public-api-reports.test.mjs",
-    "release:packages": "node --test scripts/assert-stable-release.test.mjs && node scripts/verify-package-artifacts.mjs && yarn api:report:check-built && yarn release:dry && yarn release:consumer",
+    "release:packages": "node --test scripts/assert-stable-release.test.mjs scripts/packed-consumer-options.test.mjs && node scripts/verify-package-artifacts.mjs && yarn api:report:check-built && yarn release:dry && yarn release:consumer",
     "release:consumer": "node scripts/verify-packed-consumer.mjs",
     "release:check": "node -e \"const v=process.env.npm_config_user_agent||'';if(!/yarn\\\\/4/.test(v)){console.error('\\\\n  Release commands require Yarn 4. Run them via: corepack yarn <script>\\\\n');process.exit(1)}\" && yarn build && yarn release:packages && yarn typecheck:spec && yarn lint:all && yarn test && yarn test:e2e && yarn test:firestore-emulator && yarn samples:build && yarn samples:test:e2e",
     "release:audit": "node -e \"const v=process.env.npm_config_user_agent||'';if(!/yarn\\\\/4/.test(v)){console.error('\\\\n  Release commands require Yarn 4. Run them via: corepack yarn <script>\\\\n');process.exit(1)}\" && yarn npm audit --severity high",
