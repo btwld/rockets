@@ -15,14 +15,90 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   bodies are unchanged; a custom `HttpCode` passed through per-operation
   `decorators` is still not reflected in the document.
 
+## [0.1.0-alpha.4] - 2026-12-29
+
+Ships everything merged after `0.1.0-alpha.3`: three security fixes
+(ACL grants without a guard, Firestore hooks, cookie CSRF) and the fixes
+below. None of them is in the published `0.1.0-alpha.3` tarballs.
+
+### Security
+
+- **Disabling `accessControl.appGuard` no longer bypasses declared ACL
+  grants (#143).** Grant metadata is inert unless a global authorization
+  guard reads it. With `appGuard: false` and no replacement, planning and
+  the bootstrap audit (`requireAclGuard`) now fail the boot instead of
+  serving granted routes to every authenticated caller. A replacement
+  `APP_GUARD` listed in `routePolicy.aclGuards` is accepted. **Breaking**
+  for apps that relied on the bypass.
+- **Firestore repositories run owner, tenant and write-stamp hooks
+  (#142).** Firestore dynamic repositories were built without the
+  upstream `HookResolverService`, so `OwnerStampHook`, `OwnerScopeHook`,
+  `TenantStampHook` and `PathScopeHook` never ran: a caller could write
+  another user's id and read or update every row. Direct
+  `new FirestoreRepository(options, hookResolver)` callers must pass the
+  resolver.
+- **CSRF is enforced for the cookie that authenticated a write (#147).**
+  `CsrfGuard` used to check only `@AuthSession()` routes, against the cookie
+  its `sessionCookieName` named, so a cookie-authenticated write to an
+  undecorated route needed no token. It now checks every state-changing
+  request a cookie authenticated and binds the token to that cookie. A cookie
+  adapter declares itself with `static readonly usesCookieCredential = true`
+  and reports `cookie` on each success (`FirebaseSessionCookieAdapter` does).
+  **Breaking:** an app with a declared cookie adapter fails the boot
+  (`requireCsrf`) unless the built-in `CsrfGuard` runs globally after
+  `AuthServerGuard`, and cookie writes through hand-registered guards answer
+  `500`.
+
+### Changed
+
+- **Upgrade step for `@concepta/rockets-core`.** Install or pin its new
+  required peer `@concepta/nestjs-core@8.0.0-alpha.12` in your application
+  to avoid loading incompatible copies of Concepta core.
+- **One user-metadata writer.** `UpsertUserMetadataHandler` (core) and
+  `@concepta/rockets-auth`'s `USER_METADATA_REPOSITORY_TOKEN` binding
+  both delegate to core's `UserMetadataRepository`, now exported from
+  `@concepta/rockets-core`. Both drop the server-managed fields, pin the
+  caller's `userId`, keep the existing row's primary key and forward
+  `ctx` on every call. Top-level `undefined` is now stripped on create
+  as well as on update; `null` is still written.
+
+### Fixed
+
+- **An operation's deadline covers the whole request (#148).** Request-scoped
+  handler resolution and output validation ran outside `deadlineMs`, so a
+  stalled provider or async validator held the response past it, and a handler
+  could start after its request was cancelled. The deadline now covers
+  resolution, dispatch and output validation; cancelled work never starts, and
+  an async output refinement runs once.
+- **Firestore `update`, `softDelete` and `restore` write only what changed
+  (#145).** They wrote the caller's whole loaded entity back, so two readers
+  editing different fields lost one edit. They now require the document to
+  exist, and `lastUpdateTime` preconditions compare to the nanosecond. Details
+  in the Firestore package changelog.
+- **Storage sync prunes only inside `destinationPrefix` (#144).**
+  `sync({ destinationPrefix, prune: true })` matched the raw string, so
+  `'archive'` could delete an object named `archive` and siblings such as
+  `archive-old/`. The prefix is now a directory, and an empty one is rejected
+  before either store is listed.
+
+### Release verification
+
+- `yarn release:consumer` now proves the ACL and Firestore fixes from the
+  installed tarballs: the ACL guard opt-out fails the boot without a
+  replacement and a registered replacement enforces requests; Firestore
+  stamps writes and scopes reads and updates between two actors.
+  `node scripts/verify-packed-consumer.mjs --published alpha --expect-version
+  0.1.0-alpha.4` runs the same checks against the registry release after
+  publishing and fails unless all seven installed packages resolve to that
+  version.
+
 ### Documentation
 
-- READMEs, guides and `SECURITY.md` name `0.1.0-alpha.3`; the published
-  `0.1.0-alpha.3` tarballs still say `0.1.0-alpha.2`, which npm cannot
-  replace in place. `CONTRIBUTING.md` describes the release as it is run
-  today: `version:alpha` / `version:stable` do nothing since the version
-  plan was removed, publishing needs an npm token for Yarn, and `latest`
-  is moved to the newest alpha after each publish.
+- READMEs, guides and `SECURITY.md` name `0.1.0-alpha.4`. `CONTRIBUTING.md`
+  describes the release as it is run today: `version:alpha` /
+  `version:stable` do nothing since the version plan was removed,
+  publishing needs an npm token for Yarn, and `latest` is moved to the
+  newest alpha after each publish.
 
 ## [0.1.0-alpha.3] - 2026-09-23
 

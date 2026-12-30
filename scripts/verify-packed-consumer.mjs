@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import {
+  copyFileSync,
   mkdtempSync,
   mkdirSync,
   readdirSync,
@@ -11,8 +12,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseConsumerOptions } from './packed-consumer-options.mjs';
 import { readPublicPackageManifests } from './public-package-manifests.mjs';
 
+const { publishedTag, expectedVersion } = parseConsumerOptions(
+  process.argv.slice(2),
+);
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temporaryPrefix = join(tmpdir(), 'rockets-packed-consumer-');
 const temporaryRoot = mkdtempSync(temporaryPrefix);
@@ -34,6 +39,7 @@ const consumerDependencies = [
   '@nestjs/platform-express@12.0.1',
   '@nestjs/typeorm@12.0.1',
   '@types/node@20.19.43',
+  'accesscontrol@2.2.1',
   'firebase-admin@13.10.0',
   'reflect-metadata@0.1.14',
   'rxjs@7.8.2',
@@ -172,7 +178,11 @@ try {
     );
   }
 
+  // `--published <dist-tag>` installs the registry release under that tag
+  // instead of packing the workspace: the same checks then confirm what a
+  // consumer actually receives after a publish.
   const tarballs = workspaces.map((manifest) => {
+    if (publishedTag !== undefined) return `${manifest.name}@${publishedTag}`;
     const filename = `${manifest.name.replace('@', '').replace('/', '-')}-${
       manifest.version
     }.tgz`;
@@ -185,18 +195,13 @@ try {
     );
     return tarball;
   });
-  const coreTarball = tarballs.find((tarball) =>
-    tarball.includes('concepta-rockets-core-'),
-  );
-  if (coreTarball === undefined) {
-    throw new Error('Missing @concepta/rockets-core tarball.');
-  }
-  const storageTarball = tarballs.find((tarball) =>
-    tarball.includes('concepta-rockets-storage-'),
-  );
-  if (storageTarball === undefined) {
-    throw new Error('Missing @concepta/rockets-storage tarball.');
-  }
+  const packageSpec = (name) => {
+    const spec = tarballs[workspaces.findIndex((m) => m.name === name)];
+    if (spec === undefined) throw new Error(`Missing ${name} package.`);
+    return spec;
+  };
+  const coreTarball = packageSpec('@concepta/rockets-core');
+  const storageTarball = packageSpec('@concepta/rockets-storage');
 
   writeJson(join(consumerRoot, 'package.json'), {
     name: 'rockets-packed-consumer-smoke',
@@ -225,10 +230,45 @@ try {
     consumerRoot,
   );
 
+  // The workspace check above says nothing about the registry: a partial
+  // publish leaves one package on the previous release under the same tag.
+  // Compare what was actually installed.
+  const installedVersions = workspaces.map((manifest) => {
+    const installed = JSON.parse(
+      readFileSync(
+        join(consumerRoot, 'node_modules', manifest.name, 'package.json'),
+        'utf8',
+      ),
+    );
+    return [manifest.name, installed.version];
+  });
+  const installedSet = new Set(installedVersions.map(([, version]) => version));
+  if (installedSet.size !== 1) {
+    throw new Error(
+      `Installed public packages resolve to different versions:\n${installedVersions
+        .map(([name, version]) => `  ${name}@${version}`)
+        .join('\n')}`,
+    );
+  }
+  const [resolvedVersion] = installedSet;
+  if (expectedVersion !== undefined && resolvedVersion !== expectedVersion) {
+    throw new Error(
+      `Installed public packages resolve to ${resolvedVersion}, expected ${expectedVersion}.`,
+    );
+  }
+  console.log(
+    `Installed ${installedVersions.length} public packages at ${resolvedVersion}.`,
+  );
+
+  // `@concepta/nestjs-core` is held to the same rule: it is an exact peer
+  // of `@concepta/rockets-core`, while the upstream modules accept a caret
+  // range, so a newer upstream release can nest a second copy whose
+  // exports no longer match.
   for (const nestPackage of [
     '@nestjs/core',
     '@nestjs/common',
     '@nestjs/cqrs',
+    '@concepta/nestjs-core',
   ]) {
     assertSingleNestInstance(consumerRoot, nestPackage);
   }
@@ -280,8 +320,15 @@ try {
       outDir: 'dist',
       skipLibCheck: false,
     },
-    include: ['consumer.ts'],
+    include: ['consumer.ts', 'safety.ts'],
   });
+  // Security fixes are proven from the installed tarballs, not only from
+  // workspace sources: the cases mirror `rockets-core-resource-acl` and
+  // `firestore-hooks` e2e specs (ACL guard opt-out, Firestore owner hooks).
+  copyFileSync(
+    join(repositoryRoot, 'scripts', 'packed-consumer-safety.ts'),
+    join(consumerRoot, 'safety.ts'),
+  );
   writeFileSync(
     join(consumerRoot, 'consumer.ts'),
     `import 'reflect-metadata';
@@ -484,6 +531,7 @@ void legacyDriverSurface;
     consumerRoot,
   );
   run(process.execPath, [join('dist', 'consumer.js')], consumerRoot);
+  run(process.execPath, [join('dist', 'safety.js')], consumerRoot);
 
   writeJson(join(coreOnlyConsumerRoot, 'package.json'), {
     name: 'rockets-core-only-consumer-smoke',
@@ -576,7 +624,9 @@ void options;
   );
 
   console.log(
-    `Verified ${workspaces.length} packed public packages in clean CJS, ESM, TypeScript, Nest, legacy-resolution, and peer-minimal consumers.`,
+    `Verified ${workspaces.length} ${
+      publishedTag === undefined ? 'packed' : `published (${publishedTag})`
+    } public packages at ${resolvedVersion} in clean CJS, ESM, TypeScript, Nest, legacy-resolution, and peer-minimal consumers.`,
   );
 } finally {
   if (!temporaryRoot.startsWith(temporaryPrefix)) {

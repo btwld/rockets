@@ -3,13 +3,22 @@ import {
   ApplicationConfig,
   DiscoveryService,
   MetadataScanner,
+  ModuleRef,
 } from '@nestjs/core';
 import { AccessControlGuard } from '@concepta/nestjs-access-control';
 
+import type { AuthAdapterInterface } from '../../domain/interfaces/auth-adapter.interface';
+import { AUTH_ADAPTERS_TOKEN } from '../../rockets-core.constants';
+import {
+  COOKIE_CSRF_WIRING_TOKEN,
+  CookieCsrfWiring,
+  declaresCookieCredential,
+} from '../auth/cookie-csrf-wiring';
 import { AuthServerGuard } from '../guards/auth-server.guard';
 import { CsrfGuard } from '../guards/csrf.guard';
 import { collectRouteAudit, type ControllerScan } from './collect-route-audit';
 import {
+  cookieCredentialViolations,
   evaluateRoutePolicy,
   formatPolicyViolations,
   openResponseViolations,
@@ -41,20 +50,43 @@ export class RouteAuditService {
     private readonly discoveryService: DiscoveryService,
     private readonly metadataScanner: MetadataScanner,
     private readonly applicationConfig: ApplicationConfig,
+    private readonly moduleRef: ModuleRef,
     @Optional()
     @Inject(ROCKETS_ROUTE_POLICY_TOKEN)
     private readonly policy?: RoutePolicy,
+    @Optional()
+    @Inject(COOKIE_CSRF_WIRING_TOKEN)
+    private readonly cookieCsrf?: CookieCsrfWiring,
   ) {}
 
   /**
-   * Two layers. The schema-pipe check is always on — a parameter that
-   * declares a schema and is validated by nothing is a defect in any
-   * app, so it needs no policy to be declared. The policy rules run only
-   * when the app declared one.
+   * Two layers. The cookie-CSRF and schema-pipe checks are always on —
+   * a cookie-authenticated app with no CSRF guard after its auth guard,
+   * or a parameter that declares a schema and is validated by nothing,
+   * is a defect in any app, so neither needs a policy to be declared.
+   * The policy rules run only when the app declared one.
    */
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
     const report = this.audit();
+    // The chain as Nest resolves it — a `useClass` subclass or a factory
+    // instance, not the configured class token — so the declaration is
+    // read from the same instances `AuthServerGuard` runs. `resolve`
+    // returns singletons as-is and builds scoped adapters in a fresh
+    // context, without making this service request-scoped.
+    const chain = this.cookieCsrf
+      ? await this.moduleRef.resolve<ReadonlyArray<AuthAdapterInterface>>(
+          AUTH_ADAPTERS_TOKEN,
+        )
+      : [];
+    const cookieViolations = cookieCredentialViolations({
+      cookieAdapters: chain
+        .map((adapter) => adapter.constructor)
+        .filter(declaresCookieCredential)
+        .map((adapterClass) => adapterClass.name),
+      guards: this.resolveGlobalGuards(),
+    });
     const violations = [
+      ...cookieViolations,
       ...schemaPipeViolations(report, this.policy),
       ...openResponseViolations(report),
       ...(this.policy ? evaluateRoutePolicy(report, this.policy) : []),
@@ -62,6 +94,8 @@ export class RouteAuditService {
     if (violations.length > 0) {
       throw new Error(formatPolicyViolations(violations));
     }
+    // Only now may `AuthServerGuard` accept cookie-authenticated writes.
+    this.cookieCsrf?.markVerified(chain);
   }
 
   /**
@@ -134,6 +168,8 @@ export class RouteAuditService {
     readonly isAuth: boolean;
     readonly isAcl: boolean;
     readonly isCsrf: boolean;
+    readonly runsAdapterChain: boolean;
+    readonly verifiesCookieCredential: boolean;
   }> {
     const recognised = this.policy?.authGuards ?? [];
     const recognisedAcl = this.policy?.aclGuards ?? [];
@@ -143,6 +179,8 @@ export class RouteAuditService {
       isAuth: boolean;
       isAcl: boolean;
       isCsrf: boolean;
+      runsAdapterChain: boolean;
+      verifiesCookieCredential: boolean;
     }> = [];
 
     for (const instance of this.applicationConfig.getGlobalGuards()) {
@@ -159,6 +197,10 @@ export class RouteAuditService {
         isCsrf:
           instance instanceof CsrfGuard ||
           recognisedCsrf.some((type) => instance instanceof type),
+        // The cookie check needs the exact classes: only AuthServerGuard
+        // runs the adapter chain, only CsrfGuard binds to its credential.
+        runsAdapterChain: instance instanceof AuthServerGuard,
+        verifiesCookieCredential: instance instanceof CsrfGuard,
       });
     }
 
@@ -192,6 +234,18 @@ export class RouteAuditService {
             CsrfGuard,
             ...recognisedCsrf,
           ]),
+        // A TRANSIENT global guard does not run for a singleton
+        // controller (Nest resolves request guards only for a non-static
+        // context), so it is no proof of CSRF coverage. It DOES run for a
+        // request-scoped controller, after every singleton guard, so a
+        // transient AuthServerGuard still counts towards the final
+        // authentication position.
+        runsAdapterChain:
+          isClass && isOrExtends(metatype as Type<unknown>, [AuthServerGuard]),
+        verifiesCookieCredential:
+          isClass &&
+          !wrapper.isTransient &&
+          isOrExtends(metatype as Type<unknown>, [CsrfGuard]),
       });
     }
 
