@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { FactoryProvider } from '@nestjs/common';
 
 import { RocketsAuthSettingsInterface } from '../interfaces/rockets-auth-settings.interface';
@@ -14,18 +14,21 @@ export const ROCKETS_AUTH_SETTINGS_DEFAULTS_TOKEN =
 
 /**
  * Absolute path of a default email template. The templates ship as source
- * assets under `src/assets/` (see `files` in package.json) and are located
- * from the package's own exported `package.json`, so they resolve in both
- * the workspace and an npm install — independent of the application's
- * working directory.
+ * assets under `src/assets/` (see `files` in package.json). This file sits
+ * three directories below the package root in both layouts
+ * (`src/shared/config` in the workspace, `dist/shared/config` in an npm
+ * install), so the root is reached from `__dirname`, independent of the
+ * application's working directory.
+ *
+ * Deliberately no `require.resolve` of this package: this factory runs on
+ * every boot, and an application bundled into a single file has no
+ * `node_modules/@concepta/rockets-auth` to resolve, so a lookup here would
+ * crash it at startup even when it supplies its own templates. A bundled
+ * application that wants the defaults copies `src/assets/` next to its
+ * bundle and points `fileName` at the copies.
  */
 const defaultAsset = (...segments: string[]): string =>
-  join(
-    dirname(require.resolve('@concepta/rockets-auth/package.json')),
-    'src',
-    'assets',
-    ...segments,
-  );
+  join(__dirname, '..', '..', '..', 'src', 'assets', ...segments);
 
 /**
  * Authentication combined configuration

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import Module from 'node:module';
 import { isAbsolute } from 'node:path';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { rocketsAuthOptionsDefaultConfig } from './rockets-auth-options-default.config';
 
 describe('rocketsAuthOptionsDefaultConfig', () => {
@@ -58,6 +59,27 @@ describe('rocketsAuthOptionsDefaultConfig', () => {
     for (const fileName of fileNames) {
       expect(isAbsolute(fileName)).toBe(true);
       expect(existsSync(fileName)).toBe(true);
+    }
+  });
+
+  it('builds the defaults without resolving its own package by name', () => {
+    // A single-file bundle has no `node_modules/@concepta/rockets-auth`, and
+    // this factory runs on every boot — even when the app brings its own
+    // templates. Any module lookup here would crash such an app at startup.
+    const resolveFilename = vi
+      .spyOn(
+        Module as unknown as {
+          _resolveFilename: (...args: unknown[]) => string;
+        },
+        '_resolveFilename',
+      )
+      .mockImplementation((request) => {
+        throw new Error(`unexpected module lookup: ${String(request)}`);
+      });
+    try {
+      expect(() => rocketsAuthOptionsDefaultConfig.useFactory()).not.toThrow();
+    } finally {
+      resolveFilename.mockRestore();
     }
   });
 });
