@@ -9,7 +9,7 @@
 > conformance tests.
 
 **Status:** pre-1.0 preview on the `alpha` dist-tag. Pin
-`0.1.0-alpha.3` in anything you deploy: breaking changes land between
+`0.1.0-alpha.4` in anything you deploy: breaking changes land between
 alphas, and the tag moves.
 
 ## 1. Introduction
@@ -397,6 +397,12 @@ Both take `prefix`, `transformKey`, and `onProgress`; `destinationPrefix`,
 `dryRun`, and `prune` belong to `sync()` alone, and `overwrite` to
 `transfer()`. On both, `limit` is the list page size used while walking, not a
 cap on the number of objects.
+
+`destinationPrefix` is a directory: `'archive'` and `'archive/'` both mean
+`archive/`, so a pruning sync never touches an object named `archive` or a
+sibling such as `archive-old/`. An empty or invalid `destinationPrefix` is
+rejected before either store is listed, even on a dry run. Omit
+`destinationPrefix` to list the destination by the raw `prefix`.
 
 `sync()` decides what is unchanged with `compare`, which is `'etag'`,
 `'size'`, or a predicate. ETags are opaque, per-driver tokens: the filesystem
