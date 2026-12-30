@@ -1,7 +1,10 @@
 import { Timestamp, type Precondition } from 'firebase-admin/firestore';
 
 import { FirestoreInvalidPreconditionException } from '../exceptions/firestore-invalid-precondition.exception';
-import type { FirestoreWritePrecondition } from '../interfaces/firestore-write.interface';
+import {
+  toFirestoreTimestampParts,
+  type FirestoreWritePrecondition,
+} from '../interfaces/firestore-write.interface';
 
 /**
  * Normalize a write precondition for the Admin SDK.
@@ -34,9 +37,12 @@ export function toAdminPrecondition(
     return { exists: false };
   }
   if (precondition.lastUpdateTime !== undefined) {
-    return {
-      lastUpdateTime: Timestamp.fromDate(precondition.lastUpdateTime),
-    };
+    // Built from seconds + nanoseconds, never via `Date`, so a
+    // sub-millisecond update time survives the round trip.
+    const { seconds, nanoseconds } = toFirestoreTimestampParts(
+      precondition.lastUpdateTime,
+    );
+    return { lastUpdateTime: new Timestamp(seconds, nanoseconds) };
   }
   if (precondition.exists === true) {
     return { exists: true };

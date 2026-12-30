@@ -53,7 +53,7 @@
   through `unwrapField` and `readFieldMetaDeep` no longer call a default
   function.
 
-## 0.1.0-alpha.3 - 2026-09-23
+## 0.1.0-alpha.4 - 2026-12-29
 
 ### Security
 
@@ -68,6 +68,35 @@
   grant decorators but which configures no access control at all — or
   a built-in-auth app that sets `accessControl.appGuard: false` — now
   fails the boot instead of serving those routes unenforced.
+- **CSRF is enforced for the cookie that authenticated a write.** `CsrfGuard`
+  checks every state-changing request a reported cookie authenticated, not
+  only `@AuthSession()` routes, and verifies the token against that cookie.
+  `AuthAttemptResult` success gains an optional `cookie: { name, value } |
+  null`; a cookie adapter declares `static readonly usesCookieCredential =
+  true` and reports it on every success. **Breaking:** a declared cookie
+  adapter fails the boot (`requireCsrf`) unless the built-in `CsrfGuard` runs
+  globally after `AuthServerGuard`, and `AuthServerGuard` answers `500` to a
+  cookie write it cannot verify.
+
+### Changed
+
+- **New required peer dependency.** When upgrading to alpha.4, install or
+  pin `@concepta/nestjs-core@8.0.0-alpha.12` in your application. Using the
+  same version throughout the dependency tree keeps Nest injection tokens
+  consistent.
+- **One user-metadata writer.** `UpsertUserMetadataHandler` delegates to
+  `UserMetadataRepository`, now exported. It drops server-managed fields, pins
+  the caller's `userId`, keeps the existing primary key and forwards `ctx`.
+  Top-level `undefined` is stripped on create as well as update.
+
+### Fixed
+
+- **`operationResource` deadlines cover resolution, dispatch and output
+  validation.** A stalled request-scoped provider or async output validator no
+  longer holds the response past `deadlineMs`, a handler never starts after its
+  request was cancelled, and an async output refinement runs once.
+
+## 0.1.0-alpha.3 - 2026-09-23
 
 ### Changed
 

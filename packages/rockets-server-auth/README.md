@@ -9,7 +9,7 @@
 > `defineRocketsAuth()` integration.
 
 **Status:** pre-1.0 preview, published on the `alpha` dist-tag at
-`0.1.0-alpha.3`. Pin the exact
+`0.1.0-alpha.4`. Pin the exact
 version in an application you deploy: breaking changes land between alphas,
 and the tag moves. Public shapes may still change before 1.0; the
 OAuth submodule is parked pending upstream v8 ports (see
@@ -79,8 +79,8 @@ still come from core (which re-exports the `@concepta/nestjs-*` motors).
 ```bash
 yarn add @concepta/rockets-auth@alpha @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
-  @concepta/nestjs-event @concepta/nestjs-authentication @concepta/nestjs-core \
-  @concepta/nestjs-role \
+  @concepta/nestjs-event@7.0.0-alpha.10 @concepta/nestjs-authentication@8.0.0-alpha.12 \
+  @concepta/nestjs-core@8.0.0-alpha.12 @concepta/nestjs-role@8.0.0-alpha.12 \
   @nestjs/common @nestjs/core @nestjs/cqrs @nestjs/swagger @nestjs/passport \
   reflect-metadata rxjs zod
 ```

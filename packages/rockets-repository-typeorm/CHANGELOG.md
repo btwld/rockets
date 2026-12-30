@@ -17,6 +17,13 @@
   drivers, which share one query runner. Overlapping generated record
   writes there return 409 instead of sharing a transaction.
 
+## 0.1.0-alpha.4 - 2026-12-29
+
+### Release preparation
+
+- No changes in this package; released in lockstep with
+  `@concepta/rockets-core` `0.1.0-alpha.4`.
+
 ## 0.1.0-alpha.3 - 2026-09-23
 
 ### Release preparation

@@ -30,7 +30,8 @@ export { AuthServerGuard } from './infrastructure/guards/auth-server.guard';
 // Session-cookie route policy + CSRF (issue #58). `AuthSession()` is the
 // "session" leg of the ternary public | internal | session policy —
 // `AuthPublic()` is "public", no decorator is "internal". `CsrfGuard`
-// no-ops on every route that is not `@AuthSession()`.
+// checks writes a cookie authenticated (any route) and writes to
+// `@AuthSession()` routes, and no-ops on everything else.
 export {
   AuthSession,
   ROCKETS_AUTH_SESSION_TOKEN,
@@ -356,6 +357,9 @@ export type {
 export { UpsertUserMetadataCommand } from './application/commands/impl/upsert-user-metadata.command';
 export { AbstractUpsertUserMetadataHandler } from './application/commands/handlers/abstract-upsert-user-metadata.handler';
 export { UpsertUserMetadataHandler } from './application/commands/handlers/upsert-user-metadata.handler';
+// The one metadata writer both the core handler and rockets-auth's
+// `USER_METADATA_REPOSITORY_TOKEN` binding delegate to.
+export { UserMetadataRepository } from './infrastructure/user-metadata/user-metadata.repository';
 
 // CQRS queries
 export { GetUserMetadataQuery } from './application/queries/impl/get-user-metadata.query';
