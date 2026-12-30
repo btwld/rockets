@@ -18,6 +18,12 @@ export interface AppRegistrationPlan {
    * to remember the registration separately from the declaration.
    */
   readonly accessControlQueryServices: ReadonlyArray<Type<CanAccess>>;
+  /**
+   * Entity key to record name for each explicit record with generated
+   * create or update. Those writes validate the saved row before commit, so
+   * the row's repository must provide a transaction factory.
+   */
+  readonly rollbackWrites: ReadonlyMap<string, string>;
 }
 
 export type ResourceInput<E extends PlainLiteralObject = PlainLiteralObject> =
@@ -41,4 +47,5 @@ export interface SortedResourceInputs {
   readonly moduleBundles: ReadonlyArray<ModuleResource>;
   readonly operationBundles: ReadonlyArray<OperationResource>;
   readonly manualResources: ReadonlyArray<RocketsResourceConfig>;
+  readonly rollbackWrites: ReadonlyMap<string, string>;
 }

@@ -29,7 +29,11 @@ export type {
   SchemaEntityCompiler,
   SchemaEntityCompilerOptions,
 } from './repository/schema-entity-compiler.interface';
-export type { RocketsRepositoryModuleInterface } from './repository/repository-module.interface';
+export type {
+  RepositoryStoredFields,
+  RepositoryStoredFieldsSource,
+  RocketsRepositoryModuleInterface,
+} from './repository/repository-module.interface';
 export { InjectDynamicRepository } from './repository/inject-dynamic-repository.decorator';
 
 // Crud extensions (entity-class adapter wrapper)
