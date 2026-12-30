@@ -1,4 +1,5 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
+import coverage from './vitest.coverage.mts';
 import shared from './vitest.shared.mts';
 
 /**
@@ -8,9 +9,8 @@ import shared from './vitest.shared.mts';
  * to have run first (e2e resolves workspace packages from dist).
  *
  * `coverage` and `reporters` are root-only by design — projects share
- * the run's coverage instance. The coverage directory is overridden per
- * CI step (`--coverage.reportsDirectory=coverage-e2e` on the e2e step)
- * so Codecov/Codacy keep their historical upload paths.
+ * the run's coverage instance. Unit and E2E coverage use separate
+ * directories so Codecov/Codacy keep their historical upload paths.
  */
 export default defineConfig({
   test: {
@@ -52,32 +52,6 @@ export default defineConfig({
       'examples/sample-server-auth/vitest.e2e.config.mts',
       'examples/sample-code-review/apps/api/vitest.e2e.config.mts',
     ],
-    coverage: {
-      provider: 'v8',
-      // Same directory Jest used — CI uploads coverage/lcov.info and
-      // coverage/coverage-final.json to Codecov/Codacy by these paths.
-      reportsDirectory: 'coverage',
-      reporter: ['text', 'text-summary', 'json', 'json-summary', 'lcov'],
-      // Thresholds are a PER-RUN policy, not a config constant: the unit
-      // gate asserts 50/40/50/50 via CLI flags in `test:ci`/`test:cov`,
-      // while the e2e coverage run (historically threshold-free) only
-      // reports. Coverage config is root-only under the projects model,
-      // so this is the one place the two runs can diverge.
-      include: ['packages/**/*.ts'],
-      exclude: [
-        '**/*.d.ts',
-        '**/*.interface.ts',
-        '**/*.spec.ts',
-        '**/*.e2e-spec.ts',
-        '**/*.factory.ts',
-        '**/*.seeder.ts',
-        '**/*.seeding.ts',
-        '**/node_modules/**',
-        '**/dist/**',
-        '**/__mocks__/**',
-        '**/__stubs__/**',
-        '**/__fixtures__/**',
-      ],
-    },
+    coverage,
   },
 });

@@ -28,6 +28,9 @@ function assertJdk21OrNewer() {
 
 assertJdk21OrNewer();
 
+const vitest =
+  './node_modules/.bin/vitest run --config vitest.firestore.config.mts';
+
 // firebase-tools is intentionally not a workspace dependency — the pinned
 // npx invocation is the single place that names its version.
 const result = spawnSync(
@@ -42,7 +45,9 @@ const result = spawnSync(
     'demo-rockets',
     '--config',
     'firebase.json',
-    './node_modules/.bin/vitest run --config vitest.firestore.config.mts',
+    process.argv.includes('--coverage')
+      ? `${vitest} --coverage && node scripts/check-coverage-reports.mjs coverage-emulator`
+      : vitest,
   ],
   { stdio: 'inherit' },
 );

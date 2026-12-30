@@ -71,6 +71,19 @@ metadata that the code under test sets itself.
 Test files are type-checked (`yarn typecheck:spec`) — they are held to
 the same standards as source.
 
+To compare coverage across the three suites, run the following from the
+repository root after building. The Firestore emulator requires JDK 21+
+and uses the local `demo-rockets` project. Each command writes `lcov.info`
+and `coverage-final.json` in its own directory. Only unit coverage has
+percentage thresholds.
+
+```bash
+yarn test:cov
+yarn test:e2e:cov
+yarn test:firestore-emulator:cov
+node scripts/check-coverage-reports.mjs coverage coverage-e2e coverage-emulator
+```
+
 ## Commits and pull requests
 
 - Follow [Conventional Commits](https://www.conventionalcommits.org/):
