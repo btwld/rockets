@@ -44,7 +44,9 @@ export {
 } from './zod-operation-resource';
 export type {
   BoundBuilders,
+  BuilderHandler,
   DeleteBuilderConfig,
+  EffectiveParams,
   OperationRecord,
   OperationResourceInput,
   PathParams,

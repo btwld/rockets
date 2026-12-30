@@ -9,6 +9,7 @@ import { isModuleResource } from '../define-module-resource';
 import { isOperationResource } from '../define-operation-resource';
 import {
   isCrudResource,
+  type ActionHookBinding,
   type ResourceInput,
   type SortedResourceInputs,
 } from './app-registration-plan.types';
@@ -23,6 +24,7 @@ export function sortResourceInputs(
   const moduleBundles: ModuleResource[] = [];
   const operationBundles: OperationResource[] = [];
   const manualResources: RocketsResourceConfig[] = [];
+  const actionHooks: ActionHookBinding[] = [];
 
   const collectGenerated = (bundle: CrudResource): void => {
     registerSchema(bundle);
@@ -34,8 +36,12 @@ export function sortResourceInputs(
 
   for (const definition of resources) {
     if ('kind' in definition && definition.kind === ResourceKind.Record) {
-      collectGenerated(buildRecord(definition));
-      if (definition.actions) operationBundles.push(definition.actions);
+      const { crud, actions, hooks } = buildRecord(definition);
+      collectGenerated(crud);
+      if (actions) operationBundles.push(actions);
+      if (hooks.length) {
+        actionHooks.push({ meta: { key: crud.meta.key, hooks } });
+      }
     } else if (isCrudResource(definition)) {
       collectGenerated(definition);
     } else if (isModuleResource(definition)) {
@@ -52,5 +58,6 @@ export function sortResourceInputs(
     moduleBundles,
     operationBundles,
     manualResources,
+    actionHooks,
   };
 }

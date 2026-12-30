@@ -54,6 +54,7 @@ export function buildAppRegistrationPlan(args: {
     moduleBundles,
     operationBundles,
     manualResources,
+    actionHooks,
   } = sortResourceInputs(args.resources, args.repository);
 
   const entityRegistry = buildEntityRegistry(
@@ -71,7 +72,10 @@ export function buildAppRegistrationPlan(args: {
 
   validateResourceRelations(generatedResources, entityRegistry);
 
-  validateEntityHookBindings(generatedResources, entityRegistry);
+  validateEntityHookBindings(
+    [...generatedResources, ...actionHooks],
+    entityRegistry,
+  );
 
   validateStructuredRouteCollisions({
     generatedResources,

@@ -1,25 +1,32 @@
 import type { PlainLiteralObject, Type } from '@nestjs/common';
 import type { z } from 'zod';
-import type {
-  OperationHandlerFn,
-  OperationHttpMethod,
-  OperationResource,
-} from '../../../domain/interfaces/operation-resource.interface';
+import type { OperationResource } from '../../../domain/interfaces/operation-resource.interface';
 import type { RocketsResourceDefinition } from '../../../domain/interfaces/rockets-resource-definition.interface';
 import type { CrudResource } from '../../../domain/interfaces/rockets-resource-bundle.interface';
-import type { EffectiveParams } from '../../../zod/zod-operation-resource';
+import type {
+  BoundBuilders,
+  OperationRecord,
+  ZodOperationResource,
+} from '../../../zod/zod-operation-resource';
 import { defineResource as buildCrud } from './define-resource';
 import {
   type Model,
   type Projection,
+  type RecordActionBuilders,
   type RecordResource,
   type RecordOptions,
-  type ActionOptions,
+  type SharedOptions,
   type EndpointOptions,
   defineExplicitResource,
 } from './explicit-operations';
 
-export type { RecordResource } from './explicit-operations';
+export type {
+  RecordAction,
+  RecordActionBuilders,
+  RecordActionHooks,
+  RecordActions,
+  RecordResource,
+} from './explicit-operations';
 
 type Stored<M extends Model> = M extends z.ZodObject
   ? z.output<M>
@@ -41,118 +48,59 @@ interface Generated {
   create: { input: z.ZodObject };
   update: { input: z.ZodObject };
   delete: true;
-  replace: never;
-  restore: never;
-  softDelete: never;
 }
 
-type OneGenerated = {
-  [K in keyof Generated]: Pick<Generated, K>;
-}[keyof Generated];
+// Every key optional, at least one present. Custom routes go in `actions`.
+type GeneratedOperations = Partial<Generated> &
+  {
+    [K in keyof Generated]: Pick<Generated, K>;
+  }[keyof Generated];
 
-// A function property (rather than a bivariant method) also checks a
-// class's input against the declared schema under strictFunctionTypes.
-type HandlerClass<I, O, P extends object> = Type<{
-  readonly handle: OperationHandlerFn<I, O, P>;
-}>;
-
-interface Action<I, O, P extends object> {
-  readonly method: OperationHttpMethod;
-  readonly path?: string;
-  readonly public?: boolean;
-  readonly status?: number;
-  readonly summary?: string;
-  readonly decorators?: readonly MethodDecorator[];
-  readonly input?: I & z.ZodObject;
-  readonly output: O & z.ZodObject;
-  readonly handler:
-    | OperationHandlerFn<z.output<I>, z.output<O>, P>
-    | HandlerClass<z.output<I>, z.output<O>, P>
-    | { useClass: HandlerClass<z.output<I>, z.output<O>, P> };
-}
-
-// Infer schemas and path literals independently for each key before
-// contextually typing the handler. Generated keys have no custom handler.
-type Operations<
-  I,
-  O,
-  Paths,
-  Base extends string,
-  Params extends z.ZodObject | undefined,
-  Reserved extends keyof Generated = never,
-> = {
-  [K in keyof O]: K extends Reserved
-    ? Generated[K]
-    : Action<
-        K extends keyof I ? I[K] : unknown,
-        O[K],
-        EffectiveParams<
-          Base,
-          K extends keyof Paths
-            ? Paths[K] extends string
-              ? Paths[K]
-              : ''
-            : '',
-          Params
-        >
-      >;
-} & {
-  [K in keyof I]: K extends Reserved ? Generated[K] : { input?: I[K] };
-} & {
-  [K in keyof Paths]: K extends Reserved
-    ? Generated[K]
-    : { path?: Paths[K] & string };
-};
-
-/** Record CRUD with explicit projections and optional named actions. */
+/**
+ * Record CRUD with an explicit projection. `operations` enables generated
+ * routes; `actions` adds typed custom routes on the same path, built with
+ * the `op` builders of `operationResource`.
+ */
 export function defineResource<
-  I,
-  O,
-  const Paths,
   M extends Model,
   V extends Projection,
   const Base extends string = '',
 >(
-  definition: RecordOptions & {
+  definition: Omit<RecordOptions, 'operations' | 'actions'> & {
     readonly entity: M;
     readonly output: V;
     readonly owner: Owner<Stored<NoInfer<M>>> | false;
     readonly path?: Base;
-    readonly operations: Operations<
-      I,
-      O,
-      Paths,
-      Base,
-      undefined,
-      keyof Generated
-    > &
-      OneGenerated;
+    readonly operations: GeneratedOperations;
+    readonly actions?: (
+      op: RecordActionBuilders<Base, Stored<NoInfer<M>>>,
+    ) => OperationRecord;
   },
 ): RecordResource<M, V>;
 /** A group of typed HTTP actions with no persistence registration. */
 export function defineResource<
-  I,
-  O,
-  const Paths,
   const Base extends string,
+  TOps extends OperationRecord,
   Params extends z.ZodObject | undefined = undefined,
 >(
-  definition: ActionOptions & {
+  definition: SharedOptions & {
     readonly path: Base;
     readonly params?: Params;
     readonly entity?: never;
     readonly output?: never;
     readonly owner?: never;
     readonly name?: never;
-    readonly operations: Operations<I, O, Paths, Base, Params>;
+    readonly operations?: never;
+    readonly actions: (op: BoundBuilders<Base, Params>) => TOps;
   },
-): OperationResource;
+): ZodOperationResource<TOps>;
 /** Class-based CRUD with named schemas, hooks and operation overrides. */
 export function defineResource<E extends PlainLiteralObject>(
   definition: RocketsResourceDefinition<E> & {
     readonly output?: never;
     readonly owner?: never;
     readonly name?: never;
+    readonly actions?: never;
   },
 ): CrudResource<E>;
 export function defineResource<E extends PlainLiteralObject>(
@@ -161,7 +109,11 @@ export function defineResource<E extends PlainLiteralObject>(
   if ('output' in definition || !('entity' in definition)) {
     return defineExplicitResource(definition);
   }
-  if ('owner' in definition || 'name' in definition) {
+  if (
+    'owner' in definition ||
+    'name' in definition ||
+    'actions' in definition
+  ) {
     throw new Error('A record resource requires an explicit output.');
   }
   return buildCrud(definition);

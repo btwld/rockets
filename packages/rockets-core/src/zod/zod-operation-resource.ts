@@ -4,8 +4,10 @@ import type { Observable } from 'rxjs';
 import { z } from 'zod';
 import { withHiddenFieldsRemoved } from './zod-projections';
 
+import type { Type } from '@nestjs/common';
 import type {
   CompiledOperationDescriptor,
+  OperationHandlerFn,
   OperationHandlerRef,
   OperationHttpMethod,
   OperationResource,
@@ -67,6 +69,20 @@ type ReadMethod = 'GET';
 type WriteMethod = 'POST' | 'PUT' | 'PATCH';
 type DeleteMethod = 'DELETE';
 
+/**
+ * A builder's handler. Unlike {@link OperationHandlerRef}, a class's
+ * `handle` is a function property, not a bivariant method, so a class that
+ * requires more input or params than the operation declares fails to
+ * compile. The compiled descriptor keeps the erased, bivariant form: there
+ * TypeScript cannot know the concrete input.
+ */
+export type BuilderHandler<I, O, P extends object> =
+  | OperationHandlerFn<I, O, P>
+  | Type<{ readonly handle: OperationHandlerFn<I, O, P> }>
+  | {
+      readonly useClass: Type<{ readonly handle: OperationHandlerFn<I, O, P> }>;
+    };
+
 interface SharedBuilderFields<
   TInput extends z.ZodObject | undefined,
   TOutput extends OperationOutputConfig,
@@ -90,11 +106,7 @@ interface SharedBuilderFields<
   readonly input?: TInput;
   /** Required: schema to whitelist, or `false` to opt out explicitly. */
   readonly output: TOutput;
-  readonly handler: OperationHandlerRef<
-    InferIn<TInput>,
-    InferOut<TOutput>,
-    TParams
-  >;
+  readonly handler: BuilderHandler<InferIn<TInput>, InferOut<TOutput>, TParams>;
   readonly decorators?: readonly MethodDecorator[];
 }
 
@@ -152,7 +164,7 @@ export interface SseBuilderConfig<
    */
   readonly acl?: OperationAclConfig;
   readonly input?: TInput;
-  readonly handler: OperationHandlerRef<
+  readonly handler: BuilderHandler<
     InferIn<TInput>,
     Observable<MessageEvent>,
     TParams
@@ -207,9 +219,15 @@ export type OperationRecord = {
   };
 };
 
+/**
+ * Typed builders handed to an `operations` / `actions` callback. `TExtra`
+ * adds fields an authoring surface accepts on every builder — the record
+ * form of `defineResource` uses it for per-action `hooks`.
+ */
 export interface BoundBuilders<
   TBase extends string,
   TParamsSchema extends z.ZodObject | undefined = undefined,
+  TExtra extends object = {},
 > {
   read<
     TInput extends z.ZodObject | undefined = undefined,
@@ -221,12 +239,14 @@ export interface BoundBuilders<
       TOutput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     InferOut<TOutput>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 
   write<
     TInput extends z.ZodObject | undefined = undefined,
@@ -238,12 +258,14 @@ export interface BoundBuilders<
       TOutput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     InferOut<TOutput>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 
   delete<
     TInput extends z.ZodObject | undefined = undefined,
@@ -255,12 +277,14 @@ export interface BoundBuilders<
       TOutput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     InferOut<TOutput>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 
   sse<
     TInput extends z.ZodObject | undefined = undefined,
@@ -270,12 +294,14 @@ export interface BoundBuilders<
       TInput,
       EffectiveParams<TBase, TOpPath, TParamsSchema>,
       TOpPath
-    >,
+    > &
+      TExtra,
   ): PendingOperation<
     InferIn<TInput>,
     Observable<MessageEvent>,
     EffectiveParams<TBase, TOpPath, TParamsSchema>
-  >;
+  > &
+    TExtra;
 }
 
 export interface OperationResourceInput<
@@ -443,6 +469,15 @@ function compileOperation(
 ): CompiledOperationDescriptor {
   const method = defaultMethod(pending.builder, pending.method);
   const status = defaultStatus(pending.status);
+  // Every builder compiles here, so one check covers `operationResource`
+  // and both `defineResource` forms. A handler's result is a success
+  // response; errors are thrown, never returned with a status.
+  if (!Number.isInteger(status) || status < 200 || status > 299) {
+    throw new Error(
+      `operationResource "${resourcePath}": operation "${key}" sets status ` +
+        `${String(status)}. A success status is an integer from 200 to 299.`,
+    );
+  }
   // path=key by default; explicit `path: ''` keeps a root mount (?? not ||).
   const path = pending.path ?? key;
 
@@ -497,9 +532,9 @@ function compileOperation(
   };
 }
 
-// Both authoring forms feed the same pending descriptor to compileOperation.
-// Keep the handler identity (and hence the callback's inferred type) intact.
-export function pendingJsonOperation<Handler>(
+// One pending descriptor for every JSON builder. Keep the handler identity
+// (and hence the callback's inferred type) intact.
+function pendingJsonOperation<Handler>(
   builder: Exclude<PendingBuilder, 'sse'>,
   config: Omit<
     SharedBuilderFields<z.ZodObject | undefined, OperationOutputConfig, object>,
@@ -560,7 +595,8 @@ function toPendingSse<
   };
 }
 
-function createBoundBuilders<
+/** The `op` builders; `defineResource` wraps them to carry record hooks. */
+export function createBoundBuilders<
   TBase extends string,
   TParamsSchema extends z.ZodObject | undefined,
 >(): BoundBuilders<TBase, TParamsSchema> {

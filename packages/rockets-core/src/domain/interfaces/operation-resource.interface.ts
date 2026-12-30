@@ -1,4 +1,5 @@
 import type { DynamicModule, Provider, Type } from '@nestjs/common';
+import type { AppContextHost } from '@concepta/nestjs-core';
 import type { z } from 'zod';
 
 import type { AuthorizedUser } from './auth-user.interface';
@@ -56,6 +57,15 @@ export interface OperationContext<
   readonly request: OperationRequest;
   readonly response: OperationResponse;
   readonly user: AuthorizedUser | undefined;
+  /**
+   * The request's app context — the same object a CQRS handler receives
+   * as `query.context`. Forward it as `ctx` on every repository call: it
+   * carries the route's entity hooks, the actor and, under
+   * `transactional: true`, the open transaction. A call without it runs
+   * hook-free and outside that transaction. Never spread it into a new
+   * object; that drops the overlays.
+   */
+  readonly context: AppContextHost;
   /**
    * Fires when the operation's `deadlineMs` elapses (issue #78) or the
    * client disconnects. Pass it to whatever actually waits — a `fetch`,
