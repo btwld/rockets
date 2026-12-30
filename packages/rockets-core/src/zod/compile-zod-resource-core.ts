@@ -64,6 +64,21 @@ export function compileZodCore(input: ZodCoreInput): CompiledZodCore {
   // not reachable: any config object enables its operation.
   const overrides = resolveOperationOverrides(name, ops);
 
+  // A derived body is rebuilt from the schema's fields, so object-level
+  // checks never reach it (zod's own `.omit()` / `.partial()` refuse a
+  // refined object for the same reason). Require the body explicitly.
+  const derivedWrites = (['create', 'update', 'replace'] as const).filter(
+    (op) => enabled(op) && overrides[op]?.input === undefined,
+  );
+  if ((schema.def.checks?.length ?? 0) > 0 && derivedWrites.length > 0) {
+    throw new Error(
+      `[zodResource] "${name}" schema has object-level checks ` +
+        '(.refine / .superRefine / .check) that a derived request body ' +
+        'would drop. Declare operations.<op>.input (or disable the ' +
+        `operation) for: ${derivedWrites.join(', ')}.`,
+    );
+  }
+
   const ownerColumns = resolveOwnerColumns(schema, name, input.owner);
   const projections = projectSchema(
     name,
@@ -315,7 +330,9 @@ function resolveOperationOverrides(
       }
     }
 
-    resolved[op] = { input, output, strictInput };
+    // JavaScript callers can pass null. Treat it as absent everywhere
+    // the compiler decides whether to derive a request body.
+    resolved[op] = { input: input ?? undefined, output, strictInput };
   }
 
   return resolved;

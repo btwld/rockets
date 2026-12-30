@@ -328,7 +328,68 @@ const strictEchoResource = zodResource({
   },
 });
 
-// ── Core-path resource (same feature, hand-named schemas instead of a
+// ── Object-level checks: a refined resource declares its write bodies ──
+
+@Entity('io_bookings')
+class BookingEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'integer' }) startDay!: number;
+  @Column({ type: 'integer' }) endDay!: number;
+  @CreateDateColumn() dateCreated!: Date;
+  @UpdateDateColumn() dateUpdated!: Date;
+}
+
+interface BookingDays {
+  readonly startDay: number;
+  readonly endDay: number;
+}
+const endAfterStart = (v: BookingDays): boolean => v.endDay > v.startDay;
+const bookingDays = { startDay: f.int(), endDay: f.int() };
+
+// Derived write bodies would drop this check, so `zodResource` requires
+// an explicit `input` for every enabled write.
+const bookingSchema = baseEntity(bookingDays).refine(endAfterStart, {
+  path: ['endDay'],
+});
+
+const bookingResource = zodResource({
+  name: 'Booking',
+  schema: bookingSchema,
+  entity: BookingEntity,
+  path: 'bookings',
+  tags: ['Bookings'],
+  operations: {
+    list: true,
+    read: true,
+    create: {
+      input: z.object(bookingDays).refine(async (v) => endAfterStart(v), {
+        path: ['endDay'],
+        message: 'endDay must be after startDay',
+      }),
+      strictInput: true,
+    },
+    replace: {
+      input: z.object(bookingDays).refine(endAfterStart, {
+        path: ['endDay'],
+        message: 'endDay must be after startDay',
+      }),
+    },
+    // Body-only: a partial PATCH is judged against itself, not the row.
+    update: {
+      input: z
+        .object(bookingDays)
+        .partial()
+        .refine(
+          (v) =>
+            v.startDay === undefined ||
+            v.endDay === undefined ||
+            v.endDay > v.startDay,
+          { path: ['endDay'], message: 'endDay must be after startDay' },
+        ),
+    },
+  },
+});
+
 // zodResource projection) ──
 
 const widgetCreateSchema = withOpenApi(
@@ -417,6 +478,7 @@ describe('zodResource per-operation input/output (e2e)', () => {
             WidgetEntity,
             StrictEntity,
             StrictEchoEntity,
+            BookingEntity,
           ],
           synchronize: true,
           dropSchema: true,
@@ -432,6 +494,7 @@ describe('zodResource per-operation input/output (e2e)', () => {
             widgetResource,
             strictResource,
             strictEchoResource,
+            bookingResource,
           ],
           global: true,
         }),
@@ -828,6 +891,72 @@ describe('zodResource per-operation input/output (e2e)', () => {
           operations: { list: true, read: { strictInput: true } },
         }),
       ).toThrow(/strictInput.*"read".*no request body/);
+    });
+  });
+
+  describe('object-level checks on explicit write inputs', () => {
+    const post = (body: object) =>
+      request(app.getHttpServer())
+        .post('/bookings')
+        .set('Authorization', 'Bearer u1')
+        .send(body);
+
+    it('rejects an async-refined create before storage', async () => {
+      const res = await post({ startDay: 4, endDay: 1 }).expect(400);
+      expect(JSON.stringify(res.body.message)).toMatch(
+        /endDay must be after startDay/,
+      );
+
+      const list = await request(app.getHttpServer())
+        .get('/bookings')
+        .set('Authorization', 'Bearer u1')
+        .expect(200);
+      expect(
+        (list.body.data as BookingDays[]).some((row) => row.startDay === 4),
+      ).toBe(false);
+    });
+
+    it('keeps strictInput on the refined create', async () => {
+      const res = await post({ startDay: 1, endDay: 2, extra: 1 }).expect(400);
+      expect(JSON.stringify(res.body.message)).toMatch(/extra/);
+    });
+
+    it('accepts a valid create', async () => {
+      const res = await post({ startDay: 1, endDay: 2 }).expect(201);
+      expect(res.body).toMatchObject({ startDay: 1, endDay: 2 });
+    });
+
+    it('rejects refined replace and update bodies', async () => {
+      const created = await post({ startDay: 1, endDay: 3 }).expect(201);
+      const item = `/bookings/${created.body.id}`;
+
+      await request(app.getHttpServer())
+        .put(item)
+        .set('Authorization', 'Bearer u1')
+        .send({ startDay: 9, endDay: 2 })
+        .expect(400);
+      await request(app.getHttpServer())
+        .patch(item)
+        .set('Authorization', 'Bearer u1')
+        .send({ startDay: 5, endDay: 1 })
+        .expect(400);
+
+      const read = await request(app.getHttpServer())
+        .get(item)
+        .set('Authorization', 'Bearer u1')
+        .expect(200);
+      expect(read.body).toMatchObject({ startDay: 1, endDay: 3 });
+
+      await request(app.getHttpServer())
+        .put(item)
+        .set('Authorization', 'Bearer u1')
+        .send({ startDay: 2, endDay: 9 })
+        .expect(200);
+      await request(app.getHttpServer())
+        .patch(item)
+        .set('Authorization', 'Bearer u1')
+        .send({ endDay: 10 })
+        .expect(200);
     });
   });
 });

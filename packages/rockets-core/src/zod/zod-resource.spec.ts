@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { SchemaEntityCompiler } from '../common';
 import { OwnerScopeHook, OwnerStampHook } from '../index';
 import { f } from './fields';
-import { zodResource } from './zod-resource';
+import { zodResource, zodSubResource } from './zod-resource';
 
 /**
  * HIGH CWE-863: an owner-annotated schema must scope reads as well as
@@ -162,5 +162,114 @@ describe('zodResource per-operation input/output validation', () => {
         restore: { output: z.object({ id: z.uuid() }) },
       }),
     ).toThrowError(/returnRestored/);
+  });
+});
+
+/**
+ * A derived write body is rebuilt from the schema's fields, so an
+ * object-level `.refine` / `.superRefine` / `.check` on the resource
+ * schema never reaches it (zod itself refuses `.omit()` / `.partial()`
+ * on such a schema). The resource must declare each write body instead.
+ */
+describe('zodResource object-level checks need explicit write inputs', () => {
+  const compiler: SchemaEntityCompiler = {
+    compileEntity: (_schema, options) => {
+      class GeneratedEntity {}
+      Object.defineProperty(GeneratedEntity, 'name', { value: options.name });
+      return GeneratedEntity as Type<PlainLiteralObject>;
+    },
+  };
+
+  const endAfterStart = (v: { start: number; end: number }): boolean =>
+    v.end > v.start;
+  const booking = z
+    .object({ id: f.pk(), start: f.int(), end: f.int() })
+    .refine(endAfterStart, { path: ['end'] });
+  const write = z
+    .object({ start: f.int(), end: f.int() })
+    .refine(endAfterStart, { path: ['end'] });
+
+  const build =
+    (operations: Parameters<typeof zodResource>[0]['operations']) => () =>
+      zodResource({
+        name: 'Booking',
+        schema: booking,
+        entityCompiler: compiler,
+        operations,
+      });
+
+  it('rejects a derived create body', () => {
+    expect(build(['list', 'create'])).toThrowError(
+      '[zodResource] "Booking" schema has object-level checks ' +
+        '(.refine / .superRefine / .check) that a derived request body ' +
+        'would drop. Declare operations.<op>.input (or disable the ' +
+        'operation) for: create.',
+    );
+  });
+
+  it('names every derived write in the default operations', () => {
+    expect(build(undefined)).toThrowError(/for: create, update\.$/);
+  });
+
+  it('names only the writes still left to derive', () => {
+    expect(
+      build({ create: { input: write }, update: true, replace: true }),
+    ).toThrowError(/for: update, replace\.$/);
+  });
+
+  it('treats a null input from JavaScript as a derived write', () => {
+    expect(
+      // @ts-expect-error JavaScript callers can pass null instead of a schema.
+      build({ create: { input: null } }),
+    ).toThrowError(/"Booking" schema has object-level checks.*for: create\.$/);
+  });
+
+  it('accepts explicit inputs for every enabled write', () => {
+    expect(
+      build({
+        list: true,
+        read: true,
+        create: { input: write, strictInput: true },
+        update: { input: z.object({ end: f.int() }) },
+        replace: { input: write },
+      }),
+    ).not.toThrow();
+  });
+
+  it('accepts a refined schema on read-only routes', () => {
+    expect(build(['list', 'read', 'delete'])).not.toThrow();
+  });
+
+  it('accepts an unrefined schema with derived writes', () => {
+    expect(() =>
+      zodResource({
+        name: 'Plain',
+        schema: z.object({ id: f.pk(), start: f.int(), end: f.int() }),
+        entityCompiler: compiler,
+      }),
+    ).not.toThrow();
+  });
+
+  it('applies to zodSubResource', () => {
+    expect(() =>
+      zodSubResource({
+        name: 'Slot',
+        schema: z
+          .object({
+            id: f.pk(),
+            bookingId: f.string(),
+            start: f.int(),
+            end: f.int(),
+          })
+          .superRefine((v, ctx) => {
+            if (v.end <= v.start)
+              ctx.addIssue({ code: 'custom', message: 'end' });
+          }),
+        entityCompiler: compiler,
+        parentKey: 'bookingId',
+        segment: 'slots',
+        operations: ['list', 'create'],
+      }),
+    ).toThrowError(/"Slot" schema has object-level checks.*for: create\.$/);
   });
 });

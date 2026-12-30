@@ -31,7 +31,10 @@ export interface ZodOperationSchemas {
   /**
    * Request body schema. Only valid on operations that HAVE a request
    * body (`create`, `update`, `replace`); `zodResource` throws otherwise
-   * rather than accept a value core would ignore.
+   * rather than accept a value core would ignore. Required on each
+   * enabled body operation when the resource schema has object-level
+   * checks (`.refine` / `.superRefine` / `.check`), which a derived body
+   * would drop.
    */
   readonly input?: z.ZodObject;
   /**
