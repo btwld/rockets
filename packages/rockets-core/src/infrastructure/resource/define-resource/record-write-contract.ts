@@ -272,21 +272,34 @@ export const answerTimedOutWrites: ClassDecorator = UseInterceptors({
 } satisfies NestInterceptor);
 
 /**
+ * The read that finds a saved row again: equality on its `id`, under the
+ * request's context so hooks and the transaction apply. Only a string or a
+ * number is a key, so the filter never carries an object value.
+ */
+function savedRowRead(request: object, row: unknown) {
+  if (!isRow(row) || !('id' in row)) return undefined;
+  const { id } = row;
+  if (typeof id !== 'string' && typeof id !== 'number') return undefined;
+  return {
+    where: Where.eq<PlainLiteralObject>('id', id),
+    ctx: getAppContext(request),
+  };
+}
+
+/**
  * Reads a saved row back inside the write's transaction, through the same
  * repository and hooks a read uses. Falls back to the returned row when it
- * has no id or the read finds nothing (a read hook hides it): the check
- * then sees what the write returned.
+ * has no string or number id, or the read finds nothing (a read hook hides
+ * it): the check then sees what the write returned.
  */
 async function reloadSavedRow(
   repository: RepositoryInterface<PlainLiteralObject>,
   request: object,
   row: unknown,
 ): Promise<unknown> {
-  if (!isRow(row) || !('id' in row) || row.id == null) return row;
-  const saved = await repository.findOne({
-    where: Where.eq<PlainLiteralObject>('id', row.id),
-    ctx: getAppContext(request),
-  });
+  const read = savedRowRead(request, row);
+  if (!read) return row;
+  const saved = await repository.findOne(read);
   return saved ?? row;
 }
 
