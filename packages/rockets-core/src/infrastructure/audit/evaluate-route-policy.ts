@@ -321,6 +321,73 @@ export function schemaPipeViolations(
   return violations;
 }
 
+/**
+ * Always-on rule, independent of any declared policy: an adapter chain
+ * that can authenticate with a cookie (a class declaring
+ * `usesCookieCredential`) needs the built-in `CsrfGuard` registered
+ * GLOBALLY and running AFTER the final global `AuthServerGuard` — the
+ * guard that runs the adapter chain and records which cookie
+ * authenticated the request. A custom guard in `routePolicy.csrfGuards`
+ * does not count here: nothing says it binds to that cookie. Absent, a
+ * cross-site form post carrying the cookie is accepted; ordered first,
+ * `CsrfGuard` runs before the cookie is known and lets it through.
+ *
+ * `guards` must be in execution order — singleton global guards first,
+ * then request-scoped ones, which is how Nest runs them.
+ */
+export function cookieCredentialViolations(args: {
+  readonly cookieAdapters: readonly string[];
+  readonly guards: ReadonlyArray<{
+    readonly name: string;
+    readonly runsAdapterChain: boolean;
+    readonly verifiesCookieCredential: boolean;
+  }>;
+}): readonly RoutePolicyViolation[] {
+  if (args.cookieAdapters.length === 0) return [];
+
+  let lastChain = -1;
+  args.guards.forEach((guard, index) => {
+    if (guard.runsAdapterChain) lastChain = index;
+  });
+  const csrfGuards = args.guards.filter(
+    (guard) => guard.verifiesCookieCredential,
+  );
+  if (
+    lastChain !== -1 &&
+    args.guards.some(
+      (guard, index) => guard.verifiesCookieCredential && index > lastChain,
+    )
+  ) {
+    return [];
+  }
+
+  const problem =
+    lastChain === -1
+      ? 'but no global `AuthServerGuard` runs the adapter chain, so no ' +
+        'guard records which cookie authenticated the request.'
+      : csrfGuards.length === 0
+      ? 'but the application registers no global `CsrfGuard`, so a ' +
+        'cross-site request carrying that cookie is accepted. A guard ' +
+        'listed in `routePolicy.csrfGuards` does not count here.'
+      : `but \`CsrfGuard\` runs BEFORE the final \`AuthServerGuard\` ` +
+        `(${args.guards[lastChain].name}), so it never learns which ` +
+        'cookie authenticated the request.';
+
+  return [
+    {
+      routeId: '*',
+      rule: 'requireCsrf',
+      detail:
+        `Auth adapter${args.cookieAdapters.length === 1 ? '' : 's'} ` +
+        `${args.cookieAdapters.join(', ')} authenticate${
+          args.cookieAdapters.length === 1 ? 's' : ''
+        } with a cookie (\`usesCookieCredential\`), ${problem} Register ` +
+        '`CsrfGuard` as a singleton APP_GUARD AFTER `AuthServerGuard`, ' +
+        'with `CSRF_GUARD_OPTIONS_TOKEN`.',
+    },
+  ];
+}
+
 /** Which rules the app actually declared, in reporting order. */
 function ruleNames(policy: RoutePolicy): RoutePolicyViolation['rule'][] {
   const names: RoutePolicyViolation['rule'][] = [];
