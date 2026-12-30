@@ -1651,13 +1651,13 @@ describe('defineResource', () => {
       // remains as defence in depth for code paths that bypass the
       // type checker (loose `as` casts, reflection-driven configs).
       expect(() =>
+        // @ts-expect-error — empty-string is not a key of WidgetEntity.
         defineResource({
           key: 'widget',
           entity: WidgetEntity,
           path: 'widgets',
           tags: ['Widgets'],
           subResources: {
-            // @ts-expect-error — empty-string is not a key of WidgetEntity.
             '': defineSubResource({
               key: 'widgetPart',
               owner: false,
@@ -1799,7 +1799,7 @@ describe('defineResource', () => {
       const bundle = defineResource({
         key: 'widget',
         entity: WidgetEntity,
-        path: ['widgets', 'v2/widgets'],
+        path: ['widgets', 'v2/widgets/', '/v3//widgets///'],
         tags: ['Widgets'],
         subResources: {
           parts: defineSubResource({
@@ -1814,13 +1814,14 @@ describe('defineResource', () => {
       const paths = sub.controller.path as readonly string[];
       expect(paths).toContain('widgets/:widgetId/parts');
       expect(paths).toContain('v2/widgets/:widgetId/parts');
+      expect(paths).toContain('/v3//widgets/:widgetId/parts');
     });
 
-    it('strips trailing slash on parent path before composition', async () => {
+    it('strips repeated trailing slashes on the parent path before composition', async () => {
       const bundle = defineResource({
         key: 'widget',
         entity: WidgetEntity,
-        path: 'widgets/',
+        path: 'widgets///',
         tags: ['Widgets'],
         subResources: {
           parts: defineSubResource({
@@ -1876,13 +1877,13 @@ describe('defineResource', () => {
       }
       // WidgetEntity.parts is PartEntity[]. Passing CompletelyUnrelated
       // for the `parts` segment must NOT type-check.
+      // @ts-expect-error — entity mismatch: parts requires PartEntity, not CompletelyUnrelated.
       defineResource({
         key: 'widget',
         entity: WidgetEntity,
         path: 'widgets',
         tags: ['Widgets'],
         subResources: {
-          // @ts-expect-error — entity mismatch: parts requires PartEntity, not CompletelyUnrelated.
           parts: defineSubResource({
             key: 'mismatch',
             owner: false,

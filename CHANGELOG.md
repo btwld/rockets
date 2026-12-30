@@ -5,6 +5,13 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
+### Resources
+
+- `@concepta/rockets` and `@concepta/rockets-core` expose `defineEntity`
+  and an explicit `defineResource` form combining generated CRUD and typed
+  actions. TypeORM supplies the compiler at assembly time. Existing calls
+  remain supported. See the core README for migration and table naming.
+
 ## [0.1.0-alpha.4] - 2026-12-29
 
 Ships everything merged after `0.1.0-alpha.3`: three security fixes

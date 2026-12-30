@@ -1,5 +1,5 @@
 import type { DynamicModule, PlainLiteralObject, Type } from '@nestjs/common';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RocketsRepositoryModuleInterface } from '../../common';
 
 /**
  * Adapter that, in addition to `forFeature`, knows how to create the
@@ -12,7 +12,7 @@ import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
  * `resources[]` / `userMetadata` and forwards them to `forRoot` — so
  * the user lists each entity exactly once at the bundle level.
  */
-export interface RepositoryBootstrap extends RepositoryModuleInterface {
+export interface RepositoryBootstrap extends RocketsRepositoryModuleInterface {
   forRoot(entities: ReadonlyArray<Type<PlainLiteralObject>>): DynamicModule;
 }
 

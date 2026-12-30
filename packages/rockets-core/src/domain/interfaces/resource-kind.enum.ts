@@ -10,6 +10,7 @@
  */
 export enum ResourceKind {
   Crud = 'crud',
+  Record = 'record',
   Module = 'module',
   Sub = 'sub',
   Operation = 'operation',

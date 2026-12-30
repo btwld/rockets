@@ -286,8 +286,8 @@ export function unwrapField(field: z.ZodType, path: string): UnwrappedField {
   let current: z.ZodType = field;
   let optional = false;
   let nullable = false;
-  let hasDefault = false;
-  let defaultValue: unknown;
+  let defaulted: z.ZodDefault | undefined;
+  let read: { readonly value: unknown } | undefined;
   let meta: RocketsFieldMeta = {};
   let depth = 0;
 
@@ -310,8 +310,7 @@ export function unwrapField(field: z.ZodType, path: string): UnwrappedField {
       continue;
     }
     if (current instanceof z.ZodDefault) {
-      hasDefault = true;
-      defaultValue = current.def.defaultValue;
+      defaulted = current;
       current = asClassicSchema(current.def.innerType, path);
       continue;
     }
@@ -328,7 +327,20 @@ export function unwrapField(field: z.ZodType, path: string): UnwrappedField {
     break;
   }
 
-  return { base: current, optional, nullable, hasDefault, defaultValue, meta };
+  return {
+    base: current,
+    optional,
+    nullable,
+    hasDefault: defaulted !== undefined,
+    // Zod computes a default by calling the default function. Read it only
+    // when a caller needs the value, so metadata reads run no schema code,
+    // and keep that one value for every later read.
+    get defaultValue() {
+      read ??= { value: defaulted?.def.defaultValue };
+      return read.value;
+    },
+    meta,
+  };
 }
 
 /**

@@ -54,7 +54,7 @@ type ParamsFromSchema<TParamsSchema extends z.ZodObject | undefined> = [
   ? z.output<TParamsSchema>
   : {};
 
-type EffectiveParams<
+export type EffectiveParams<
   TBase extends string,
   TOpPath extends string,
   TParamsSchema extends z.ZodObject | undefined,
@@ -497,67 +497,22 @@ function compileOperation(
   };
 }
 
-function toPendingRead<
-  TInput extends z.ZodObject | undefined,
-  TOutput extends OperationOutputConfig,
-  TParams extends object,
-  TOpPath extends string,
->(
-  config: ReadBuilderConfig<TInput, TOutput, TParams, TOpPath>,
-): PendingOperation<InferIn<TInput>, InferOut<TOutput>, TParams> {
+// Both authoring forms feed the same pending descriptor to compileOperation.
+// Keep the handler identity (and hence the callback's inferred type) intact.
+export function pendingJsonOperation<Handler>(
+  builder: Exclude<PendingBuilder, 'sse'>,
+  config: Omit<
+    SharedBuilderFields<z.ZodObject | undefined, OperationOutputConfig, object>,
+    'handler'
+  > & {
+    readonly method?: OperationHttpMethod;
+    readonly path?: string;
+    readonly handler: Handler;
+  },
+) {
   return {
-    builder: 'read',
-    method: defaultMethod('read', config.method),
-    path: config.path,
-    status: config.status,
-    summary: config.summary,
-    public: config.public,
-    acl: config.acl,
-    transactional: config.transactional,
-    deadlineMs: config.deadlineMs,
-    input: config.input,
-    output: config.output,
-    handler: config.handler,
-    decorators: config.decorators,
-  };
-}
-
-function toPendingWrite<
-  TInput extends z.ZodObject | undefined,
-  TOutput extends OperationOutputConfig,
-  TParams extends object,
-  TOpPath extends string,
->(
-  config: WriteBuilderConfig<TInput, TOutput, TParams, TOpPath>,
-): PendingOperation<InferIn<TInput>, InferOut<TOutput>, TParams> {
-  return {
-    builder: 'write',
-    method: defaultMethod('write', config.method),
-    path: config.path,
-    status: config.status,
-    summary: config.summary,
-    public: config.public,
-    acl: config.acl,
-    transactional: config.transactional,
-    deadlineMs: config.deadlineMs,
-    input: config.input,
-    output: config.output,
-    handler: config.handler,
-    decorators: config.decorators,
-  };
-}
-
-function toPendingDelete<
-  TInput extends z.ZodObject | undefined,
-  TOutput extends OperationOutputConfig,
-  TParams extends object,
-  TOpPath extends string,
->(
-  config: DeleteBuilderConfig<TInput, TOutput, TParams, TOpPath>,
-): PendingOperation<InferIn<TInput>, InferOut<TOutput>, TParams> {
-  return {
-    builder: 'delete',
-    method: defaultMethod('delete', config.method),
+    builder,
+    method: defaultMethod(builder, config.method),
     path: config.path,
     status: config.status,
     summary: config.summary,
@@ -610,9 +565,9 @@ function createBoundBuilders<
   TParamsSchema extends z.ZodObject | undefined,
 >(): BoundBuilders<TBase, TParamsSchema> {
   return {
-    read: toPendingRead,
-    write: toPendingWrite,
-    delete: toPendingDelete,
+    read: (config) => pendingJsonOperation('read', config),
+    write: (config) => pendingJsonOperation('write', config),
+    delete: (config) => pendingJsonOperation('delete', config),
     sse: toPendingSse,
   };
 }
