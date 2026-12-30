@@ -6,7 +6,7 @@ so a guide that stops working fails CI instead of wasting your afternoon.
 
 | Guide | Build this when |
 | --- | --- |
-| [Starting a new project](starting-a-new-project.md) | You have an empty directory and want a CRUD API with OpenAPI. |
+| [Starting a new project](starting-a-new-project.md) | Build a private Tasks API with SQLite and OpenAPI from an empty directory. |
 | [JWKS / OIDC adapter](jwks-oidc-adapter.md) | Your tokens come from Entra ID, Auth0, Keycloak or any OIDC provider. |
 | [Multi-tenant end to end](multi-tenant.md) | One API serves many tenants and a caller must never see another's rows. |
 | [Unrestricted admin access](admin-unrestricted-access.md) | The same route returns own rows to a user and every row to an administrator. |
@@ -24,6 +24,6 @@ so a guide that stops working fails CI instead of wasting your afternoon.
 
 ## Reading order
 
-`Starting a new project` first — the later guides assume the entity,
-schemas and module it sets up. After that they are independent: pick the
-one whose problem you have.
+Start with the Tasks API to learn how entities, schemas and modules fit
+together. The other guides use their own examples and can be read in any
+order.
