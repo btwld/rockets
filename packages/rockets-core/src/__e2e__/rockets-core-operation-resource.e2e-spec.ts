@@ -1237,12 +1237,17 @@ describe('operationResource e2e (issue #43 v1)', () => {
     });
   });
 
-  it('documents resource params as one path parameter per schema property', () => {
+  it('documents one path parameter per placeholder, base schema first', () => {
     const sync = openApiPaths['/orgs/{orgId}/repos/{repoId}/sync']?.post;
     const pathParams = (sync?.parameters ?? []).filter((p) => p.in === 'path');
     const orgId = pathParams.find((p) => p.name === 'orgId');
     expect(orgId?.required).toBe(true);
     expect(orgId?.schema).toMatchObject({ type: 'string', format: 'uuid' });
+    // The operation path's own `:repoId` is documented too, once.
+    expect(pathParams.map((p) => p.name).sort()).toEqual(['orgId', 'repoId']);
+    const repoId = pathParams.find((p) => p.name === 'repoId');
+    expect(repoId?.required).toBe(true);
+    expect(repoId?.schema).toMatchObject({ type: 'string' });
     // No `$ref` on a path parameter: the params schema is unnamed, so the
     // property expands inline rather than pointing at a component.
     expect(components).not.toHaveProperty('OrgsOrgId_Post_SyncParams');
