@@ -46,6 +46,7 @@ import type { FirestoreBackend } from '../interfaces/firestore-backend.interface
 import type { FirestoreBranchQueryOptions } from '../interfaces/firestore-backend.interface';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { isFirestoreRepository } from '../repository/firestore-repository';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 describe('Firestore backend emulator parity', () => {
   const collection = `parity-${randomUUID()}`;
@@ -101,6 +102,58 @@ describe('Firestore backend emulator parity', () => {
       },
     });
     expect(rows.map((row) => row.id)).toEqual(['null']);
+  });
+
+  it('replaceFields replaces the listed fields and keeps the others', async () => {
+    const id = 'replace-fields';
+    const replacement = { id, title: 'new', profile: { bio: 'b' }, 'a.b': 2 };
+    const fields = ['id', 'title', 'profile', 'gone', 'a.b'];
+    for (const backend of backends) {
+      await backend.set(collection, id, {
+        id,
+        title: 'old',
+        profile: { name: 'n' },
+        gone: 1,
+        'a.b': 1,
+        a: { b: 'nested' },
+        legacy: { owner: 'billing' },
+      });
+      await backend.replaceFields(collection, id, replacement, fields);
+      const expected = {
+        ...replacement,
+        a: { b: 'nested' },
+        legacy: { owner: 'billing' },
+      };
+      expect(await backend.get(collection, id)).toEqual(expected);
+
+      // After another write in the same transaction, and on a new document.
+      await backend.runTransaction(async (tx) => {
+        await tx.set(collection, `${id}-other`, { id: `${id}-other` });
+        await tx.replaceFields(
+          collection,
+          id,
+          { ...replacement, title: 'tx' },
+          fields,
+        );
+        await tx.replaceFields(
+          collection,
+          `${id}-new`,
+          { ...replacement, id: `${id}-new` },
+          fields,
+        );
+      });
+      expect(await backend.get(collection, id)).toEqual({
+        ...expected,
+        title: 'tx',
+      });
+      expect(await backend.get(collection, `${id}-new`)).toEqual({
+        ...replacement,
+        id: `${id}-new`,
+      });
+      for (const written of [id, `${id}-other`, `${id}-new`]) {
+        await backend.delete(collection, written);
+      }
+    }
   });
 
   it('excludes cross-type values from range comparisons', async () => {
@@ -412,6 +465,7 @@ describe('Firestore repository ambient transaction (emulator)', () => {
       id!: string;
       value!: number;
     }
+    defineFirestoreEntity(CounterEntity, { columns: ['id', 'value'] });
 
     const collection = `tx-repo-counter-${randomUUID()}`;
     const wired = await Test.createTestingModule({
@@ -471,6 +525,7 @@ describe('Firestore repository ambient transaction (emulator)', () => {
       name!: string;
       value!: number;
     }
+    defineFirestoreEntity(CounterEntity, { columns: ['id', 'name', 'value'] });
 
     const collection = `tx-repo-increment-${randomUUID()}`;
     const wired = await Test.createTestingModule({
@@ -523,6 +578,10 @@ describe('Firestore repository ambient transaction (emulator)', () => {
       title!: string;
       dateRemoved!: Date | null;
     }
+    defineFirestoreEntity(SoftWidgetEntity, {
+      columns: ['id', 'title', 'dateRemoved'],
+      softDeleteField: 'dateRemoved',
+    });
 
     const collection = `soft-parity-${randomUUID()}`;
     const wired = await Test.createTestingModule({
@@ -600,6 +659,20 @@ describe('Firestore partial writes (emulator)', () => {
     'id.label'?: string;
     dateRemoved!: Date | null;
   }
+  defineFirestoreEntity(NoteEntity, {
+    columns: [
+      'id',
+      'title',
+      'body',
+      'profile',
+      'stats',
+      'count',
+      'stats.n',
+      'id.label',
+      'dateRemoved',
+    ],
+    softDeleteField: 'dateRemoved',
+  });
 
   beforeAll(() => {
     if (!process.env.FIRESTORE_EMULATOR_HOST) {
@@ -1058,6 +1131,7 @@ describe('Firestore partial writes through hooks and ctx (emulator)', () => {
     body!: string;
     userId!: string;
   }
+  defineFirestoreEntity(OwnedNoteEntity, { columns: ['id', 'body', 'userId'] });
 
   const noteResponseSchema = withOpenApi(
     z.object({ id: z.string(), body: z.string(), userId: z.string() }),
@@ -1207,6 +1281,7 @@ describe('Firestore empty predicates (emulator)', () => {
     id!: string;
     status!: string;
   }
+  defineFirestoreEntity(RowEntity, { columns: ['id', 'status'] });
 
   const match = Where.eq('status', 'match');
   const emptyOr: WhereClause = {
@@ -1289,5 +1364,30 @@ describe('Firestore empty predicates (emulator)', () => {
     const [page, total] = await repo.findAndCount({ where, ctx });
     expect(page.map((row) => row.id)).toEqual([id]);
     expect(total).toBe(1);
+  });
+});
+
+describe('a named Firestore database (emulator)', () => {
+  beforeAll(() => {
+    if (!process.env.FIRESTORE_EMULATOR_HOST) {
+      throw new Error(
+        'Run this suite with `corepack yarn test:firestore-emulator`.',
+      );
+    }
+    if (getApps().length === 0) initializeApp({ projectId: 'demo-rockets' });
+  });
+
+  it('keeps its documents apart from the default database', async () => {
+    const collection = `named-${randomUUID()}`;
+    const named = new AdminFirestoreBackend({ databaseId: 'rockets-named' });
+    const fallback = new AdminFirestoreBackend();
+    expect(named.identity).not.toBe(fallback.identity);
+
+    await named.set(collection, 'doc', { title: 'named' });
+
+    expect(await named.get(collection, 'doc')).toMatchObject({
+      title: 'named',
+    });
+    expect(await fallback.get(collection, 'doc')).toBeNull();
   });
 });

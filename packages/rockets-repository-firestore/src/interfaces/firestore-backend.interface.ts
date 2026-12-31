@@ -32,6 +32,14 @@ export type FirestoreBatchOperation =
     };
 
 export interface FirestoreBackend {
+  /**
+   * Names the database this backend reads and writes. Two backends with
+   * the same identity are the same store: they share one transaction key
+   * and may join each other's transactions. Admin: `<project>/<database>`
+   * (the app name when the app has no `projectId`);
+   * in memory: one id per instance.
+   */
+  readonly identity: string;
   get(
     collection: string,
     documentId: string,
@@ -55,6 +63,18 @@ export interface FirestoreBackend {
     data: Record<string, unknown>,
     merge?: boolean,
     precondition?: FirestoreWritePrecondition,
+  ): Promise<void>;
+  /**
+   * Write `data`, replacing each of `fields` as a whole: a listed field that
+   * `data` lacks is removed, and a stored field that is not listed stays.
+   * A missing document is created. Atomic, and reads nothing, so it is also
+   * allowed after other writes in a transaction.
+   */
+  replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
   ): Promise<void>;
   delete(
     collection: string,

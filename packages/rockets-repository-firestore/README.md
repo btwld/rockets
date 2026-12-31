@@ -65,7 +65,7 @@ Other entities continue on the default adapter (TypeORM, in most apps).
 ### Transactions
 
 Prefer `FirestoreRepository.transaction(async () => { … })` (or
-`runInFirestoreTransaction(backend, …)` / inject `FIRESTORE_BACKEND`) for
+`runInFirestoreTransaction(backend, …)` with the backend you constructed) for
 contended read-modify-write (rate limits, leases, turn locks, idempotent
 enqueue). The body runs **inside** the SDK callback, so a contention retry
 re-executes it. Repository calls made during the callback automatically join
@@ -142,8 +142,8 @@ storage but not in the return value.
 
 Tier-1 uniqueness: set `uniqueDocumentIdField` (or a single-column
 `uniqueConstraints` entry) on the `forFeature` / entity registration row —
-composite unique refuses at boot. Zod / `db.unique` schema metadata is not
-auto-wired yet; `f.string({ unique: true })` alone does nothing.
+composite unique refuses at boot. A zod schema cannot declare it:
+`firestoreZodEntityCompiler` rejects `f.string({ unique: true })`.
 
 `createMany` chunks larger than 500 are **not** atomic across chunks.
 
@@ -192,9 +192,12 @@ Credential paths (`FIREBASE_SERVICE_ACCOUNT_PATH`,
 
 ```typescript
 // src/analytics/analytics-event.entity.ts
+import { defineFirestoreEntity } from '@concepta/rockets-repository-firestore';
+
 /**
  * Firestore documents are plain classes — no TypeORM decorators. The class
- * is the dynamic-repository key and the row shape.
+ * is the dynamic-repository key and the row shape. Firestore keeps no
+ * schema, so the class declares the fields the adapter stores.
  */
 export class AnalyticsEventEntity {
   id!: string;
@@ -202,6 +205,10 @@ export class AnalyticsEventEntity {
   userId!: string;
   dateCreated!: Date;
 }
+
+defineFirestoreEntity(AnalyticsEventEntity, {
+  columns: ['id', 'name', 'userId', 'dateCreated'],
+});
 ```
 
 ```typescript
@@ -275,10 +282,132 @@ Do not skip `forFeature` or register repos only in `forRoot`.
 
 ## 3. How-to Guides
 
+### Declare the stored fields
+
+Every entity declares its fields. A hand-written class calls
+`defineFirestoreEntity` once, next to the class:
+
+```ts
+defineFirestoreEntity(ReportEntity, {
+  columns: ['id', 'title', 'dateRemoved'],
+  softDeleteField: 'dateRemoved',
+});
+```
+
+`id` is the document key and is added when left out. A class with no
+declaration fails the boot, and the error names both ways to fix it.
+Reads return exactly these fields: a field a document lacks reads as
+`null`, and a stored field that is not declared is left out. `replace`
+keeps those undeclared fields in the document and removes a declared field
+that the payload omits. `create` and `update` called on the repository store
+an undeclared field and never read it back, so declare every field you write.
+
+A class that stores `dateRemoved` or `deletedAt` and names no
+`softDeleteField` logs a warning at boot, since reads then return its
+soft-deleted documents.
+
+### Zod resources
+
+A zod resource declares its fields through its schema. Install zod:
+
+```bash
+yarn add zod@4
+```
+
+Then bind the zod layer to this adapter's compiler:
+
+```ts
+// src/firestore-zod-bindings.ts
+import { bindZodResources } from '@concepta/rockets-core/zod';
+import { firestoreZodEntityCompiler } from '@concepta/rockets-repository-firestore/zod';
+
+export const { zodResource, zodSubResource } = bindZodResources(
+  firestoreZodEntityCompiler,
+);
+```
+
+```ts
+// src/memo/memo.resource.ts
+import { f } from '@concepta/rockets-core/zod';
+import { defineFirestoreRepository } from '@concepta/rockets-repository-firestore';
+import { z } from 'zod';
+import { zodResource } from '../firestore-zod-bindings';
+
+export const memoResource = zodResource({
+  name: 'Memo',
+  schema: z.object({
+    id: f.pk(),
+    title: f.string(),
+    status: f.string({ default: 'draft' }),
+    dateDeleted: f.deletedAt(),
+  }),
+  table: 'memos',
+  path: 'memos',
+  repository: defineFirestoreRepository(),
+  operations: ['list', 'read', 'create', 'update'],
+});
+```
+
+Add `memoResource` to `resources[]` next to `analyticsFeature`.
+
+Every schema field except `f.compute()` is stored, and `f.deletedAt()` is
+the soft-delete field. The schema's `table` names the collection. A
+document missing a field reads it as the field's `.default()`, or `null`. A
+filter compares what is stored, so it does not match a value that only the
+default supplies.
+
+What the adapter cannot honour fails when the schema is compiled:
+
+- `f.version()`: there is no version counter.
+- `f.createdAt()` / `f.updatedAt()`: nothing stamps them. Use
+  `f.date({ dto: { create: false, update: false } })` and set it in a hook.
+- Unique fields: nothing would enforce them on a generated document id.
+- `hasMany`, and a relation the resource joins (`expose`, or
+  `include: 'default'`): Firestore cannot join.
+- `onDelete` on a relation: Firestore enforces no foreign keys.
+- A primary key on any field but `id`.
+
+So the `baseEntity`, `createdEntity` and `auditableEntity` presets do not
+compile for Firestore.
+
+### Use several databases
+
+Each `defineFirestoreRepository` opens one database. Pass `databaseId` to
+use a named database of the initialized Firebase app, and give a
+resource's `repository` a second adapter to keep it there:
+
+```ts
+// src/audit/audit.feature.ts
+import { defineModuleResource } from '@concepta/rockets-core';
+import {
+  defineFirestoreEntity,
+  defineFirestoreRepository,
+} from '@concepta/rockets-repository-firestore';
+
+export class AuditEntryEntity {
+  id!: string;
+  action!: string;
+}
+
+defineFirestoreEntity(AuditEntryEntity, { columns: ['id', 'action'] });
+
+const auditDatabase = defineFirestoreRepository({ databaseId: 'audit' });
+
+export const auditFeature = defineModuleResource({
+  entities: [{ entity: AuditEntryEntity, repository: auditDatabase }],
+});
+```
+
+Each database has its own transaction. A `TransactionScope` that writes to
+two of them rolls both back when the callback throws, but on success it makes
+two commits, one after the other. If the second fails, the first stays. Two
+backends that open the same database share one transaction.
+
 ### Override the collection id
 
-The default collection id equals the entity key (derived from the entity class
-name). Set `collection` on the entity registration row:
+The collection id defaults to the zod schema's `table`, then to the entity
+key (derived from the entity class name). Set `collection` on the entity
+registration row:
 
 ```typescript
 defineModuleResource({
@@ -317,14 +446,9 @@ FirestoreRepositoryModule.forFeature(entities, {
 
 ### Soft delete
 
-The soft-delete column is **auto-detected only** — the adapter checks the
-entity instance for a `dateRemoved` or `deletedAt` property
-(`FIRESTORE_DEFAULT_SOFT_DELETE_FIELD` / `FIRESTORE_ALT_SOFT_DELETE_FIELD`).
-`ModuleResourceEntityEntry` (the shape accepted by
-`defineModuleResource({ entities: [...] })`) has no `softDeleteField`
-override — name the column `dateRemoved` or `deletedAt` on the entity class.
-If neither name is present, `delete()` calls throw at runtime with a message
-naming both supported column names.
+The soft-delete field is the one the entity declares: `softDeleteField` in
+`defineFirestoreEntity`, or the `f.deletedAt()` field of a zod schema.
+Without one, `delete()` calls throw at runtime.
 
 The adapter materializes an explicit `null` for that field so default lists can
 use a server-side `== null` filter (and keep `limit` / `count` on Firestore):
@@ -342,7 +466,7 @@ default lists until backfilled:
 ```ts
 import {
   backfillSoftDeleteNull,
-  InMemoryFirestoreBackend, // or inject FIRESTORE_BACKEND
+  InMemoryFirestoreBackend, // or the backend your app constructed
 } from '@concepta/rockets-repository-firestore';
 
 await backfillSoftDeleteNull({
@@ -418,7 +542,7 @@ failure leaves earlier chunks applied.
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `FirestoreRepositoryModule.forRoot({ entities, backend? })` | Global bootstrap — validates Firebase Admin in production (or accepts `{ backend }` in tests). Receives the planner-derived entity list, like `TypeOrmModule.forRoot({ entities })`. |
 | `FirestoreRepositoryModule.forFeature(entities, options?)`  | Returns a `DynamicRepositoryModule` with `@InjectDynamicRepository` providers. Production omits `options`; tests may pass `{ backend: InMemoryFirestoreBackend }`.                   |
-| `defineFirestoreRepository(options?)`                       | Returns a `RepositoryBootstrap` — delegates to `FirestoreRepositoryModule.forRoot` / `forFeature`, same contract as `defineTypeOrmRepository`.                                       |
+| `defineFirestoreRepository(options?)`                       | Returns a `RepositoryBootstrap` — delegates to `FirestoreRepositoryModule.forRoot` / `forFeature`, same contract as `defineTypeOrmRepository`. Takes a `backend` or a `databaseId`.  |
 
 `FirestoreRepositoryModule` imports the upstream core hook feature and injects
 its `HookResolverService` into every repository it creates. Applications using
@@ -432,7 +556,7 @@ argument; construction fails closed when it is missing instead of disabling
 | Symbol                                | Purpose                                               |
 | ------------------------------------- | ----------------------------------------------------- |
 | `ensureFirebaseAdminApp(packageRoot)` | App-level Admin singleton (call from auth bootstrap). |
-| `FIRESTORE_BACKEND`                   | DI token for the shared backend from `forFeature`.    |
+| `defineFirestoreEntity(cls, options)` | Declares a hand-written class's stored fields.        |
 | `backfillSoftDeleteNull(...)`         | Patch legacy docs missing the soft-delete field.      |
 | `InMemoryFirestoreBackend`            | Explicit test double — not selected by env vars.      |
 
@@ -440,9 +564,9 @@ argument; construction fails closed when it is missing instead of disabling
 
 ## Working examples
 
-| Example                                                                                      | Shows                                                                 |
-| ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`examples/sample-code-review`](https://github.com/btwld/rockets/tree/main/examples/sample-code-review/apps/api)                   | Firestore next to SQL: reports on Firestore, the rest on TypeORM.     |
+| Example                                                                                                          | Shows                                                             |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| [`examples/sample-code-review`](https://github.com/btwld/rockets/tree/main/examples/sample-code-review/apps/api) | Firestore next to SQL: reports on Firestore, the rest on TypeORM. |
 
 The package's own suites cover CRUD, soft delete, transactions and the
 emulator setup (`yarn test:firestore-emulator`).

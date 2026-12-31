@@ -1816,11 +1816,11 @@ describe('defineResource', () => {
       expect(paths).toContain('v2/widgets/:widgetId/parts');
     });
 
-    it('strips trailing slash on parent path before composition', async () => {
+    it('strips trailing slashes on parent path before composition', async () => {
       const bundle = defineResource({
         key: 'widget',
         entity: WidgetEntity,
-        path: 'widgets/',
+        path: 'widgets///',
         tags: ['Widgets'],
         subResources: {
           parts: defineSubResource({

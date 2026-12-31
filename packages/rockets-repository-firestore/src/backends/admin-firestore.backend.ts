@@ -152,6 +152,24 @@ function updateDocument(
   return ref.update(field, value, ...more);
 }
 
+/**
+ * Admin `set()` arguments for `replaceFields`: a write limited to `fields`,
+ * where a listed field without a value is deleted. `FieldPath` keeps a field
+ * name with a dot in it literal.
+ */
+function replaceFieldsArguments(
+  data: Record<string, unknown>,
+  fields: readonly string[],
+): [Record<string, unknown>, { mergeFields: FieldPath[] }] {
+  const next: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = data[field];
+    next[field] =
+      value === undefined ? FieldValue.delete() : serialiseValue(value);
+  }
+  return [next, { mergeFields: fields.map((field) => new FieldPath(field)) }];
+}
+
 function normalise(
   data: DocumentData | undefined,
   documentId: string,
@@ -234,6 +252,19 @@ class AdminFirestoreTransactionHandle implements FirestoreTransactionHandle {
       return;
     }
     this.transaction.set(ref, serialise(data), { merge });
+  }
+
+  async replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
+  ): Promise<void> {
+    this.writes.recordWrite();
+    this.transaction.set(
+      this.db.collection(collection).doc(documentId),
+      ...replaceFieldsArguments(data, fields),
+    );
   }
 
   async delete(
@@ -365,9 +396,35 @@ function buildCollectionQuery(
   return query;
 }
 
+/** Options for {@link AdminFirestoreBackend}. */
+export interface AdminFirestoreBackendOptions {
+  /** A named Firestore database; omit for the project's default one. */
+  readonly databaseId?: string;
+}
+
+const DEFAULT_DATABASE_ID = '(default)';
+
 export class AdminFirestoreBackend implements FirestoreBackend {
+  private readonly databaseId: string | undefined;
+
+  constructor(options: AdminFirestoreBackendOptions = {}) {
+    this.databaseId = options.databaseId;
+  }
+
+  /**
+   * `<project>/<database>`. The app name stands in for the project when the
+   * app was initialized without a `projectId` option.
+   */
+  get identity(): string {
+    const app = getApp();
+    const project = app.options.projectId ?? app.name;
+    return `${project}/${this.databaseId ?? DEFAULT_DATABASE_ID}`;
+  }
+
   private db() {
-    return getFirestore(getApp());
+    return this.databaseId === undefined
+      ? getFirestore(getApp())
+      : getFirestore(getApp(), this.databaseId);
   }
 
   async get(
@@ -430,6 +487,18 @@ export class AdminFirestoreBackend implements FirestoreBackend {
       }
       throw error;
     }
+  }
+
+  async replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
+  ): Promise<void> {
+    await this.db()
+      .collection(collection)
+      .doc(documentId)
+      .set(...replaceFieldsArguments(data, fields));
   }
 
   async delete(

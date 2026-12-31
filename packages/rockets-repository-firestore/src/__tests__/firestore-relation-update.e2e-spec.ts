@@ -18,11 +18,13 @@ import { z } from 'zod';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { defineFirestoreRepository } from '../integration/define-firestore-repository';
+import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
 
 class RelationAuthorEntity {
   id!: string;
   name!: string;
 }
+defineFirestoreEntity(RelationAuthorEntity, { columns: ['id', 'name'] });
 
 class RelationNoteEntity {
   id!: string;
@@ -30,6 +32,9 @@ class RelationNoteEntity {
   authorId!: string;
   author?: RelationAuthorEntity;
 }
+defineFirestoreEntity(RelationNoteEntity, {
+  columns: ['id', 'body', 'authorId'],
+});
 
 const authorResponseSchema = withOpenApi(
   z.object({ id: z.string(), name: z.string() }),

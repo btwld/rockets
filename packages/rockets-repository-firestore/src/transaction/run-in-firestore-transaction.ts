@@ -31,7 +31,7 @@ export async function runInFirestoreTransaction<T>(
 ): Promise<T> {
   const ambientOwner = getAmbientFirestoreTransactionOwner();
   if (ambientOwner !== undefined) {
-    if (ambientOwner !== backend) {
+    if (ambientOwner.identity !== backend.identity) {
       throw new FirestoreTransactionBackendMismatchException();
     }
     return fn();
