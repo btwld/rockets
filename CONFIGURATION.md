@@ -429,6 +429,10 @@ parent's own routes. That also makes three-level nesting behave: a
 grandchild's guard replays the middle resource's `PathScopeHook`, which
 needs `params[:parentId]` to bind the middle row to ITS parent.
 
+It also carries the actor and, when the app sets `rowScope`, the row scope
+(§5b), so an owner- or tenant-scoped parent hook decides here from the same
+values it sees on the parent's own routes.
+
 The parent's primary param is bound by NAME, taken from the parent's own
 `request.params` (default `id`) — a resource that declares a different
 primary still sees its hooks fire.
@@ -688,14 +692,18 @@ never an unfiltered query. This is the fail-open gap #69 exists to close:
 "no actor / no resolved scope → empty set, never a full dump."
 
 ```ts
-import { TenantScopeHook, TenantStampHook } from '@concepta/rockets-core';
+import {
+  TenantScopeHook,
+  TenantStampHook,
+  type TenantIdsResolver,
+} from '@concepta/rockets-core';
+
+const sheltersFor: TenantIdsResolver = ({ scope }) =>
+  Array.isArray(scope.shelterIds) ? scope.shelterIds : []; // [] → no rows
 
 // One scope object, given to BOTH hooks. A read-side and a write-side
 // resolver that disagree is the bug this pairing exists to prevent.
-const shelterScope = {
-  tenantKey: 'shelterId' as const,
-  resolve: (actor) => shelterIdsFor(actor), // [] when the actor owns none
-};
+const shelterScope = { tenantKey: 'shelterId', resolve: sheltersFor } as const;
 
 defineResource({
   entity: PetEntity,
@@ -705,6 +713,33 @@ defineResource({
   ],
 });
 ```
+
+### Where `scope` comes from
+
+`resolve` receives `{ scope, actor }`. `scope` is the request's row scope,
+mapped from the authenticated user by the `rowScope` module option;
+`actor` is there for a membership lookup by user id.
+
+```ts
+RocketsModule.forRoot({
+  // ...
+  rowScope: (user) => ({ shelterIds: user.claims?.shelters }),
+});
+```
+
+- Core attaches the result as upstream's `RowScopeCtx`, immutable, on every
+  request — `{}` when nobody is authenticated, so nothing later in the
+  request can supply one. Other hooks read it with `getRowScope(ctx)`.
+- `PathScopeGuard` builds the same row scope for its parent lookup, because
+  guards run before interceptors. The mapping therefore runs twice on a
+  sub-resource route whose parent has hooks: keep it cheap and pure.
+- Without `rowScope`, core attaches nothing and `scope` is `{}`. An app may
+  attach its own `RowScopeCtx` from an interceptor instead, and `scope`
+  carries that. Setting both fails every request. The guard cannot see an
+  overlay attached by an interceptor, so with your own overlay the
+  sub-resources of a tenant-scoped parent answer `404`.
+
+### What it covers
 
 Coverage: `list` (`beforeFindAndCount`), `read`/`update`/`delete`
 (`beforeFindOne`), and the `find` / `count` contract methods a service

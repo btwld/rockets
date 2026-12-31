@@ -34,14 +34,16 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { Actor } from '../domain/interfaces/actor.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
 import { RocketsCoreExceptionsFilter } from '../infrastructure/filters/exceptions.filter';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
 import { defineResource } from '../infrastructure/resource/define-resource';
-import { TenantScopeHook } from '../infrastructure/hooks/tenant-scope.hook';
+import {
+  TenantScopeHook,
+  type TenantIdsResolverInput,
+} from '../infrastructure/hooks/tenant-scope.hook';
 import { TenantStampHook } from '../infrastructure/hooks/tenant-stamp.hook';
 
 @Entity('tenant_stamp_loose')
@@ -92,7 +94,7 @@ const SHELTER_MEMBERSHIP: Readonly<Record<string, readonly string[]>> = {
 
 const shelterScope = {
   tenantKey: 'shelterId' as const,
-  resolve: (actor: Actor): readonly string[] =>
+  resolve: ({ actor }: TenantIdsResolverInput): readonly string[] =>
     SHELTER_MEMBERSHIP[actor.id] ?? [],
 };
 

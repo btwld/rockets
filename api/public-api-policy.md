@@ -98,6 +98,20 @@ consumer-migration obligations below apply from 1.0 onward.
   `type: 'sqlite'` with `type: 'better-sqlite3'`. The current line still runs
   `sqlite3`; the next one refuses it. No exported name or signature changes.
 
+- Tenant claims move from the actor to upstream's row scope.
+  `RocketsActorOptions` and `Actor.metadata` are removed without an alias, and
+  the `rowScope` option (`RocketsRowScopeResolver`) replaces
+  `actor: { metadata }` on both modules: upstream's actor has no `metadata`,
+  and `RowScopeCtx` exists for these values. `TenantIdsResolver` takes one
+  object, `{ scope, actor }` (`TenantIdsResolverInput`), so
+  `resolve: (actor) => …` must become `resolve: ({ scope, actor }) => …`.
+  Check resolvers that TypeScript does not: one left unchanged reads
+  `actor.id` as `undefined`, and a lookup by it can return every tenant.
+  Core also exports `getRowScope`, which replaces `getActor(ctx)?.metadata` in
+  a hand-written hook, and re-exports `RowScopeCtx` for apps and jobs that
+  attach it themselves. All of these stay core-only; `@concepta/rockets` does
+  not widen. The steps are in the root `CHANGELOG.md`.
+
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,
   `whitelistedFromDto`, `compileDtoClass` / `namedZodDto`, `MeController`, the

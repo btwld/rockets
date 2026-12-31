@@ -19,16 +19,17 @@ import { CrudCtx, type CrudContextInterface } from '@concepta/nestjs-crud';
 import {
   RepoHook,
   RepositoryInterface,
+  RowScopeCtx,
   Where,
 } from '@concepta/nestjs-repository';
 import type { AuthorizedUser } from '../../domain/interfaces/auth-user.interface';
 import { InjectDynamicRepository } from '../../common';
+import { ActorCtx, buildUserActor } from '../interceptors/actor.overlay';
 import {
-  ActorCtx,
-  buildUserActor,
-  ROCKETS_ACTOR_METADATA_TOKEN,
-} from '../interceptors/actor.overlay';
-import type { RocketsActorOptions } from '../config/interfaces/rockets-actor-options.interface';
+  buildRowScope,
+  ROCKETS_ROW_SCOPE_TOKEN,
+  type RocketsRowScopeResolver,
+} from '../interceptors/row-scope.overlay';
 
 interface RequestWithUserAndParams {
   user?: AuthorizedUser;
@@ -90,6 +91,10 @@ interface RequestWithUserAndParams {
  *   including the framework's own `PathScopeHook`, which is what scopes
  *   a grandchild's parent lookup to ITS parent.
  * - The actor overlay, so owner-scoped parent hooks resolve "who".
+ * - The row scope, when the app sets `rowScope`, so tenant-scoped parent
+ *   hooks see the same tenant ids the route's hooks will. A `RowScopeCtx`
+ *   the app attaches from its own interceptor does not exist yet when
+ *   guards run, so it is NOT here: a parent scoped by it answers `404`.
  * - **No transaction.** Nest runs guards ahead of interceptors, so no
  *   operation transaction exists yet. The parent lookup is a pre-check,
  *   never a participant. See `CONFIGURATION.md` §5 and issue #60.
@@ -118,12 +123,12 @@ export abstract class PathScopeGuard implements CanActivate {
   protected parentPrimaryParam = 'id';
   protected parentRepo!: RepositoryInterface<Record<string, unknown>>;
   /**
-   * `actor.metadata` from the module options. This guard runs before
-   * `ActorOverlay`, so it builds the actor for the parent lookup itself —
-   * through the same builder, so the parent's hooks see the actor the
-   * route's hooks will.
+   * `rowScope` from the module options. This guard runs before
+   * `RowScopeOverlay`, so it builds the row scope for the parent lookup
+   * itself — through the same builder, so the parent's hooks see the scope
+   * the route's hooks will.
    */
-  protected resolveActorMetadata: RocketsActorOptions['metadata'] = undefined;
+  protected resolveRowScope: RocketsRowScopeResolver | undefined = undefined;
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<RequestWithUserAndParams>();
@@ -210,7 +215,7 @@ export abstract class PathScopeGuard implements CanActivate {
 
   /**
    * Detached per-call context carrying the parent's hooks, the actor,
-   * and a CRUD context shaped like the parent's own read route.
+   * the row scope, and a CRUD context shaped like the parent's own read route.
    * Returns `undefined` when the parent declares no hooks so the
    * hook-free path keeps its previous (context-less) behaviour.
    */
@@ -233,9 +238,15 @@ export abstract class PathScopeGuard implements CanActivate {
     // request leaves it undeclared, which is the honest "no actor" —
     // `getActor()` would otherwise report a user with no id.
     if (user?.id !== undefined) {
+      host.defineOverlay(ActorCtx, buildUserActor(user));
+    }
+    // Same terms as `RowScopeOverlay`: only when the app sets `rowScope`,
+    // then always — empty without a user — and immutable.
+    if (this.resolveRowScope !== undefined) {
       host.defineOverlay(
-        ActorCtx,
-        buildUserActor(user, this.resolveActorMetadata),
+        RowScopeCtx,
+        buildRowScope(user, this.resolveRowScope),
+        { immutable: true },
       );
     }
 
@@ -311,10 +322,10 @@ function getPathScopeGuardSubclass(
 
     constructor(
       parentRepo: RepositoryInterface<Record<string, unknown>>,
-      resolveActorMetadata?: RocketsActorOptions['metadata'],
+      resolveRowScope?: RocketsRowScopeResolver,
     ) {
       super();
-      this.resolveActorMetadata = resolveActorMetadata;
+      this.resolveRowScope = resolveRowScope;
       this.parentParam = parentParam;
       this.parentEntityKey = parentEntityKey;
       this.ownerColumn = ownerColumn;
@@ -329,7 +340,7 @@ function getPathScopeGuardSubclass(
 
   const inject: ParameterDecorator = InjectDynamicRepository(parentEntityKey);
   inject(Subclass, undefined, 0);
-  Inject(ROCKETS_ACTOR_METADATA_TOKEN)(Subclass, undefined, 1);
+  Inject(ROCKETS_ROW_SCOPE_TOKEN)(Subclass, undefined, 1);
   Optional()(Subclass, undefined, 1);
   Injectable()(Subclass);
 

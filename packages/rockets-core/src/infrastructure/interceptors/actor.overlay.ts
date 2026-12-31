@@ -1,4 +1,4 @@
-import { ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
+import { ExecutionContext, Injectable } from '@nestjs/common';
 import {
   ContextOverlayInterceptor,
   getAppContext,
@@ -6,26 +6,16 @@ import {
 } from '@concepta/nestjs-core';
 import type { Actor } from '../../domain/interfaces/actor.interface';
 import type { AuthorizedUser } from '../../domain/interfaces/auth-user.interface';
-import type { RocketsActorOptions } from '../config/interfaces/rockets-actor-options.interface';
 
 export const ActorCtx = new OverlayRef<'withActor', Actor>('withActor');
-
-/** Carries `RocketsActorOptions.metadata`; registered only when the app sets it. */
-export const ROCKETS_ACTOR_METADATA_TOKEN = Symbol('ROCKETS_ACTOR_METADATA');
 
 /**
  * The actor for an authenticated user, built one way wherever it is needed:
  * `ActorOverlay` below, and `PathScopeGuard`, which runs before interceptors
  * and so cannot read the overlay.
  */
-export function buildUserActor(
-  user: AuthorizedUser,
-  resolveMetadata: RocketsActorOptions['metadata'],
-): Actor {
-  const metadata = resolveMetadata?.(user);
-  return metadata === undefined
-    ? { id: user.id, type: 'user' }
-    : { id: user.id, type: 'user', metadata };
+export function buildUserActor(user: AuthorizedUser): Actor {
+  return { id: user.id, type: 'user' };
 }
 
 /**
@@ -38,28 +28,19 @@ export function buildUserActor(
  * in-process background job, or a CLI command — provided the entry point
  * defines the overlay. For HTTP, this interceptor handles it automatically.
  *
- * The actor carries only the user id unless the app sets
- * `actor.metadata` in the module options, which copies the data it returns
- * (tenant ids from token claims, typically) into `Actor.metadata`.
+ * The actor carries only the user id. Values rows are scoped by (tenant ids
+ * from token claims, typically) travel separately, in `RowScopeCtx` — see
+ * the `rowScope` module option.
  */
 @Injectable()
 export class ActorOverlay extends ContextOverlayInterceptor {
   readonly ref = ActorCtx;
-
-  constructor(
-    @Optional()
-    @Inject(ROCKETS_ACTOR_METADATA_TOKEN)
-    private readonly resolveMetadata?: RocketsActorOptions['metadata'],
-  ) {
-    super();
-  }
 
   attach(context: ExecutionContext): void {
     const req = context.switchToHttp().getRequest<{ user?: AuthorizedUser }>();
     const user = req?.user;
     if (!user?.id) return;
 
-    const actor = buildUserActor(user, this.resolveMetadata);
-    getAppContext(req).defineOverlay(this.ref, actor);
+    getAppContext(req).defineOverlay(this.ref, buildUserActor(user));
   }
 }

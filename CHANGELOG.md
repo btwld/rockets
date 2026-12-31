@@ -27,6 +27,32 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   application code changes. CI runs on 22.14.0, 24 and 26, `build-gate`
   reports the result of the whole matrix as one check, and
   `release:packages` fails when a package's floor differs from the root's.
+- **Breaking: tenant claims travel in the row scope, not on the actor.** The
+  `rowScope` option on `RocketsCoreModule` / `RocketsModule` replaces
+  `actor: { metadata }`. It maps the authenticated user to flat values, and
+  core attaches them to every request as upstream's `RowScopeCtx`: immutable,
+  and `{}` when nobody is authenticated. `Actor.metadata` and
+  `RocketsActorOptions` are removed; the actor is `{ id, type }`.
+  `TenantScopeHook` and `TenantStampHook` now call `resolve({ scope, actor })`
+  instead of `resolve(actor)`. Still fail-closed: no actor means no rows. To
+  migrate:
+
+  - `actor: { metadata: (user) => ({ dealerIds: … }) }` becomes
+    `rowScope: (user) => ({ dealerIds: … })`. An option left as `actor` is a
+    type error; where types are not checked it is ignored, and tenant-scoped
+    lists come back empty.
+  - `resolve: (actor) => ids(actor.metadata?.dealerIds)` becomes
+    `resolve: ({ scope }) => ids(scope.dealerIds)`. A membership lookup by
+    user id becomes `resolve: ({ actor }) => …`. Change every resolver, and
+    check the ones TypeScript does not (plain JavaScript, `any`). Left as
+    `(actor) => …`, one that reads `actor.id` gets `undefined`, and a lookup
+    by an undefined id can match every membership and return every tenant.
+  - `getActor(ctx)?.metadata?.dealerId` in your own hooks becomes
+    `getRowScope(ctx).dealerId`, from `@concepta/rockets-core`.
+  - A job or CLI entry point that set `metadata` on its own actor defines
+    `RowScopeCtx` on its context instead.
+  - An app that already attaches its own `RowScopeCtx` keeps working as long
+    as it does not set `rowScope`. With both, every request fails.
 - **SQLite examples, docs and tests run on `better-sqlite3` 12.** This line
   still runs `sqlite3`; the next Concepta line accepts only `better-sqlite3`.
   To prepare, replace the `sqlite3` package with `better-sqlite3@12` and

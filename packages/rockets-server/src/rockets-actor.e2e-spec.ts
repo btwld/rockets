@@ -1,10 +1,10 @@
 /**
- * `actor` forwarded through `RocketsModule` (#119).
+ * `rowScope` forwarded through `RocketsModule` (#119).
  *
  * Apps composed through this module never call `RocketsCoreModule.forRoot`
  * themselves, so an option core accepts but this module drops would be
- * silently unusable here. The probe route returns the request's actor as
- * the core overlay published it.
+ * silently unusable here. The probe route returns the request's actor and
+ * row scope as the core overlays published them.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { Controller, Get, INestApplication, Req } from '@nestjs/common';
@@ -12,9 +12,11 @@ import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import {
   ActorCtx,
+  RowScopeCtx,
   getAppContext,
+  getRowScope,
   type Actor,
-  type RocketsActorOptions,
+  type RocketsRowScopeResolver,
 } from '@concepta/rockets-core';
 import request from 'supertest';
 
@@ -25,14 +27,22 @@ import { userMetadataConfigFixture } from './__fixtures__/schemas/user-metadata.
 import { RocketsModule } from './rockets.module';
 import { e2eAuthBootstrap } from './__fixtures__/providers/e2e-auth-bootstrap.fixture';
 
+interface ProbeResult {
+  readonly actor: Actor | null;
+  readonly rowScope: Readonly<Record<string, unknown>> | null;
+}
+
 @ApiTags('actor-probe')
 @Controller('actor-probe')
 class ActorProbeController {
   @Get()
   @ApiOkResponse({ description: 'probe' })
-  read(@Req() req: object): Actor | null {
+  read(@Req() req: object): ProbeResult {
     const ctx = getAppContext(req);
-    return ctx.supports(ActorCtx) ? ctx.with(ActorCtx) : null;
+    return {
+      actor: ctx.supports(ActorCtx) ? ctx.with(ActorCtx) : null,
+      rowScope: ctx.supports(RowScopeCtx) ? getRowScope(ctx) : null,
+    };
   }
 }
 
@@ -43,11 +53,11 @@ const baseOptions: RocketsOptions = {
   repository: E2eFakeRepositoryModule,
 };
 
-const rolesMetadata: RocketsActorOptions = {
-  metadata: (user) => ({ roles: user.claims?.roles }),
-};
+const rolesScope: RocketsRowScopeResolver = (user) => ({
+  roles: user.claims?.roles,
+});
 
-describe('RocketsModule actor (e2e)', () => {
+describe('RocketsModule rowScope (e2e)', () => {
   let app: INestApplication;
 
   afterEach(async () => {
@@ -66,8 +76,8 @@ describe('RocketsModule actor (e2e)', () => {
     await app.init();
   }
 
-  it('copies the mapped user data into the actor', async () => {
-    await boot({ ...baseOptions, actor: rolesMetadata });
+  it('publishes the mapped user data as the row scope, not on the actor', async () => {
+    await boot({ ...baseOptions, rowScope: rolesScope });
 
     const res = await request(app.getHttpServer())
       .get('/actor-probe')
@@ -75,13 +85,12 @@ describe('RocketsModule actor (e2e)', () => {
       .expect(200);
 
     expect(res.body).toEqual({
-      id: 'serverauth-user-1',
-      type: 'user',
-      metadata: { roles: ['admin'] },
+      actor: { id: 'serverauth-user-1', type: 'user' },
+      rowScope: { roles: ['admin'] },
     });
   });
 
-  it('leaves the actor with only the id when the option is omitted', async () => {
+  it('publishes the actor alone when the option is omitted', async () => {
     await boot(baseOptions);
 
     const res = await request(app.getHttpServer())
@@ -89,6 +98,9 @@ describe('RocketsModule actor (e2e)', () => {
       .set('Authorization', 'Bearer valid-token')
       .expect(200);
 
-    expect(res.body).toEqual({ id: 'serverauth-user-1', type: 'user' });
+    expect(res.body).toEqual({
+      actor: { id: 'serverauth-user-1', type: 'user' },
+      rowScope: null,
+    });
   });
 });
