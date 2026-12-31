@@ -5,6 +5,25 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: Concepta `8.0.0-alpha.13`.** `@concepta/rockets-core` peers on
+  exactly that version of `@concepta/nestjs-core` and
+  `@concepta/nestjs-repository`, so move both with it. The type changes are in
+  `api/public-api-policy.md`.
+- **Breaking: an empty filter matches no rows.** `Where.or()` with no
+  arguments, a hand-built compound with no conditions and `Where.never()`
+  return nothing, alone or next to another predicate, on SQL and Firestore.
+  Code that relied on an empty `or()` meaning "no filter" must leave the
+  clause out. Custom adapters: see `CONFIGURATION.md` §8.
+- **Breaking: the `typeorm` peer of `@concepta/rockets-repository-typeorm` is
+  `^0.3.31 || ~1.0.0`** (was `^0.3.0`).
+
+### Fixed
+
+- `FirestoreRepository.updateWithPrecondition` now applies the same write
+  scope, key check and soft-delete guard as `update`.
+
 ## [0.1.0-alpha.4] - 2026-12-29
 
 Ships everything merged after `0.1.0-alpha.3`: three security fixes

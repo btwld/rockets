@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** the required peers `@concepta/nestjs-core` and
+  `@concepta/nestjs-repository` are `8.0.0-alpha.13`.
+- **Breaking:** an empty filter (`Where.or()` with no arguments, a compound
+  with no conditions, `Where.never()`) matches no rows. Leave the clause out
+  when you mean "no filter".
+
 ## 0.1.0-alpha.4 - 2026-12-29
 
 ### Security
