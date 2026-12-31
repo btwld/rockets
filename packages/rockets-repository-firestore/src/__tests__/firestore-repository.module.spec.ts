@@ -646,6 +646,7 @@ describe(FirestoreRepositoryModule.name, () => {
     class RelatedSourceEntity {
       id!: string;
       targetId!: string;
+      target?: OverriddenTargetEntity;
     }
     defineFirestoreEntity(OverriddenTargetEntity, {
       columns: ['id', 'archivedAt'],

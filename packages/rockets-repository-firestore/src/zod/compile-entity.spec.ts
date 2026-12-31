@@ -147,17 +147,24 @@ describe('Firestore entity columns', () => {
     const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     try {
       const columns = ['id', 'dateRemoved'];
-      buildFirestoreEntityMetadata(LegacyEntity, 'legacy', { columns });
+      buildFirestoreEntityMetadata(
+        LegacyEntity,
+        'legacy',
+        { columns },
+        'project/db',
+      );
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('"LegacyEntity" stores "dateRemoved"'),
         'FirestoreRepository',
       );
 
       warn.mockClear();
-      buildFirestoreEntityMetadata(LegacyEntity, 'legacy', {
-        columns,
-        softDeleteField: 'dateRemoved',
-      });
+      buildFirestoreEntityMetadata(
+        LegacyEntity,
+        'legacy',
+        { columns, softDeleteField: 'dateRemoved' },
+        'project/db',
+      );
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();

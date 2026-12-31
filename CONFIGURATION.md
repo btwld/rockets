@@ -1294,20 +1294,13 @@ Two things the generated contract does not say, and clients need told:
   is a `400`. Set the flag only on a resource whose schema declares a
   version.
 
-**SQLite:** when two writes to one versioned row have both read it before
-either commits, one answers `200` and the other `409`
-(`OPTIMISTIC_LOCK_CONFLICT`); on two different rows both answer `200`.
-TypeORM's SQLite drivers share one connection, and Concepta
-queues the guarded transactions on it (since `8.0.0-alpha.13`; before that
-the second write was a `500`). Measured on `examples/sample-server` with
-`better-sqlite3` 12.11.1: 60 of 60 overlapping pairs on one row, with and
-without `If-Match`, and 30 of 30 on two rows. The version rose once per
-`200`, so no write was lost.
-
-`better-sqlite3` runs each query synchronously, so two requests sent together
-normally run one after the other instead of overlapping. Without `If-Match`
-both then answer `200`, because the second read the first one's commit. Send
-the header when a client must not overwrite a version it has not seen.
+**SQLite:** TypeORM's SQLite drivers share one connection, and Concepta queues
+transactions on it. Generated writes on a versioned row are transactional, so
+two that arrive together run one after the other. With the same `If-Match`,
+one answers `200` and the other `409` (`OPTIMISTIC_LOCK_CONFLICT`). Without
+the header both answer `200`, because the second read the first one's commit,
+and the version rises twice. Send the header when a client must not overwrite
+a version it has not seen.
 
 **Versioned writes are transactional by default.** When the entity has a
 version column (`f.version()` in a zod schema, or `@VersionColumn()` on a

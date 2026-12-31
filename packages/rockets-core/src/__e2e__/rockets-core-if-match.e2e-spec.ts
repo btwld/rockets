@@ -220,34 +220,45 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
     expect(after.body.version).toBe(Number(row.version) + 1);
   });
 
-  // Both requests are inside the app before either reads the row, so this
-  // is a real overlap and not two writes in a row. Neither sends `If-Match`:
-  // with the header a write that ran second would be refused too, and the
-  // test would pass with no overlap at all. The loser must be a version
-  // conflict: until `@concepta/nestjs-repository` 8.0.0-alpha.13
-  // queued transactions on a shared connection it was a 500.
-  it('lets one of two overlapping writes win and refuses the other', async () => {
+  // Both requests are inside the app before either reads the row. The
+  // operations are transactional, and SQLite has one connection, so the
+  // second one starts after the first commits. The Postgres suite covers
+  // two transactions open at once.
+  async function overlappingWrites(headers: Record<string, string>) {
     const row = await create('if-match-widgets');
     const write = (name: string) =>
       request(app.getHttpServer())
         .patch(`/if-match-widgets/${row.id}`)
         .set('Authorization', 'Bearer u1')
         .set('X-Overlap', '1')
+        .set(headers)
         .send({ name });
-
     const responses = await Promise.all([write('a'), write('b')]);
-
-    const won = responses.filter((res) => res.status === 200);
-    const lost = responses.filter((res) => res.status === 409);
-    expect([won.length, lost.length]).toEqual([1, 1]);
-    expect(lost[0].body.errorCode).toBe('OPTIMISTIC_LOCK_CONFLICT');
-
     const after = await request(app.getHttpServer())
       .get(`/if-match-widgets/${row.id}`)
       .set('Authorization', 'Bearer u1')
       .expect(200);
+    return {
+      won: responses.filter((res) => res.status === 200),
+      lost: responses.filter((res) => res.status === 409),
+      versions: Number(after.body.version) - Number(row.version),
+      after,
+    };
+  }
+
+  it('refuses the second of two overlapping writes that name one version', async () => {
+    const { won, lost, versions, after } = await overlappingWrites({
+      'If-Match': '"1"',
+    });
+    expect([won.length, lost.length, versions]).toEqual([1, 1, 1]);
+    expect(lost[0].body.errorCode).toBe('OPTIMISTIC_LOCK_CONFLICT');
     expect(after.body.name).toBe(won[0].body.name);
-    expect(after.body.version).toBe(Number(row.version) + 1);
+  });
+
+  it('applies two overlapping writes without a version one after the other', async () => {
+    const { won, versions } = await overlappingWrites({});
+    expect([won.length, versions]).toEqual([2, 2]);
+    expect(won.map((res) => Number(res.body.version)).sort()).toEqual([2, 3]);
   });
 
   // `requireVersion: true` — the header stops being optional.

@@ -129,9 +129,9 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 - `FirestoreRepository.updateWithPrecondition` now applies the same write
   scope, key check and soft-delete guard as `update`.
-- Two writes that both read a versioned row before either commits answer `200`
-  and `409` on SQLite, not `200` and `500`. The change came with Concepta
-  `8.0.0-alpha.13`; `CONFIGURATION.md` still described the old behaviour.
+- Two overlapping writes to one versioned row no longer answer `500` on SQLite.
+  They run one after the other: with the same `If-Match` one answers `200` and
+  the other `409`, and without it both answer `200`.
 
 ### Removed
 
