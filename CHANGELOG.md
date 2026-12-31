@@ -42,7 +42,9 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   Resources that join relations re-read update and replace results with
   those joins (one query, skipped on stores that cannot join),
   `reloadAfterCreate` reloads with the sub-resource's joins, and
-  `PathScopeGuard` gives a hooked parent its joins. A join reaches one
+  `PathScopeGuard` gives a hooked parent its joins. Without a create reload
+  (`reloadAfterCreate`, or `AfterCreateReloadHook.for(entity, joins)` on a
+  top-level resource) a create response leaves the relation out. A join reaches one
   level, so the sample's pet `tags` now load through `PetTagsLoadHook`,
   one query per read. `EntityHookBase.afterFindAndCount` now types the
   `[rows, total]` tuple the repository passes. To migrate, remove `eager`

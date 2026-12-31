@@ -2,11 +2,10 @@
  * Zod rows through the built compiler, like every zod suite here: the
  * compiler reads field meta from the built core, so the schemas must too.
  *
- * An exposed relation is in every response that documents it. Relations
- * are not eager: `expose: true` joins the relation on list and read, the
- * create reload and the update reload apply the same joins, and a
+ * Relations are not eager: `expose: true` joins the relation on list and
+ * read, the create reload and the update reload apply the same joins, and a
  * versioned update, whose repository re-reads the row without relations,
- * still answers with them.
+ * still answers with them. A create without the reload leaves them out.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -183,6 +182,13 @@ describe.each([false, true])(
         .send({ title: 'Earthsea', authorId })
         .expect(201);
       bookId = book.body.id;
+      // No create reload on the top-level resource, so no relations.
+      expect(book.body).toEqual({
+        id: bookId,
+        title: 'Earthsea',
+        version: 1,
+        authorId,
+      });
       const chapter = await send('post', `/books/${bookId}/chapters`)
         .send({ title: 'Warriors in the Mist', authorId })
         .expect(201);

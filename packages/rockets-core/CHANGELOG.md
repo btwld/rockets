@@ -49,7 +49,8 @@
     responses are not re-read and can still omit relations.
   - Reloads look the row up by its primary key columns, not only `id`.
   - `AfterCreateReloadHook.for(entity, joins?)` reloads with the joins;
-    `reloadAfterCreate` passes the sub-resource's own.
+    `reloadAfterCreate` passes the sub-resource's own. Without one of them a
+    create response leaves the relation out.
   - `PathScopeGuard` reads a hooked parent with the parent's joins, so
     its hooks see the same row the parent's read returns.
 

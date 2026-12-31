@@ -1106,19 +1106,20 @@ Rules worth knowing:
 Unsupported without `db.column`: arbitrary zod types (record, union, …).
 Many-to-many: junction sub-resource + two FKs — no `@ManyToMany`.
 
-Relations are never eager. `expose: true` implies `include: 'default'`:
-list and read join the relation, and `include: 'never'` with `expose` is
-rejected at definition time. The exposed target's entity must be
-registered (by a resource or a module resource), or the boot fails. A
-resource that joins relations re-reads its update and replace results
-with those joins, before its own hooks run, since a repository may answer
-a write with a row it re-read without relations. The re-read is skipped
-when the store cannot join, as on Firestore. Create does the same with
-`reloadAfterCreate` on a sub-resource; soft delete and restore responses
-are not re-read. A join reaches one
-level: a computed field that reads two relations deep, such as the pet's
-`tags` over `petTags[].tag`, needs a read hook that loads the second
-level in one query and forwards `ctx`.
+Relations are never eager. `expose: true` implies `include: 'default'`: list
+and read join the relation, and `include: 'never'` with `expose` is rejected
+at definition time. The exposed target's entity must be registered (by a
+resource or a module resource), or the boot fails. A resource that joins
+relations re-reads its update and replace results with those joins, before its
+own hooks run, since a repository may answer a write with a row it re-read
+without relations. The re-read is skipped when the store cannot join, as on
+Firestore. Create does not re-read by default, so its response leaves the
+relation out: set `reloadAfterCreate` on a sub-resource, or add
+`AfterCreateReloadHook.for(Entity, joins)` to a top-level resource's `hooks`.
+Soft delete and restore responses are not re-read. A join reaches one level: a
+computed field that reads two relations deep, such as the pet's `tags` over
+`petTags[].tag`, needs a read hook that loads the second level in one query
+and forwards `ctx`.
 
 #### Response exposure is opt-in (secrets are explicit)
 
