@@ -250,7 +250,11 @@ export interface ResourceOperationConfig {
   readonly path?: string | string[];
   /** Override the controller method name. */
   readonly methodName?: string;
-  /** Wrap this operation in a transaction. */
+  /**
+   * Wrap this operation in a transaction. Update, replace, delete and
+   * restore already run in one when the entity has a version column;
+   * `false` opts out.
+   */
   readonly transactional?: boolean;
   /**
    * Require an `If-Match` header naming a version on this route.

@@ -30,6 +30,8 @@ import type { RocketsEntityHookForResource } from '../../hooks/entity-hook';
 import type { InternalOperationOverride } from './internal-operation.types';
 import { DEFAULT_LIST_MAX_LIMIT } from './list-limit.constants';
 import { RejectIncludeDeletedInterceptor } from '../../interceptors/reject-include-deleted.interceptor';
+import { VersionedWriteTransactionInterceptor } from '../../interceptors/versioned-write-transaction.interceptor';
+import { PRECONDITION_OPERATIONS } from './precondition-operations.constants';
 
 type CrudDecorator = ReturnType<typeof applyDecorators>;
 
@@ -213,6 +215,16 @@ function buildOperationDecorators(args: {
   ) {
     decorators.push(
       applyDecorators(UseInterceptors(RejectIncludeDeletedInterceptor)),
+    );
+  }
+
+  // `transactional: true` already wraps the route; `false` opts out.
+  if (
+    PRECONDITION_OPERATIONS.has(args.op) &&
+    args.override.transactional === undefined
+  ) {
+    decorators.push(
+      applyDecorators(UseInterceptors(VersionedWriteTransactionInterceptor)),
     );
   }
 

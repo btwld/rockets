@@ -24,7 +24,9 @@
   - The actor is upstream's `{ kind: 'role', roles, userId }`. Removed:
     `ActorType`, `WithActor`, `ActorContext`, `ActorOverlay`. Added:
     `getActorUserId`, `userToActor`, `rocketsActorResolver`.
-  - Versioned writes are transactional by default.
+  - Generated writes on an entity with a version column, zod or hand-written
+    class, are transactional by default; `transactional: false` opts out.
+    Direct repository calls still open their own `TransactionScope`.
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 - **Breaking:** the `rowScope` option replaces `actor: { metadata }`, and

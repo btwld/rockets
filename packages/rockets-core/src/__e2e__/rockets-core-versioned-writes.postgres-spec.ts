@@ -38,6 +38,8 @@ import {
   PassthroughEntityHookBase,
 } from '../infrastructure/hooks/entity-hook';
 import { RocketsCoreModule } from '../rockets-core.module';
+import { defineResource } from '../infrastructure/resource/define-resource';
+import { Operation, withOpenApi } from '@concepta/nestjs-core';
 import { f, zodResource } from '../zod';
 import { createRendezvous } from '../__fixtures__/rendezvous.fixture';
 
@@ -128,12 +130,66 @@ const rowResource = zodResource({
   operations: ['read', 'create', 'update', 'replace', 'delete'],
 });
 
-describe('overlapping If-Match writes on Postgres', () => {
+/** The same shape, hand-written: only TypeORM knows about its version. */
+@Entity('pg_class_versioned_rows')
+class ClassVersionedRowEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) name!: string;
+  @VersionColumn() version!: number;
+}
+
+@EntityHook({ entity: ClassVersionedRowEntity })
+@Injectable()
+class HoldClassWritesHook extends PassthroughEntityHookBase<ClassVersionedRowEntity> {
+  override async beforeUpdate(payload: ClassVersionedRowEntity) {
+    await hold?.();
+    return payload;
+  }
+  override async beforeReplace(payload: ClassVersionedRowEntity) {
+    await hold?.();
+    return payload;
+  }
+  override async beforeDelete(payload: ClassVersionedRowEntity) {
+    await hold?.();
+    return payload;
+  }
+}
+
+const classInput = (name: string) =>
+  withOpenApi(z.object({ name: z.string() }), name);
+
+const classRowResource = defineResource<ClassVersionedRowEntity>({
+  entity: ClassVersionedRowEntity,
+  path: 'pg-class-versioned-rows',
+  tags: ['PgClassVersionedRows'],
+  hooks: [HoldClassWritesHook],
+  dto: {
+    response: withOpenApi(
+      z.object({ id: z.uuid(), name: z.string(), version: z.number() }),
+      'PgClassVersionedRowResponseDto',
+    ),
+    create: classInput('PgClassVersionedRowCreateDto'),
+    update: classInput('PgClassVersionedRowUpdateDto'),
+    replace: classInput('PgClassVersionedRowReplaceDto'),
+  },
+  operations: [
+    Operation.Read,
+    Operation.Create,
+    Operation.Update,
+    Operation.Replace,
+    Operation.Delete,
+  ],
+});
+
+describe.each([
+  ['a zod resource', 'pg-versioned-rows'],
+  ['a class-based resource', 'pg-class-versioned-rows'],
+])('overlapping If-Match writes on Postgres: %s', (_label, path) => {
   let app: INestApplication;
 
   const create = async () => {
     const res = await request(app.getHttpServer())
-      .post('/pg-versioned-rows')
+      .post(`/${path}`)
       .set('Authorization', 'Bearer u1')
       .send({ name: 'first' })
       .expect(201);
@@ -146,7 +202,7 @@ describe('overlapping If-Match writes on Postgres', () => {
     name: string,
   ) => {
     const req = request(app.getHttpServer())
-      [method](`/pg-versioned-rows/${row.id}`)
+      [method](`/${path}/${row.id}`)
       .set('Authorization', 'Bearer u1')
       .set('If-Match', `"${row.version}"`);
     return method === 'delete' ? req : req.send({ name });
@@ -154,7 +210,7 @@ describe('overlapping If-Match writes on Postgres', () => {
 
   const version = async (id: string) => {
     const res = await request(app.getHttpServer())
-      .get(`/pg-versioned-rows/${id}`)
+      .get(`/${path}/${id}`)
       .set('Authorization', 'Bearer u1')
       .expect(200);
     return res.body.version as number;
@@ -177,7 +233,7 @@ describe('overlapping If-Match writes on Postgres', () => {
             schema: SCHEMA,
             synchronize: true,
           }),
-          resources: [rowResource],
+          resources: [rowResource, classRowResource],
           global: true,
         }),
       ],
@@ -257,10 +313,13 @@ describe('overlapping If-Match writes on Postgres', () => {
   it('writes only to its own schema', async () => {
     const [tables, sentinel] = await sql([
       `SELECT table_name FROM information_schema.tables
-        WHERE table_schema = '${SCHEMA}'`,
+        WHERE table_schema = '${SCHEMA}' ORDER BY table_name`,
       `SELECT id FROM ${SENTINEL}`,
     ]);
-    expect(tables).toEqual([{ table_name: 'pg_versioned_rows' }]);
+    expect(tables).toEqual([
+      { table_name: 'pg_class_versioned_rows' },
+      { table_name: 'pg_versioned_rows' },
+    ]);
     expect(sentinel).toEqual([{ id: 1 }]);
   });
 });

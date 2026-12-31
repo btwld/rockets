@@ -73,7 +73,8 @@ consumer-migration obligations below apply from 1.0 onward.
     subpaths (`/sqlite`, `/postgres`, `/mysql`, `/mariadb`, `/oracle`,
     `/sqlserver`); the base entities (`AuditSqliteEntity`,
     `CommonPostgresEntity`, …) move from the main entry to their subpath.
-  - Versioned writes default to `transactional: true`.
+  - Generated writes on an entity with a version column default to a
+    transaction, for zod and class-based resources.
   - A federated identity entity needs a `userId` column.
   - Writes naming a property that is not a column answer `400`.
 

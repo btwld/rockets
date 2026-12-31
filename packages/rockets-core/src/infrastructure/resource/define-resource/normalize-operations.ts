@@ -16,15 +16,7 @@ import type {
 } from '../../../domain/interfaces/rockets-resource-definition.interface';
 import type { InternalOperationOverride } from './internal-operation.types';
 import { DEFAULT_LIST_MAX_LIMIT } from './list-limit.constants';
-
-/** The operations upstream reads an `If-Match` precondition on. */
-const PRECONDITION_OPERATIONS: ReadonlySet<ResourceOperationName> = new Set([
-  Operation.Update,
-  Operation.Replace,
-  Operation.Delete,
-  Operation.SoftDelete,
-  Operation.Restore,
-]);
+import { PRECONDITION_OPERATIONS } from './precondition-operations.constants';
 
 export function normalizeOperationsInput(
   resourceKey: string,

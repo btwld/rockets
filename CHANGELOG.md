@@ -43,7 +43,8 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
     hooks see the actor the configured `actorResolver` builds.
   - The actor is upstream's `{ kind: 'role', roles, userId }`. Replace
     `actor.id` with `getActorUserId(ctx)`.
-  - Versioned writes run in a transaction by default. Without it, two
+  - Generated writes on an entity with a version column, zod or
+    hand-written class, run in a transaction by default. Without it, two
     overlapping writes on Postgres both passed the version check and one
     update was lost; a new Postgres suite (`yarn test:postgres`, run in CI)
     pins one `200` and one `409`.

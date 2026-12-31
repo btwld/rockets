@@ -1301,11 +1301,13 @@ normally run one after the other instead of overlapping. Without `If-Match`
 both then answer `200`, because the second read the first one's commit. Send
 the header when a client must not overwrite a version it has not seen.
 
-**Versioned writes are transactional by default.** On a zod resource
-whose schema carries `f.version()`, `update`, `replace`, `delete` and
-`restore` run with `transactional: true`; so does any operation that sets
+**Versioned writes are transactional by default.** When the entity has a
+version column (`f.version()` in a zod schema, or `@VersionColumn()` on a
+hand-written class), the generated `update`, `replace`, `delete` and
+`restore` routes run in a transaction; so does any operation that sets
 `requireVersion`. An operation that sets `transactional: false` keeps
-it off.
+it off. This covers generated routes only: code that calls the repository
+itself opens its own scope with `TransactionScope.run`.
 The version check and the write then hold one row lock. Without it, two
 overlapping writes on a database with real concurrency (Postgres) both
 read the same version, both pass the check, and both answer `200`: one
