@@ -24,7 +24,8 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   `defineFirestoreEntity` for a hand-written class, or the new
   `@concepta/rockets-repository-firestore/zod` compiler for a zod resource.
   `defineFirestoreRepository({ databaseId })` opens a named database, and
-  `FIRESTORE_BACKEND` is removed. See the package CHANGELOG to migrate.
+  `FIRESTORE_BACKEND` is removed. `replace` keeps stored fields the entity
+  does not declare. See the package CHANGELOG to migrate.
 - **Breaking: Node `^22.14.0 || >=24.11.0` is the minimum.** Every package
   and the repository declare the same `engines.node` (it was `>=20.19.0`, and
   `>=20.19.0 <21 || >=22.12.0` in `@concepta/rockets-storage`). Node 20 is

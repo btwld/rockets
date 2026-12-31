@@ -104,6 +104,58 @@ describe('Firestore backend emulator parity', () => {
     expect(rows.map((row) => row.id)).toEqual(['null']);
   });
 
+  it('replaceFields replaces the listed fields and keeps the others', async () => {
+    const id = 'replace-fields';
+    const replacement = { id, title: 'new', profile: { bio: 'b' }, 'a.b': 2 };
+    const fields = ['id', 'title', 'profile', 'gone', 'a.b'];
+    for (const backend of backends) {
+      await backend.set(collection, id, {
+        id,
+        title: 'old',
+        profile: { name: 'n' },
+        gone: 1,
+        'a.b': 1,
+        a: { b: 'nested' },
+        legacy: { owner: 'billing' },
+      });
+      await backend.replaceFields(collection, id, replacement, fields);
+      const expected = {
+        ...replacement,
+        a: { b: 'nested' },
+        legacy: { owner: 'billing' },
+      };
+      expect(await backend.get(collection, id)).toEqual(expected);
+
+      // After another write in the same transaction, and on a new document.
+      await backend.runTransaction(async (tx) => {
+        await tx.set(collection, `${id}-other`, { id: `${id}-other` });
+        await tx.replaceFields(
+          collection,
+          id,
+          { ...replacement, title: 'tx' },
+          fields,
+        );
+        await tx.replaceFields(
+          collection,
+          `${id}-new`,
+          { ...replacement, id: `${id}-new` },
+          fields,
+        );
+      });
+      expect(await backend.get(collection, id)).toEqual({
+        ...expected,
+        title: 'tx',
+      });
+      expect(await backend.get(collection, `${id}-new`)).toEqual({
+        ...replacement,
+        id: `${id}-new`,
+      });
+      for (const written of [id, `${id}-other`, `${id}-new`]) {
+        await backend.delete(collection, written);
+      }
+    }
+  });
+
   it('excludes cross-type values from range comparisons', async () => {
     const rows = await compare({
       branch: {

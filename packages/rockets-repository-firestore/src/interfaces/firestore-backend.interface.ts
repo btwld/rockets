@@ -64,6 +64,18 @@ export interface FirestoreBackend {
     merge?: boolean,
     precondition?: FirestoreWritePrecondition,
   ): Promise<void>;
+  /**
+   * Write `data`, replacing each of `fields` as a whole: a listed field that
+   * `data` lacks is removed, and a stored field that is not listed stays.
+   * A missing document is created. Atomic, and reads nothing, so it is also
+   * allowed after other writes in a transaction.
+   */
+  replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
+  ): Promise<void>;
   delete(
     collection: string,
     documentId: string,

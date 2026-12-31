@@ -129,6 +129,8 @@ consumer-migration obligations below apply from 1.0 onward.
   `FIRESTORE_BACKEND` and the two soft-delete field constants are removed
   without aliases, since nothing guesses columns any more. `FirestoreBackend`
   gains a required `identity`, so a custom backend must name its database.
+  It and `FirestoreTransactionHandle` also gain a required `replaceFields`:
+  `replace` uses it to keep the stored fields an entity does not declare.
   `DefineFirestoreRepositoryOptions` and `AdminFirestoreBackend` take an
   optional `databaseId`, and `FirestoreRepositoryOptions` an optional
   `defaults`.

@@ -73,7 +73,13 @@ export interface FirestoreRepositoryUpdateOptions<
 
 type StoreClient = Pick<
   FirestoreBackend,
-  'get' | 'create' | 'set' | 'delete' | 'queryBranch' | 'countBranch'
+  | 'get'
+  | 'create'
+  | 'set'
+  | 'replaceFields'
+  | 'delete'
+  | 'queryBranch'
+  | 'countBranch'
 >;
 
 export class FirestoreRepository<
@@ -377,13 +383,18 @@ export class FirestoreRepository<
     return this.fromStore(stored, { fill: false });
   }
 
+  /**
+   * Replaces every declared field: one the payload omits is removed. Stored
+   * fields the entity does not declare are kept, because reads leave them
+   * out and the caller cannot know it would be deleting them.
+   */
   protected async doReplace(
     entity: Entity,
     data: DeepPartial<Entity>,
     options?: RepositoryUpdateOptions<Entity>,
   ): Promise<Entity> {
     const id = this.resolveId(entity);
-    // Replace overwrites the whole document (`merge: false`). Carry the
+    // Replace covers the soft-delete field as well. Carry the
     // soft-delete state from the loaded entity when present; otherwise read
     // the live document so a hand-built `{ id }` entity cannot invent `null`
     // over a soft-deleted row.
@@ -410,7 +421,13 @@ export class FirestoreRepository<
       await this.shouldMaterializeSoftDeleteOnReplace(client, id, payload);
 
     const stored = this.toStore(payload, { materializeSoftDeleteNull });
-    await client.set(this.options.collection, id, stored, false);
+    const fields = new Set([
+      ...this.metadata.columns.map((column) => column.name),
+      ...Object.keys(stored),
+    ]);
+    await client.replaceFields(this.options.collection, id, stored, [
+      ...fields,
+    ]);
     return this.fromStore(stored, { fill: true });
   }
 

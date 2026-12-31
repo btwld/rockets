@@ -31,6 +31,11 @@
 - **Breaking:** `FirestoreBackend` gains a readonly `identity` naming its
   database. Transaction keys and the adapter name follow it, so backends for
   the same database share a transaction and two databases never do.
+- **Breaking:** `replace` keeps stored fields the entity does not declare.
+  Reads leave those fields out, so replacing the whole document deleted data
+  the caller never saw. A declared field the payload omits is still removed.
+  `FirestoreBackend` and `FirestoreTransactionHandle` gain `replaceFields`,
+  which a custom backend must implement.
 
 ### Added
 

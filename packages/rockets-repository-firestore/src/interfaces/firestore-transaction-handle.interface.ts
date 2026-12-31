@@ -31,6 +31,16 @@ export interface FirestoreTransactionHandle {
     merge?: boolean,
     precondition?: FirestoreWritePrecondition,
   ): Promise<void>;
+  /**
+   * See `FirestoreBackend.replaceFields`. Reads nothing, so it is
+   * allowed after other writes in the attempt.
+   */
+  replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
+  ): Promise<void>;
   delete(
     collection: string,
     documentId: string,

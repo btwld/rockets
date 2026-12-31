@@ -297,7 +297,9 @@ defineFirestoreEntity(ReportEntity, {
 `id` is the document key and is added when left out. A class with no
 declaration fails the boot, and the error names both ways to fix it.
 Reads return exactly these fields: a field a document lacks reads as
-`null`, and a stored field that is not declared is left out.
+`null`, and a stored field that is not declared is left out. `replace`
+keeps those undeclared fields in the document and removes a declared field
+that the payload omits.
 
 ### Zod resources
 

@@ -26,6 +26,7 @@ import { firestoreValuesEqual } from '../repository/firestore-value';
 import {
   applyFirestoreUpdateLeaves,
   firestoreUpdateLeaves,
+  resolveFirestoreIncrement,
 } from '../utils/firestore-merge.util';
 
 type TimedCollectionStore = Map<string, StoredDocument>;
@@ -194,6 +195,33 @@ function setDocumentData(
         )
       : applyWriteData(current?.data, data, merge);
   return { ...next, id: documentId };
+}
+
+/** The stored document after a `replaceFields`. */
+function replaceDocumentFields(
+  current: StoredDocument | undefined,
+  documentId: string,
+  data: Record<string, unknown>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  const replaced = new Set(fields);
+  const kept = Object.fromEntries(
+    Object.entries(current?.data ?? {}).filter(([key]) => !replaced.has(key)),
+  );
+  // An increment applies to the stored value, as in Admin.
+  const written = applyWriteData(
+    undefined,
+    Object.fromEntries(
+      Object.entries(data)
+        .filter(([key]) => replaced.has(key))
+        .map(([key, value]) => [
+          key,
+          resolveFirestoreIncrement(value, current?.data[key]),
+        ]),
+    ),
+    false,
+  );
+  return { ...kept, ...written, id: documentId };
 }
 
 /**
@@ -421,6 +449,23 @@ class InMemoryFirestoreTransactionHandle implements FirestoreTransactionHandle {
     this.wrote = true;
   }
 
+  async replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
+  ): Promise<void> {
+    const store = collectionStore(this.stores, collection);
+    const current = store.get(documentId);
+    const next = replaceDocumentFields(current, documentId, data, fields);
+    this.writes.recordWrite();
+    store.set(documentId, {
+      data: next,
+      updateTime: nextUpdateTime(current, next, this.clock),
+    });
+    this.wrote = true;
+  }
+
   async delete(
     collection: string,
     documentId: string,
@@ -570,6 +615,22 @@ export class InMemoryFirestoreBackend implements FirestoreBackend {
     store.set(documentId, {
       data: applyWriteData(undefined, { ...data, id: documentId }, false),
       updateTime: this.clock.next(),
+    });
+    this.generation += 1;
+  }
+
+  async replaceFields(
+    collection: string,
+    documentId: string,
+    data: Record<string, unknown>,
+    fields: readonly string[],
+  ): Promise<void> {
+    const store = this.rootCollectionStore(collection);
+    const current = store.get(documentId);
+    const next = replaceDocumentFields(current, documentId, data, fields);
+    store.set(documentId, {
+      data: next,
+      updateTime: nextUpdateTime(current, next, this.clock),
     });
     this.generation += 1;
   }

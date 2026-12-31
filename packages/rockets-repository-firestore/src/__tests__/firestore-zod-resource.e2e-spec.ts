@@ -39,6 +39,7 @@ const memos = zodResource({
     read: true,
     create: true,
     update: true,
+    replace: true,
     delete: { soft: true },
     restore: true,
   },
@@ -57,7 +58,10 @@ describe('zod resource on Firestore (e2e)', () => {
   let app: INestApplication;
   const backend = new InMemoryFirestoreBackend();
 
-  const send = (method: 'get' | 'post' | 'patch' | 'delete', path: string) =>
+  const send = (
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+    path: string,
+  ) =>
     request(app.getHttpServer())[method](path).auth('u1', { type: 'bearer' });
 
   beforeAll(async () => {
@@ -124,6 +128,32 @@ describe('zod resource on Firestore (e2e)', () => {
       status: 'draft',
       dateDeleted: null,
     });
+  });
+
+  it('replace keeps stored fields the schema does not declare', async () => {
+    const id = '0b0f6a52-6a0c-4c7e-9d43-0f1f0a5f2c11';
+    await backend.create('zod_memos', id, {
+      id,
+      title: 'Before',
+      body: 'old body',
+      status: 'draft',
+      dateDeleted: null,
+      legacy: { owner: 'billing' },
+    });
+
+    const replaced = await send('put', `/memos/${id}`)
+      .send({ title: 'After' })
+      .expect(200);
+    expect(replaced.body).not.toHaveProperty('legacy');
+
+    const stored = await backend.get('zod_memos', id);
+    expect(stored).toMatchObject({
+      title: 'After',
+      dateDeleted: null,
+      legacy: { owner: 'billing' },
+    });
+    // A declared field the request omits is still replaced away.
+    expect(stored).not.toHaveProperty('body');
   });
 
   it('reads a field a document lacks as its default, or null', async () => {
