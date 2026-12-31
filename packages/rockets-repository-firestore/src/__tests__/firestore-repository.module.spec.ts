@@ -12,6 +12,7 @@ import type { RepositoryInterface } from '@concepta/nestjs-repository';
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
+import type { FirestoreRepository } from '../repository/firestore-repository';
 import { backfillSoftDeleteNull } from '../utils/backfill-soft-delete-null';
 import {
   defineFirestoreEntity,
@@ -637,6 +638,52 @@ describe(FirestoreRepositoryModule.name, () => {
 
   // alpha.16 checks every ordered field against the entity's columns
   // before the adapter sees the query, so a nested path is refused.
+  it("uses the target registration's soft-delete field in a relation", async () => {
+    class OverriddenTargetEntity {
+      id!: string;
+      archivedAt!: Date | null;
+    }
+    class RelatedSourceEntity {
+      id!: string;
+      targetId!: string;
+    }
+    defineFirestoreEntity(OverriddenTargetEntity, {
+      columns: ['id', 'archivedAt'],
+    });
+    defineFirestoreEntity(RelatedSourceEntity, {
+      columns: ['id', 'targetId'],
+      relations: {
+        target: { target: () => OverriddenTargetEntity, from: 'targetId' },
+      },
+    });
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ...firestoreRepositories(
+          [
+            {
+              key: 'overridden-target',
+              entity: OverriddenTargetEntity,
+              softDeleteField: 'archivedAt',
+            },
+            { key: 'related-source', entity: RelatedSourceEntity },
+          ],
+          { backend: new InMemoryFirestoreBackend() },
+        ),
+      ],
+    }).compile();
+
+    const metadataOf = (key: string) =>
+      moduleRef.get<FirestoreRepository<object>>(getDynamicRepositoryToken(key))
+        .metadata;
+    const { columns } = metadataOf('overridden-target');
+    expect(columns.find((column) => column.isRemoveDate)?.name).toBe(
+      'archivedAt',
+    );
+    expect(metadataOf('related-source').relations?.[0]?.targetColumns).toEqual(
+      columns,
+    );
+  });
+
   it('refuses to order by a nested field path', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [

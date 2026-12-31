@@ -129,9 +129,15 @@ function findRelationTarget(
   }
   const [row] = rows;
   if (row === undefined) return undefined;
+  const shape = getFirestoreEntityColumns(row.entity);
   return {
     collection: collectionOf(row),
-    shape: getFirestoreEntityColumns(row.entity),
+    // The row's own override wins here too, so a relation and the target's
+    // repository agree on which column marks a deleted document.
+    shape: {
+      ...shape,
+      softDeleteField: row.softDeleteField ?? shape.softDeleteField,
+    },
   };
 }
 
