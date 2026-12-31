@@ -7,7 +7,10 @@ import {
 } from '@concepta/nestjs-repository';
 import { PetEntity } from '../resources/pet/pet.schema';
 import type { Pet } from '../resources/pet/pet.schema';
-import { InjectDynamicRepository } from '@concepta/rockets-core';
+import {
+  InjectDynamicRepository,
+  withoutRowScope,
+} from '@concepta/rockets-core';
 
 export interface ListParams {
   readonly withDeleted: boolean;
@@ -23,8 +26,9 @@ export interface ListResult {
 }
 
 /**
- * Bypasses the per-user ownership scope used by the `/pets` CRUD. Only
- * the `AdminGuard`-gated controller calls this service. Mutating methods
+ * Reads pets of every owner: `withoutRowScope(ctx)` skips the row scope the
+ * pet resource states. Only the `AdminGuard`-gated controller calls this
+ * service. Mutating methods
  * wrap the find + write pair in `txScope.run` so the admin can't act on
  * a stale row after a concurrent change.
  */
@@ -44,7 +48,7 @@ export class AdminPetService {
       withDeleted: params.withDeleted,
       take: params.limit,
       skip: params.offset,
-      ctx,
+      ctx: withoutRowScope(ctx),
     });
     return { data, total, limit: params.limit, offset: params.offset };
   }
@@ -57,7 +61,7 @@ export class AdminPetService {
     const pet = await this.petRepo.findOne({
       where: Where.eq<Pet>('id', id),
       withDeleted,
-      ctx,
+      ctx: withoutRowScope(ctx),
     });
     if (!pet) throw new NotFoundException(`Pet ${id} not found`);
     return pet;
@@ -68,7 +72,7 @@ export class AdminPetService {
       const pet = await this.petRepo.findOne({
         where: Where.eq<Pet>('id', id),
         withDeleted: true,
-        ctx,
+        ctx: withoutRowScope(ctx),
       });
       if (!pet) throw new NotFoundException(`Pet ${id} not found`);
       return this.petRepo.restore(pet, { ctx });
@@ -80,7 +84,7 @@ export class AdminPetService {
       const pet = await this.petRepo.findOne({
         where: Where.eq<Pet>('id', id),
         withDeleted: true,
-        ctx,
+        ctx: withoutRowScope(ctx),
       });
       if (!pet) throw new NotFoundException(`Pet ${id} not found`);
       await this.petRepo.delete(pet, { ctx });

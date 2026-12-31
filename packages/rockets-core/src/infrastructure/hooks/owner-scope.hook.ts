@@ -5,6 +5,7 @@ import {
   Where,
 } from '@concepta/nestjs-repository';
 import { getActor, getActorUserId } from '../../utils/get-actor.helper';
+import { hasCaller, routeRunsHook } from '../row-scope/request-context';
 import {
   EntityHook,
   type EntityHookContext,
@@ -35,12 +36,15 @@ export const DEFAULT_OWNER_COLUMN = 'userId';
  * Create is NOT scoped here — pair with `OwnerStampHook` to stamp the
  * owner column on writes.
  *
- * ## No-op semantics
+ * ## No actor
  *
- * If the request has no actor, the hook returns options unchanged. The
- * upstream `AuthServerGuard` should have rejected unauthenticated
- * requests on protected routes, so reaching the hook without an actor
- * implies a public route that should not be owner-scoped.
+ * On a route of this entity the hook returns options unchanged: the
+ * `AuthServerGuard` rejects unauthenticated requests on protected routes,
+ * so the resource itself made that route public.
+ *
+ * On a route of another resource it matches no row. That route being
+ * public says nothing about these rows. A job, whose `ctx` belongs to no
+ * request, is not scoped.
  *
  * An actor with no user id — a system actor (`{ kind: 'system' }`), such
  * as a job or an integration — owns nothing, so the read matches no row.
@@ -137,7 +141,12 @@ export class OwnerScopeHook<
   private withOwnerFilter<
     T extends RepositoryFindOptions<E> | RepositoryFindOneOptions<E>,
   >(options: T, ctx?: EntityHookContext): T {
-    if (getActor(ctx) === undefined) return options;
+    if (
+      getActor(ctx) === undefined &&
+      (!hasCaller(ctx) || routeRunsHook(ctx, this.constructor))
+    ) {
+      return options;
+    }
     const userId = getActorUserId(ctx);
 
     const ownerClause =
@@ -193,7 +202,7 @@ function getOwnerScopeSubclass(
   // the subclass would fire on every entity in the same request scope
   // — including writes made by sibling hooks — and silently scope to
   // the wrong rows.
-  EntityHook({ entity })(ctor);
+  EntityHook({ entity, rowScope: true })(ctor);
   Injectable()(ctor);
 
   perEntity.set(column, ctor);

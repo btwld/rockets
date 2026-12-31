@@ -121,6 +121,9 @@ export {
   getRowScope,
 } from './utils/get-actor.helper';
 
+// Skips the row scope of the entities a call reaches.
+export { withoutRowScope } from './infrastructure/row-scope/request-context';
+
 // Row scope — the values rows are filtered by, mapped from the
 // authenticated user by the `rowScope` module option.
 export type { RocketsRowScopeResolver } from './infrastructure/interceptors/row-scope.overlay';
@@ -404,6 +407,7 @@ export type {
   CrudCommandInterface,
   CrudQueryInterface,
   ErrorDetails,
+  EntityRelation,
   RocketsRepositoryAdapterInterface,
   SchemaEntityCompiler,
   SchemaEntityCompilerOptions,

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ManyToOne } from 'typeorm';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { TypeOrmSqliteRepositoryModule } from '@concepta/nestjs-repository-typeorm/sqlite';
 import { TypeOrmPostgresRepositoryModule } from '@concepta/nestjs-repository-typeorm/postgres';
@@ -68,6 +69,33 @@ describe('defineTypeOrmRepository', () => {
         entity: TypeOrmRepositorySpecEntity,
         dataSource: 'audit',
       },
+    ]);
+  });
+
+  it('lists the relations an entity declares, inherited ones included', () => {
+    class SpecTarget {
+      id!: string;
+    }
+    class SpecUnregistered {
+      id!: string;
+    }
+    class SpecBase {
+      byThunk!: SpecTarget;
+    }
+    class SpecSource extends SpecBase {
+      byName!: SpecTarget;
+      other!: SpecUnregistered;
+    }
+    ManyToOne(() => SpecTarget)(SpecBase.prototype, 'byThunk');
+    ManyToOne('SpecTarget')(SpecSource.prototype, 'byName');
+    ManyToOne(() => SpecUnregistered)(SpecSource.prototype, 'other');
+
+    const adapter = defineTypeOrmRepository({ type: 'postgres' });
+    const relations = adapter.relationsOf(SpecSource, [SpecSource, SpecTarget]);
+
+    expect(relations).toEqual([
+      { name: 'byThunk', target: SpecTarget },
+      { name: 'byName', target: SpecTarget },
     ]);
   });
 

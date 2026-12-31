@@ -1,6 +1,5 @@
 import { Injectable, PlainLiteralObject } from '@nestjs/common';
 import {
-  type RepositoryFindOneOptions,
   type RepositoryFindOptions,
   type RepositoryInterface,
   Where,
@@ -24,6 +23,10 @@ import { InjectDynamicRepository } from '@concepta/rockets-core';
  * user's appointment ids, then restricting reminder queries to
  * `appointmentId IN (...)`.
  *
+ * `rowScope: true` makes the `beforeFind` filter the reminder's row scope:
+ * every read of a reminder applies it, the `reminders` relation of an
+ * appointment included.
+ *
  * Performance trade-off: one extra round-trip per read. Acceptable for
  * a sample and for apps where appointment cardinality per user stays
  * bounded. For very large users, denormalize `userId` onto the reminder
@@ -34,7 +37,7 @@ import { InjectDynamicRepository } from '@concepta/rockets-core';
  * is invariant in the row type — a `Reminder`-typed hook does not
  * satisfy the resource's `hooks` field.
  */
-@EntityHook({ entity: ReminderEntity })
+@EntityHook({ entity: ReminderEntity, rowScope: true })
 @Injectable()
 export class ReminderOwnerScopeHook extends PassthroughEntityHookBase<PlainLiteralObject> {
   constructor(
@@ -44,27 +47,13 @@ export class ReminderOwnerScopeHook extends PassthroughEntityHookBase<PlainLiter
     super();
   }
 
-  override async beforeFindAndCount(
+  override async beforeFind(
     options: RepositoryFindOptions<PlainLiteralObject>,
     ctx?: EntityHookContext,
   ): Promise<RepositoryFindOptions<PlainLiteralObject>> {
-    return this.applyScope(options, ctx);
-  }
-
-  override async beforeFindOne(
-    options: RepositoryFindOneOptions<PlainLiteralObject>,
-    ctx?: EntityHookContext,
-  ): Promise<RepositoryFindOneOptions<PlainLiteralObject>> {
-    return this.applyScope(options, ctx);
-  }
-
-  private async applyScope<
-    T extends
-      | RepositoryFindOptions<PlainLiteralObject>
-      | RepositoryFindOneOptions<PlainLiteralObject>,
-  >(options: T, ctx?: EntityHookContext): Promise<T> {
     const userId = getActorUserId(ctx);
-    if (!userId) return options;
+    // No user owns no reminders: match nothing rather than every row.
+    if (!userId) return { ...options, where: Where.never() };
 
     // `ctx` forwarded: the lookup joins the surrounding operation's
     // transaction and keeps entity hooks on (rule 16).

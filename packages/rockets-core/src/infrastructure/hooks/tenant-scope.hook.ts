@@ -190,6 +190,7 @@ export abstract class TenantScopeHook<
     // by sibling hooks — silently scoping the wrong table.
     EntityHook({
       entity,
+      rowScope: true,
       ...(options.entityKey ? { entityKey: options.entityKey } : {}),
     })(ctor);
     Injectable()(ctor);

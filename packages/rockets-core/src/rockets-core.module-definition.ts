@@ -53,6 +53,11 @@ import {
 import { SchemaValidatorConflictCheck } from './infrastructure/validation/schema-validator-conflict.check';
 import { UpsertUserMetadataHandler } from './application/commands/handlers/upsert-user-metadata.handler';
 import { GetUserMetadataHandler } from './application/queries/handlers/get-user-metadata.handler';
+import { RelationReferenceHook } from './infrastructure/hooks/relation-reference.hook';
+import {
+  SCOPED_RELATION_KEYS,
+  ScopedRelationsCheck,
+} from './infrastructure/row-scope/scoped-relations.check';
 import { SwaggerUiModule } from './common';
 import { buildAccessControlImport } from './infrastructure/access-control/build-access-control-import';
 
@@ -124,6 +129,34 @@ function definitionTransform(
   };
 }
 
+/** Provides what the repository registrations resolve from the container. */
+class RowScopeModule {
+  static register(
+    registrations: AppRegistrationPlan['entityRegistrations'],
+  ): DynamicModule {
+    const resolvers = registrations
+      .flatMap((entry) => entry.entities)
+      .flatMap(({ rowScope }) =>
+        rowScope?.access === 'scoped' ? [rowScope.resolver] : [],
+      );
+    return {
+      module: RowScopeModule,
+      providers: [
+        ...resolvers,
+        RelationReferenceHook,
+        ScopedRelationsCheck,
+        {
+          provide: SCOPED_RELATION_KEYS,
+          useValue: registrations.flatMap((entry) =>
+            entry.entities.map((row) => row.key),
+          ),
+        },
+      ],
+      exports: resolvers,
+    };
+  }
+}
+
 function createCoreImports(
   extras: RocketsCoreOptionsExtrasInterface,
   plan: AppRegistrationPlan,
@@ -144,7 +177,11 @@ function createCoreImports(
   // every repository it registers; `forFeature` makes each key injectable
   // through this global module.
   imports.push(
-    RepositoryModule.forRoot({ adapters: [...plan.entityRegistrations] }),
+    RepositoryModule.forRoot({
+      adapters: [...plan.entityRegistrations],
+      imports: [RowScopeModule.register(plan.entityRegistrations)],
+      ...(extras.federation ? { federation: extras.federation } : {}),
+    }),
   );
   const repositoryKeys = plan.entityRegistrations.flatMap((entry) =>
     entry.entities.map((row) => row.key),

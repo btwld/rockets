@@ -16,11 +16,12 @@ import { deriveEntityKey } from '../../common';
 import { InjectDynamicRepository } from '../../common';
 
 /**
- * The joins a single-row read can load on `repo` by joining: relations
- * its metadata declares that are not federated. A federated relation is
- * read by a second query, which a write response does not need and which
- * Firestore refuses after a write inside a transaction; a relation the
- * metadata does not declare would fail the read.
+ * The joins a write response reloads on `repo`: relations its metadata
+ * declares that are not federated, plus those federated because their
+ * target has a row scope, which the response must still carry. Any other
+ * federated relation is left out: Firestore refuses its second query after
+ * a write inside a transaction. A relation the metadata does not declare
+ * would fail the read.
  *
  * alpha.16 records federation on the repository's registration, not in
  * its metadata, so it is read from the bound `RepositoryAdapter` — the
@@ -30,12 +31,15 @@ export function loadableJoins<E extends PlainLiteralObject>(
   repo: RepositoryInterface<E>,
   joins: readonly JoinClause[],
 ): JoinClause[] {
-  const federated =
-    repo instanceof RepositoryAdapter ? repo.federatedRelations : undefined;
+  const adapter = repo instanceof RepositoryAdapter ? repo : undefined;
   const declared = new Set(
     (repo.metadata.relations ?? [])
       .map((relation) => relation.name)
-      .filter((name) => !federated?.has(name)),
+      .filter(
+        (name) =>
+          !adapter?.federatedRelations.has(name) ||
+          adapter.relationsIntoScoped.has(name),
+      ),
   );
   return joins.filter((join) => declared.has(join.relation));
 }

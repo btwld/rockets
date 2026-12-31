@@ -7,6 +7,38 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ### Changed
 
+- **Breaking: the row scope of an entity applies wherever it is read.**
+  `OwnerScopeHook`, `TenantScopeHook` and zod's `f.owner()` now state their
+  entity's row scope, which `defineResource` registers with Concepta's
+  repository module. Relations into the entity, and calls other resources make
+  with the caller's `ctx`, read the caller's rows. What changes for an app:
+  - A to-one relation the caller cannot read is `null`; a to-many relation
+    holds the readable rows. Exposed to-one relations are nullable in OpenAPI,
+    so regenerate clients. An empty optional relation used to answer `500`.
+    In a response schema you write by hand, make a to-one relation into a
+    scoped entity `.nullable()`, or a row out of scope answers `500`.
+  - On a public route of another resource, an owned or tenant entity gives no
+    rows, since the request has no actor. Pass `withoutRowScope(ctx)` where
+    the server means to read them.
+  - Writing a foreign key that names no readable row answers `400`. A `PUT`
+    or `PATCH` that sends back such a stored key gets it too.
+  - A relation into a scoped entity is read by a second query. Sorting by it,
+    combining it under `or` and testing it with `isNull` are refused. One
+    read looks up at most 1000 distinct keys, also in jobs that pass no
+    `ctx`; page it, or raise the new `federation: { maxKeys }` option. The
+    foreign key must be a mapped column, and a plain `@ManyToMany` needs an
+    entity with a one-column primary key registered for its junction table,
+    or the boot stops.
+  - Mark your own scope hooks with `rowScope: true` and give them a
+    `beforeFind`; unmarked ones keep filtering their own routes only.
+  - Admin services, handlers and hooks that read other callers' rows of a
+    scoped entity pass `withoutRowScope(ctx)`. Left as they are, they return
+    the caller's own rows only, with no error.
+  - Custom repository adapters implement `relationsOf(entity, entities)`, or
+    a relation into a scoped entity stops the boot. That includes Concepta's
+    TypeORM modules passed directly: use `defineTypeOrmRepository`.
+
+  See "Row scope on relations" in the `@concepta/rockets-core` README.
 - **Breaking: an empty filter matches no rows.** `Where.or()` with no
   arguments, a hand-built compound with no conditions and `Where.never()`
   return nothing, alone or next to another predicate, on SQL and Firestore.

@@ -170,7 +170,9 @@ export function materialiseSubResource(args: {
     ? AfterCreateReloadHook.for(
         def.entity,
         buildControllerJoins(
-          resolveRelations(segment, def.entity, def.relations),
+          resolveRelations(segment, def.entity, def.relations)?.filter(
+            (entry) => entry.federated !== true,
+          ),
         ) ?? [],
       )
     : undefined;

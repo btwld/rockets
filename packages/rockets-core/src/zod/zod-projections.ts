@@ -105,7 +105,9 @@ export function projectSchema(
           `${resourceName}${pascal(property)}ResponseDto`,
           path,
         );
-        response[property] = nested.optional();
+        // Null when the key is empty, and when the row it names is outside
+        // the caller's row scope.
+        response[property] = nested.nullable().optional();
       }
       const include = relationInclude(relation, path);
       if (include !== undefined) {

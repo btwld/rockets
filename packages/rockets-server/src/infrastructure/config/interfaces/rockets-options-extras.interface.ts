@@ -6,6 +6,7 @@ import type {
   AuthBootstrap,
   RepositoryAdapterInterface,
   ResourceInput,
+  RocketsCoreOptionsExtrasInterface,
   RocketsAccessControlConfig,
   RocketsRowScopeResolver,
   RocketsUserMetadataConfig,
@@ -98,4 +99,10 @@ export interface RocketsOptionsExtrasInterface
    * from token claims, typically), forwarded to `RocketsCoreModule` verbatim.
    */
   rowScope?: RocketsRowScopeResolver;
+
+  /**
+   * Limits for relations read by their own query (`maxKeys`, default 1000),
+   * forwarded to `RocketsCoreModule` verbatim.
+   */
+  federation?: RocketsCoreOptionsExtrasInterface['federation'];
 }

@@ -15,6 +15,7 @@ import {
   EntityHookBase,
   PassthroughEntityHookBase,
   type EntityHookContext,
+  type EntityHookOptions,
 } from './entity-hook';
 
 /**
@@ -183,10 +184,14 @@ type LifecycleFn<E extends PlainLiteralObject> = (
  *
  * Only the keys present in `fns` become real lifecycle methods — the rest
  * stay passthrough no-ops, and the `@EntityHook` typo guard still applies.
+ *
+ * `options.rowScope` marks the hook's `beforeFind` filter as the entity's
+ * row scope, as on `@EntityHook({ entity, rowScope: true })`.
  */
 export function defineHook<E extends PlainLiteralObject>(
   entity: Type<E>,
   fns: EntityHookFns<E>,
+  options: Pick<EntityHookOptions<E>, 'rowScope'> = {},
 ): Type<EntityHookBase<E>> {
   class GeneratedEntityHook extends PassthroughEntityHookBase<E> {
     constructor(readonly repo: RepositoryInterface<E>) {
@@ -230,7 +235,7 @@ export function defineHook<E extends PlainLiteralObject>(
     });
   }
 
-  EntityHook<E>({ entity })(GeneratedEntityHook);
+  EntityHook<E>({ entity, ...options })(GeneratedEntityHook);
   Injectable()(GeneratedEntityHook);
   InjectDynamicRepository(deriveEntityKey(entity))(
     GeneratedEntityHook,

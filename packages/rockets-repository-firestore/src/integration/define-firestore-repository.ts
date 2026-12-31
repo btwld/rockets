@@ -1,3 +1,4 @@
+import type { PlainLiteralObject, Type } from '@nestjs/common';
 import type {
   DynamicRepositoryModule,
   RepositoryAdapterInterface,
@@ -6,12 +7,18 @@ import type {
 import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import type { FirestoreBackend } from '../interfaces/firestore-backend.interface';
 import type { FirestoreProviderOptions } from '../interfaces/firestore-provider-options.interface';
+import { getFirestoreEntityColumns } from '../repository/firestore-entity-columns';
 import { resolveFirestoreBackend } from '../utils/firestore-repository.util';
 import type { DefineFirestoreRepositoryOptions } from './define-firestore-repository.config';
 
 /** The Firestore adapter for one database, with its backend bound. */
-export type FirestoreRepositoryAdapter =
-  RepositoryAdapterInterface<FirestoreProviderOptions>;
+export interface FirestoreRepositoryAdapter
+  extends RepositoryAdapterInterface<FirestoreProviderOptions> {
+  /** The relations `entity` declares with `defineFirestoreEntity`. */
+  relationsOf(
+    entity: Type<PlainLiteralObject>,
+  ): { readonly name: string; readonly target: Type<PlainLiteralObject> }[];
+}
 
 /**
  * Same contract as `defineTypeOrmRepository` from the TypeORM adapter: the
@@ -45,6 +52,14 @@ export function defineFirestoreRepository(
     // when the app's modules are composed.
     get name(): string {
       return `firestore:${resolve().identity}`;
+    },
+
+    relationsOf(entity) {
+      const { relations = {} } = getFirestoreEntityColumns(entity);
+      return Object.entries(relations).map(([name, { target }]) => ({
+        name,
+        target: target(),
+      }));
     },
 
     register(entities: FirestoreProviderOptions[]): DynamicRepositoryModule {

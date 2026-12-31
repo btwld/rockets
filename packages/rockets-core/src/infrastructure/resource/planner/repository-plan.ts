@@ -8,6 +8,8 @@ import type { CrudResource } from '../../../domain/interfaces/rockets-resource-b
 import type { ModuleResource } from '../../../domain/interfaces/module-resource.interface';
 import type { RocketsUserMetadataConfig } from '../../../domain/interfaces/rockets-user-metadata-config.interface';
 import { USER_METADATA_MODULE_ENTITY_KEY } from '../../../rockets-core.constants';
+import type { RocketsRepositoryAdapterInterface } from '../../../common';
+import { RelationReferenceHook } from '../../hooks/relation-reference.hook';
 import { throwOnDuplicateEntity } from './duplicate-entity.error';
 import { resolvePersistenceAdapter } from './resolve-persistence-adapter';
 
@@ -60,11 +62,54 @@ export class PersistenceRegistry {
   }
 
   toEntityRegistrations(): RepositoryPersistenceConfig[] {
-    return Array.from(this.byAdapter.entries()).map(([adapter, entityMap]) => ({
-      adapter,
-      entities: Array.from(entityMap.values()).map((entry) => entry.row),
-    }));
+    return Array.from(this.byAdapter.entries())
+      .map(([adapter, entityMap]) => ({
+        adapter,
+        entities: Array.from(entityMap.values()).map((entry) => entry.row),
+      }))
+      .map((group, _index, groups) => readScopedRelationsApart(group, groups));
   }
+}
+
+/**
+ * Marks every relation into an entity with a row scope as federated, so it
+ * is read through that entity's repository, under its scope and with the
+ * caller's `ctx`, and registers the check of the keys that point at it.
+ */
+function readScopedRelationsApart(
+  { adapter, entities }: RepositoryPersistenceConfig,
+  groups: readonly RepositoryPersistenceConfig[],
+): RepositoryPersistenceConfig {
+  const rows = groups.flatMap((group) => group.entities);
+  const scoped = new Set(
+    rows
+      .filter((row) => row.rowScope?.access === 'scoped')
+      .map((row) => row.entity),
+  );
+  if (scoped.size === 0) return { adapter, entities };
+
+  const { relationsOf }: RocketsRepositoryAdapterInterface = adapter;
+  // `ScopedRelationsCheck` stops the boot if a relation is missed here.
+  if (relationsOf === undefined) return { adapter, entities };
+  const classes = rows.map((row) => row.entity);
+  return {
+    adapter,
+    entities: entities.map((row) => {
+      const intoScoped = relationsOf
+        .call(adapter, row.entity, classes)
+        .filter((relation) => scoped.has(relation.target));
+      if (intoScoped.length === 0) return row;
+      const relations = { ...row.relations };
+      for (const { name } of intoScoped) {
+        relations[name] = { ...relations[name], federated: true };
+      }
+      return {
+        ...row,
+        relations,
+        hooks: [...(row.hooks ?? []), RelationReferenceHook],
+      };
+    }),
+  };
 }
 
 export function buildRepositoryPlan(args: {

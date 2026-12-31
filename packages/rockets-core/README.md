@@ -436,8 +436,9 @@ defineResource({
 });
 ```
 
-The hooks run at the repository layer, so direct (non-HTTP) calls are scoped
-too.
+The hooks run at the repository layer. `OwnerScopeHook` also states the
+entity's [row scope](#row-scope-on-relations), so relations into it and calls
+from other resources read the caller's rows.
 
 ### Scope rows to a multi-tenant set (`TenantScopeHook`)
 
@@ -493,32 +494,105 @@ it. `OwnerStampHook` does **not** cover this: it stamps `actor.userId`,
 which is not a tenant id.
 
 **What the hook reaches.** `beforeFindAndCount`, `beforeFindOne`,
-`beforeFind` and `beforeCount` — so `repository.find({ ctx })` and
-`repository.count({ ctx })` are filtered like the generated list route,
-**as long as the `ctx` you forward belongs to this entity's own
-pipeline**: the context a hook on this entity receives, or the one a
-custom handler for this entity is handed. Two calls are not reached, both
-by design: one that omits `ctx` (every hook is disabled), and one made on
-ANOTHER entity's repository from inside this hook — the hook list travels
-with the context, so the other entity's hooks are not in it.
+`beforeFind` and `beforeCount` run on this entity's own routes and on any
+call that forwards the `ctx` of one of them. Everywhere else the entity's
+row scope applies, described next. A call that omits `ctx` is not filtered.
 
-**There is a third, and it is the one that surprises people: hooks are an
-HTTP-request control.** The hook list is attached by an interceptor that
-reads `@UseHooks` off the controller handling the request. A cron job, a
-queue consumer, a CLI command or anything that opens its own
-`TransactionScope.run({}, …)` forwards a perfectly valid `ctx` that simply
-carries no hooks — so it reads and writes unscoped and unstamped, with
-nothing to see in a diff. Background work that touches a scoped entity has
-to apply the filter itself, or go through the same handler the HTTP route
-uses.
+### Row scope on relations
 
-**What it does not check: foreign keys.** A scope hook filters the rows of
-the entity it is bound to. It does not look at an id your body carries to
-another entity. A `POST /appointments` with `{ "petId": "<someone
-else's>" }` is an appointment the caller owns, pointing at a pet they do
-not — the owner hooks see nothing wrong, because the appointment row IS
-theirs. Validate the reference where you accept it, inside the same
-transaction as the write so it cannot change in between:
+`OwnerScopeHook`, `TenantScopeHook` and zod's `f.owner()` state the row scope
+of their entity: which rows a caller reads. Set on a resource's `hooks`, that
+scope applies wherever the entity is read with the caller's `ctx`:
+
+- **Through a relation.** An exposed `folder` the caller cannot read is
+  `null`, and a `folders` list holds only the caller's rows. A filter such as
+  `folder.name||$eq||x` matches through readable rows only.
+- **From another entity's hook or handler.** `folderRepo.find({ ctx })` called
+  while serving `/notes` returns the caller's folders.
+- **On a public route.** The request has no actor, even when it sends a token,
+  because `AuthPublic()` skips authentication. An owned or tenant entity then
+  gives no rows and no key to link. Your own marked hook decides for itself:
+  match nothing when `getActorUserId(ctx)` is `undefined`, unless some rows
+  are public. A public route of the owned entity itself still reads every row.
+- **When a foreign key is written.** Create, update, replace, upsert and
+  `createMany` look the row up first. A key that names no row the caller can
+  read answers `400`, with the same message whether the row is missing or out
+  of scope. The check covers what the caller sent; a key your own hooks set
+  is taken as given. Register `RocketsCoreExceptionsFilter`, or it surfaces
+  as `500`.
+
+**Your own scope hook takes part once you mark it.** Without `rowScope: true`
+it filters its entity's own routes only. The marked hook needs an `entity` and
+a `beforeFind`, whose `where` is the scope; the boot fails otherwise. The
+other reads (`beforeFindOne`, `beforeFindAndCount`, `beforeCount`) apply the
+same filter unless you define them.
+
+```typescript
+export const PublishedOrOwn = defineHook(
+  PostEntity,
+  {
+    beforeFind: (options, ctx) => {
+      const readable = Where.or(
+        Where.eq<PostEntity>('published', true),
+        Where.eq<PostEntity>('userId', getActorUserId(ctx) ?? ''),
+      );
+      return {
+        ...options,
+        where: options.where ? Where.and(options.where, readable) : readable,
+      };
+    },
+  },
+  { rowScope: true },
+);
+```
+
+A class hook sets it on the decorator:
+`@EntityHook({ entity: PostEntity, rowScope: true })`. The filter runs inside
+reads of its own entity, so a `beforeFind` that queries must not read that
+entity again with the same `ctx`.
+
+**Server code that must cross the scope** (an approval, a transfer) passes
+`withoutRowScope(ctx)`. The transaction and the actor stay. Do not return
+those rows to the caller unchecked.
+
+**Limits.** A relation into a scoped entity is read by its own query, after
+the main one:
+
+- Sorting by it answers `400`, and so does combining it with other conditions
+  under `or`. Testing it with `isNull` is refused too.
+- One read looks up at most 1000 distinct keys, a job that passes no `ctx`
+  included. Past that it is refused, and so is a filter that matches more
+  related rows. Page the read, or raise `federation: { maxKeys }` on
+  `RocketsCoreModule` / `RocketsModule`, within what your database accepts in
+  one `IN` list.
+- The foreign key must be a mapped column, and the related entity registered
+  under one key.
+- A plain `@ManyToMany` into a scoped entity stops the boot, because its
+  junction table has no repository. Register an entity for the junction, with
+  a primary key of one column.
+- In a response schema you write by hand, make a to-one relation into a scoped
+  entity `.nullable()`. Otherwise a row that is out of scope answers `500`.
+- The adapter must implement `relationsOf(entity, entities)`, as
+  `defineTypeOrmRepository` and `defineFirestoreRepository` do. Otherwise a
+  relation into a scoped entity stops the boot.
+- A sub-resource states no row scope. Its routes are limited by the parent in
+  the URL, and that limit does not follow the child elsewhere. When another
+  entity has a relation to the child, give the child a marked hook too;
+  `reminder-owner-scope.hook.ts` in `examples/sample-server` filters by the
+  parent's owner.
+- An entity registered through `defineModuleResource` states no row scope
+  either, because that helper takes no `hooks`.
+
+**Hooks need a request; the row scope needs a caller.** The hook list comes
+from the controller's `@UseHooks`, so a cron job, a queue consumer or a CLI
+command forwards a `ctx` that carries none. Its reads are not filtered and its
+writes are not stamped. The row scope applies there only when the job's `ctx`
+names an actor (`ActorCtx`). Otherwise apply the filter yourself, or go
+through the handler the HTTP route uses.
+
+**A foreign key without a mapped relation is not checked.** Validate it where
+you accept it, inside the same transaction as the write so it cannot change in
+between:
 
 ```ts
 const pet = await this.petRepo.findOne({
@@ -1108,19 +1182,20 @@ Unsupported without `db.column`: arbitrary zod types (record, union, …).
 Many-to-many: junction sub-resource + two FKs — no `@ManyToMany`.
 
 Relations are never eager. `expose: true` implies `include: 'default'`: list
-and read join the relation, and `include: 'never'` with `expose` is rejected
-at definition time. The exposed target's entity must be registered (by a
-resource or a module resource), or the boot fails. A resource that joins
-relations re-reads its update and replace results with those joins, before its
-own hooks run, since a repository may answer a write with a row it re-read
-without relations. The re-read is skipped when the store cannot join, as on
-Firestore. Create does not re-read by default, so its response leaves the
-relation out: set `reloadAfterCreate` on a sub-resource, or add
-`AfterCreateReloadHook.for(Entity, joins)` to a top-level resource's `hooks`.
-Soft delete and restore responses are not re-read. A join reaches one level: a
-computed field that reads two relations deep, such as the pet's `tags` over
-`petTags[].tag`, needs a read hook that loads the second level in one query
-and forwards `ctx`.
+and read join the relation, and `include: 'never'` with `expose` is rejected at
+definition time. The exposed target's entity must be registered (by a resource
+or a module resource), or the boot fails. A resource that joins relations
+re-reads its update and replace results with those joins, before its own hooks
+run, since a repository may answer a write with a row it re-read without
+relations. The re-read is skipped when the store cannot join, as on Firestore.
+A relation into an entity with a row scope is re-read on any store, unless the
+resource declares it `federated: true`. Create does not re-read by default, so
+its response leaves the relation out: set `reloadAfterCreate` on a
+sub-resource, or add `AfterCreateReloadHook.for(Entity, joins)` to a top-level
+resource's `hooks`. Soft delete and restore responses are not re-read. A join
+reaches one level: a computed field that reads two relations deep, such as the
+pet's `tags` over `petTags[].tag`, needs a read hook that loads the second
+level in one query and forwards `ctx`.
 
 #### Response exposure is opt-in (secrets are explicit)
 
@@ -1178,10 +1253,10 @@ pieces:
    per-user filter off; your hook takes its place:
 
    ```ts
-   @EntityHook({ entity: UserEntity })
+   @EntityHook({ entity: UserEntity, rowScope: true })
    @Injectable()
    export class DealerScopeHook extends PassthroughEntityHookBase<PlainLiteralObject> {
-     override async beforeFindAndCount(options, ctx?) {
+     override async beforeFind(options, ctx?) {
        const { dealerId } = getRowScope(ctx);
        // No dealer on the token matches nothing, never everything.
        return withAndWhere(
@@ -1191,7 +1266,8 @@ pieces:
            : Where.never(),
        );
      }
-     // beforeFindOne likewise — read/update/delete route through it.
+     // `rowScope: true` applies it to every read: list, read, count, the
+     // lookup before a write, and relations into User.
    }
 
    zodResource({
@@ -1207,7 +1283,7 @@ pieces:
    row) and `pet-owner-or-shared.hook.ts` (owner OR share-grant).
 3. **Admin sees everything via a separate surface**, not a bypass:
    `/admin/users` behind an `AdminGuard`, backed by a service that
-   injects the repository directly (no scope hook). See
+   injects the repository and reads with `withoutRowScope(ctx)`. See
    `examples/sample-server/src/admin/`. Hooks never learn about roles
    unless `rowScope` maps them — the actor they receive is
    `{ kind: 'role', roles, userId }`; keep authorization in guards.
@@ -1531,7 +1607,8 @@ stop, throw.
 | `getRowScope(ctx)`                                      | Read the values the `rowScope` option mapped; `{}` when there are none. |
 | `getCrudContext(ctx)`                                   | Read the full CRUD context (request, params, …).                       |
 | `OwnerStampHook.for(Entity, column?)`                   | Stamp `userId` on create/update.                                       |
-| `defineHook(Entity, fns)`                               | Functional entity hook (lifecycle fns + `tools.repo` / `tools.actor`). |
+| `withoutRowScope(ctx)`                                  | A `ctx` whose calls skip the row scope of the entities they reach.     |
+| `defineHook(Entity, fns, { rowScope? })`                | Functional entity hook (lifecycle fns + `tools.repo` / `tools.actor`). |
 | `OwnerScopeHook.for(Entity, column?)`                   | Filter list/read/update/delete by `userId`.                            |
 | `AfterCreateReloadHook.for(Entity, joins?)`             | Reload an entity after create, with the joins its read applies.        |
 | `PathScopeHook.for(Entity, paramName, fkColumn)`        | Filter sub-resource by parent URL param.                               |

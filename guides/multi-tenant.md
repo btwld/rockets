@@ -304,16 +304,14 @@ if (require.main === module) void bootstrap();
 
 - `TenantScopeHook` covers `beforeFindAndCount`, `beforeFindOne`,
   `beforeFind` and `beforeCount`, so `repository.find({ ctx })` is scoped
-  too — provided the `ctx` came from this entity's own pipeline (its hook,
-  or a custom handler for it). The hook list travels with the context: a
-  call on a DIFFERENT entity's repository from inside this hook does not
-  pick up that entity's hooks, and a call that omits `ctx` disables hooks
-  entirely and sees every tenant.
-- **Outside an HTTP request there are no hooks at all.** The list is
-  attached from the controller's `@UseHooks`, so a cron job, a queue
-  consumer or a CLI task forwards a valid `ctx` that carries none — it
-  sees every tenant, silently. Scope those by hand, or route them through
-  the same handler the HTTP route uses.
+  too. It also states the entity's row scope: a relation into a pet, and a
+  call on the pet repository made while serving another resource, read the
+  caller's tenants. A call that omits `ctx` sees every tenant.
+- **Hooks need an HTTP request.** The list is attached from the controller's
+  `@UseHooks`, so a cron job, a queue consumer or a CLI task forwards a `ctx`
+  that carries none, and it sees every tenant unless that `ctx` names an
+  actor. Scope those by hand, or route them through the same handler the HTTP
+  route uses.
 - Its rejections are Rockets exceptions. Register
   `RocketsCoreExceptionsFilter` in the app, or a `403` from the stamp hook
   reaches the client as `500`.
