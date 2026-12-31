@@ -11,6 +11,8 @@
 - **Breaking:** the `typeorm` peer is `^0.3.31 || ~1.0.0` (was `^0.3.0`).
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
+- **Breaking:** `typeOrmZodEntityCompiler` no longer marks relations
+  eager, including exposed ones. Core joins them on list and read.
 
 ### Documentation
 

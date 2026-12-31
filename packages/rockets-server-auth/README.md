@@ -144,7 +144,7 @@ export class UserEntity extends AuditedEntity {
   @Column({ default: true })
   active!: boolean;
 
-  @OneToMany(() => UserRoleEntity, (userRole) => userRole.user, { eager: true })
+  @OneToMany(() => UserRoleEntity, (userRole) => userRole.user)
   userRoles?: UserRoleEntity[];
 }
 
@@ -217,7 +217,7 @@ export class UserRoleEntity extends AuditedEntity {
   @JoinColumn({ name: 'assigneeId' })
   user!: UserEntity;
 
-  @ManyToOne(() => RoleEntity, { eager: true })
+  @ManyToOne(() => RoleEntity)
   @JoinColumn({ name: 'roleId' })
   role!: RoleEntity;
 }

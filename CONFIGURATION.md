@@ -375,7 +375,7 @@ petTags: defineSubResource({          // key 'petTags' must be a PetEntity relat
   // scope: false,                    // drops PathScopeHook + ownership; the guard still verifies the chain (see below)
   // parentKey: 'animalId',           // FK + URL param override (default <parent>Id)
   // parentPk: 'companyId',           // parent PK column for the guard (default 'id')
-  reloadAfterCreate: true,            // opt-in AfterCreateReloadHook (eager relations on create)
+  reloadAfterCreate: true,            // opt-in AfterCreateReloadHook (joined relations on create)
   hooks: [PetTagTagIdExistsHook],
   relations: (relation) => [
     relation(() => PetEntity, 'pet'),
@@ -460,11 +460,11 @@ Other constraints worth knowing:
   walks the chain back to the thrown status — so a hook's `409` reaches
   the client as a `409`, provided that filter is registered.
 - **Projection cost.** With no parent hooks the lookup reads the primary
-  key only. With hooks it reads the FULL parent row — including eager
-  relations — because an `afterFindOne` hook may inspect a column a
-  narrow projection would omit, and nothing declares which columns a hook
-  reads. Set `parentSelect: ['id', 'expiresAt']` on the sub-resource when
-  you know what your hooks need.
+  key only. With hooks it reads the FULL parent row — with the relations
+  the parent's own list/read joins — because an `afterFindOne` hook may
+  inspect a column a narrow projection would omit, and nothing declares
+  which columns a hook reads. Set `parentSelect: ['id', 'expiresAt']` on
+  the sub-resource when you know what your hooks need.
 - **`scope: false` does not mean "unscoped".** It drops the
   `PathScopeHook` and the ownership CHECK — it does not drop
   `PathScopeGuard`. The immediate parent's `:param` stays declared as a

@@ -7,6 +7,7 @@ import { PetCreatedEventHook } from '../../events/pet-created-event.hook';
 import { PetUniqueRefHook } from './pet-unique-ref.hook';
 import { PetNameNormalizeHook } from './pet-name-normalize.hook';
 import { PetTagTagIdExistsHook } from './pet-tag-tag-id-exists.hook';
+import { PetTagsLoadHook } from './pet-tags-load.hook';
 import { PetCreateHandler } from './pet-create.handler';
 
 const PetAuditLogHook = AuditLogHook.for(PetEntity);
@@ -38,7 +39,7 @@ export const petResource = zodResource({
   name: 'Pet',
   schema: petSchema,
   // No `entity:` — `PetEntity` was compiled from this same schema in
-  // pet.schema.ts (eagerly, so hooks/relations can import it without a
+  // pet.schema.ts (at import, so hooks/relations can import it without a
   // cycle); zodResource reuses that registered class.
   // key / path / tags derived: `pet` → `pets` / `['Pets']`.
   owner: 'userId', // stamps userId from the actor + excludes it from create/update
@@ -54,6 +55,7 @@ export const petResource = zodResource({
     PetUniqueRefHook,
     PetAuditLogHook,
     PetCreatedEventHook,
+    PetTagsLoadHook,
   ],
   operations: {
     list: true,
@@ -80,8 +82,8 @@ export const petResource = zodResource({
       // guard checks the actor owns the parent pet via this column. Set
       // `owner: false` for a public parent.
       owner: 'userId',
-      // Eager `tag` relation needs reloading because TypeORM `save()`
-      // omits eager loads. Opt-in to keep the cost explicit.
+      // The joined `tag` relation needs reloading because TypeORM
+      // `save()` returns columns only. Opt-in to keep the cost explicit.
       reloadAfterCreate: true,
       // PathScopeHook (filter by :petId, stamp petId on create) and
       // PathScopeGuard (authenticated actor + parent owner check) are

@@ -20,8 +20,8 @@ import {
  * Library pair (`authorZodResource` / `bookZodResource`) end to end:
  * - `dto` field roles (create-only `isbn`, write-only `internalNote`)
  * - a `relation` FK (`authorId` → author) compiled into the generated
- *   entity (ManyToOne + JoinColumn + eager) and exposed in the response
- *   document as a nested object
+ *   entity (ManyToOne + JoinColumn), joined by the resource, and exposed
+ *   in the response document as a nested object
  * - keyed operations: soft delete, restore, replace
  *
  * Both the OpenAPI document and the runtime behaviour are asserted.
@@ -245,7 +245,7 @@ describe('library zod resources (e2e)', () => {
       bookId = book.body.id as string;
     });
 
-    it('read returns the eager-loaded nested author', async () => {
+    it('read returns the joined nested author', async () => {
       const res = await request(app.getHttpServer())
         .get(`/books/${bookId}`)
         .set('Authorization', `Bearer ${token}`)

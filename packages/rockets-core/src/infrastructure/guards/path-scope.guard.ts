@@ -17,6 +17,7 @@ import {
 } from '@concepta/nestjs-core';
 import { CrudCtx, type CrudContextInterface } from '@concepta/nestjs-crud';
 import {
+  type JoinClause,
   RepoHook,
   RepositoryInterface,
   RowScopeCtx,
@@ -121,6 +122,8 @@ export abstract class PathScopeGuard implements CanActivate {
   protected parentSelect: readonly string[] | undefined = undefined;
   /** Route param name the parent's own routes use for its primary key. */
   protected parentPrimaryParam = 'id';
+  /** The parent's list/read joins, applied when the full row is read. */
+  protected parentJoins: readonly JoinClause[] = [];
   protected parentRepo!: RepositoryInterface<Record<string, unknown>>;
   /**
    * `rowScope` from the module options. This guard runs before
@@ -156,12 +159,17 @@ export abstract class PathScopeGuard implements CanActivate {
     // hook-free case reads the primary key alone. Once a parent hook is
     // replayed the full row is read instead: an `afterFindOne` hook may
     // inspect an expiry timestamp or a status the narrow projection
-    // would omit, and nothing declares which columns a hook reads. That
-    // includes eager relations — `parentSelect` on the sub-resource is
-    // the opt-out for a parent whose hooks need only known columns.
+    // would omit, and nothing declares which columns a hook reads. The
+    // full row carries the relations the parent's own read joins —
+    // `parentSelect` on the sub-resource is the opt-out for a parent whose
+    // hooks need only known columns.
     const select: readonly string[] | undefined =
       this.parentSelect ??
       (this.parentHooks.length ? undefined : [this.parentPk]);
+    const join =
+      select === undefined && this.parentJoins.length
+        ? [...this.parentJoins]
+        : undefined;
 
     const ownerColumn = this.ownerColumn;
     const parent = await this.parentRepo.findOne({
@@ -175,6 +183,7 @@ export abstract class PathScopeGuard implements CanActivate {
       // Copied because the upstream option is a mutable `string[]` and
       // the bundle-level `parentSelect` is `readonly`.
       ...(select ? { select: [...select] } : {}),
+      ...(join ? { join } : {}),
       ctx: this.parentReadContext(req?.user, req?.params ?? {}, parentId),
     });
     if (!parent) {
@@ -188,10 +197,10 @@ export abstract class PathScopeGuard implements CanActivate {
 
   /**
    * Static factory binding the parent param name, parent entity key, the
-   * parent's owner column, the parent's primary-key column, and the
-   * parent's hooks on a cached named subclass. Subclass cache keyed by
-   * `(parentParam, parentEntityKey, ownerColumn, parentPk, parentHooks)`
-   * so distinct bindings receive distinct provider tokens.
+   * parent's owner column, the parent's primary-key column, the
+   * parent's hooks and the parent's joins on a cached named subclass.
+   * Subclass cache keyed by every binding, so distinct bindings receive
+   * distinct provider tokens.
    */
   static for(
     parentParam: string,
@@ -201,6 +210,7 @@ export abstract class PathScopeGuard implements CanActivate {
     parentHooks: readonly Type[] = [],
     parentSelect?: readonly string[],
     parentPrimaryParam: string = 'id',
+    parentJoins: readonly JoinClause[] = [],
   ): Type<PathScopeGuard> {
     return getPathScopeGuardSubclass(
       parentParam,
@@ -210,6 +220,7 @@ export abstract class PathScopeGuard implements CanActivate {
       parentHooks,
       parentSelect,
       parentPrimaryParam,
+      parentJoins,
     );
   }
 
@@ -296,6 +307,7 @@ function getPathScopeGuardSubclass(
   parentHooks: readonly Type[],
   parentSelect: readonly string[] | undefined,
   parentPrimaryParam: string,
+  parentJoins: readonly JoinClause[],
 ): Type<PathScopeGuard> {
   // JSON.stringify over the tuple, not a `::`-joined string: delimiter
   // joining collides whenever a component can contain the delimiter, and
@@ -310,6 +322,7 @@ function getPathScopeGuardSubclass(
     parentHooks.map(hookCacheId),
     parentSelect ?? null,
     parentPrimaryParam,
+    parentJoins,
   ]);
   const existing = pathScopeGuardCache.get(cacheKey);
   if (existing) return existing;
@@ -333,6 +346,7 @@ function getPathScopeGuardSubclass(
       this.parentHooks = parentHooks;
       this.parentSelect = parentSelect;
       this.parentPrimaryParam = parentPrimaryParam;
+      this.parentJoins = parentJoins;
       this.parentRepo = parentRepo;
     }
   };
