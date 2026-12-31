@@ -9,7 +9,7 @@ const packagesRoot = join(repositoryRoot, 'packages');
 // root range, so a package declaring a different one would be unproven.
 const nodeFloor = JSON.parse(
   readFileSync(join(repositoryRoot, 'package.json'), 'utf8'),
-).engines.node;
+).engines?.node;
 if (typeof nodeFloor !== 'string') {
   throw new Error('The root package.json must declare engines.node');
 }
