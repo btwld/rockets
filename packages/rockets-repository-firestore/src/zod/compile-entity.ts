@@ -53,7 +53,8 @@ export interface CompileEntityOptions {
  * field as the soft-delete date.
  *
  * Firestore keeps no schema, so a document missing a field reads it as
- * its `.default()` value, or `null`. What this adapter cannot honour fails here, at definition time:
+ * its `.default()` value, or `null`. What this adapter cannot honour fails
+ * here, at definition time:
  *
  * - `f.version()`: the adapter keeps no version counter, so there would be
  *   no compare-and-swap behind it.
@@ -84,7 +85,14 @@ export function compileEntity<S extends z.ZodObject>(
     if (column === undefined) continue;
     columns.push(key);
     if (column.softDelete) softDeleteFields.push(key);
-    if (column.hasDefault) defaults[key] = column.defaultValue;
+    if (column.hasDefault) {
+      // Asked for on every read: `.default(() => new Date())` would
+      // otherwise answer with the moment the schema was compiled.
+      Object.defineProperty(defaults, key, {
+        enumerable: true,
+        get: () => unwrapField(field, path).defaultValue,
+      });
+    }
   }
 
   if (softDeleteFields.length > 1) {
@@ -121,10 +129,9 @@ function compileColumn(
   | {
       readonly softDelete: boolean;
       readonly hasDefault: boolean;
-      readonly defaultValue: unknown;
     }
   | undefined {
-  const { meta, hasDefault, defaultValue } = unwrapField(field, path);
+  const { meta, hasDefault } = unwrapField(field, path);
   const db = meta.db ?? {};
   const reject = (reason: string): never => {
     throw new Error(`[firestoreZodEntityCompiler] "${path}" ${reason}`);
@@ -171,5 +178,5 @@ function compileColumn(
     }
   }
 
-  return { softDelete: db.deletedAt === true, hasDefault, defaultValue };
+  return { softDelete: db.deletedAt === true, hasDefault };
 }

@@ -22,8 +22,9 @@
   with no declaration fails the boot. Reads return exactly the declared
   fields and honour `select`. A field a document lacks reads as its zod
   `.default()` or `null`; update and upsert results carry only the fields
-  they were given. The soft-delete
-  field is no longer guessed from `dateRemoved` / `deletedAt`, and
+  they were given. The soft-delete field is no longer guessed from
+  `dateRemoved` / `deletedAt`: an entity that stores one of them and names no
+  `softDeleteField` logs a warning at boot.
   `FIRESTORE_DEFAULT_SOFT_DELETE_FIELD` / `FIRESTORE_ALT_SOFT_DELETE_FIELD`
   are removed.
 - **Breaking:** `FIRESTORE_BACKEND` is removed. Pass the backend you

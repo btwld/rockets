@@ -45,6 +45,22 @@ const memos = zodResource({
   },
 });
 
+const folderSchema = z.object({ id: f.pk(), name: f.string() });
+
+/** Owned rows with a plain foreign key: core's owner hooks on Firestore. */
+const notes = zodResource({
+  name: 'FirestoreNote',
+  schema: z.object({
+    id: f.pk(),
+    title: f.string(),
+    folderId: f.fk(() => folderSchema),
+    userId: f.owner(),
+  }),
+  table: 'zod_notes',
+  path: 'notes',
+  operations: ['list', 'read', 'create', 'update'],
+});
+
 @Injectable()
 class BearerAuthAdapter implements AuthAdapterInterface {
   async authenticate(authRequest: AuthRequest): Promise<AuthAttemptResult> {
@@ -61,8 +77,9 @@ describe('zod resource on Firestore (e2e)', () => {
   const send = (
     method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
+    user = 'u1',
   ) =>
-    request(app.getHttpServer())[method](path).auth('u1', { type: 'bearer' });
+    request(app.getHttpServer())[method](path).auth(user, { type: 'bearer' });
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -71,7 +88,7 @@ describe('zod resource on Firestore (e2e)', () => {
           auth: defineAuthAdapter(BearerAuthAdapter),
           providers: [BearerAuthAdapter],
           repository: defineFirestoreRepository({ backend }),
-          resources: [memos],
+          resources: [memos, notes],
           global: true,
         }),
       ],
@@ -171,5 +188,31 @@ describe('zod resource on Firestore (e2e)', () => {
       status: 'draft',
       dateDeleted: null,
     });
+  });
+
+  it('stamps the owner, keeps the foreign key and hides other owners', async () => {
+    const folderId = 'c1a7a1e2-6f0e-4b2f-8f8e-3d1f6f0b7a55';
+    // The token is the user id, and `f.owner()` stores a uuid.
+    const owner = '4a0f7f7e-3f0e-4c1a-9f0c-6f1f0a5b8c21';
+    const other = '9b2d6c54-1d7b-4e6e-8a35-7c2e4d9f1b63';
+    const created = await send('post', '/notes', owner)
+      .send({ title: 'Mine', folderId })
+      .expect(201);
+    const { id } = created.body;
+    expect(created.body).toEqual({
+      id,
+      title: 'Mine',
+      folderId,
+      userId: owner,
+    });
+
+    await send('get', `/notes/${id}`, other).expect(404);
+    await send('patch', `/notes/${id}`, other)
+      .send({ title: 'Taken' })
+      .expect(404);
+    const others = await send('get', '/notes', other).expect(200);
+    expect(others.body.data).toEqual([]);
+    const own = await send('get', '/notes', owner).expect(200);
+    expect(own.body.data).toEqual([created.body]);
   });
 });

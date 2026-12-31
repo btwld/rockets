@@ -1,10 +1,13 @@
-import type { PlainLiteralObject, Type } from '@nestjs/common';
+import { Logger, type PlainLiteralObject, type Type } from '@nestjs/common';
 import type { RepositoryMetadataInterface } from '@concepta/nestjs-repository';
 
 import {
   FIRESTORE_ID_FIELD,
   type FirestoreEntityColumns,
 } from './firestore-entity-columns';
+
+/** Names the adapter used to take for the soft-delete date on its own. */
+const FORMERLY_GUESSED_FIELDS = ['dateRemoved', 'deletedAt'];
 
 /**
  * Repository metadata from an entity's declared columns. The document id
@@ -27,6 +30,20 @@ export function buildFirestoreEntityMetadata<Entity extends PlainLiteralObject>(
     throw new Error(
       `Firestore entity "${entityType.name}": softDeleteField ` +
         `"${softDeleteField}" is not one of its columns.`,
+    );
+  }
+  const unmarked = FORMERLY_GUESSED_FIELDS.find((name) =>
+    shape.columns.includes(name),
+  );
+  if (softDeleteField === undefined && unmarked !== undefined) {
+    // Allowed, since the name alone proves nothing, but an app that relied
+    // on the guess would otherwise see its deleted documents come back.
+    Logger.warn(
+      `Firestore entity "${entityType.name}" stores "${unmarked}" and names ` +
+        'no softDeleteField, so reads return documents that have it set. ' +
+        'If it marks soft-deleted documents, name it as softDeleteField ' +
+        '(or use f.deletedAt() in a zod schema).',
+      'FirestoreRepository',
     );
   }
   // Sanctioned boundary assertion: the names come from the entity's own

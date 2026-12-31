@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 import {
   f,
   getRegisteredEntity,
@@ -67,6 +68,17 @@ describe('firestoreZodEntityCompiler', () => {
     ]);
   });
 
+  it('computes a function default on each read, not when compiled', () => {
+    let calls = 0;
+    const schema = z.object({
+      id: f.pk(),
+      stamp: z.number().default(() => ++calls),
+    });
+    const shape = getFirestoreEntityColumns(compileEntity(schema, options));
+    const first = shape.defaults?.stamp;
+    expect(shape.defaults?.stamp).toBe(Number(first) + 1);
+  });
+
   it.each([
     ['a version column', { version: f.version() }, 'keeps no version counter'],
     ['a created timestamp', { at: f.createdAt() }, 'stamps none'],
@@ -126,6 +138,31 @@ describe('firestoreZodEntityCompiler', () => {
 });
 
 describe('Firestore entity columns', () => {
+  it('warns about a former soft-delete name left without softDeleteField', () => {
+    class LegacyEntity {
+      id!: string;
+      dateRemoved!: Date | null;
+    }
+    const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    try {
+      const columns = ['id', 'dateRemoved'];
+      buildFirestoreEntityMetadata(LegacyEntity, 'legacy', { columns });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('"LegacyEntity" stores "dateRemoved"'),
+        'FirestoreRepository',
+      );
+
+      warn.mockClear();
+      buildFirestoreEntityMetadata(LegacyEntity, 'legacy', {
+        columns,
+        softDeleteField: 'dateRemoved',
+      });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('fails for a class that declares none, naming both fixes', () => {
     class BareEntity {
       id!: string;

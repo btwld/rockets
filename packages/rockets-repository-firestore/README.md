@@ -142,8 +142,8 @@ storage but not in the return value.
 
 Tier-1 uniqueness: set `uniqueDocumentIdField` (or a single-column
 `uniqueConstraints` entry) on the `forFeature` / entity registration row —
-composite unique refuses at boot. Zod / `db.unique` schema metadata is not
-auto-wired yet; `f.string({ unique: true })` alone does nothing.
+composite unique refuses at boot. A zod schema cannot declare it:
+`firestoreZodEntityCompiler` rejects `f.string({ unique: true })`.
 
 `createMany` chunks larger than 500 are **not** atomic across chunks.
 
@@ -299,14 +299,25 @@ declaration fails the boot, and the error names both ways to fix it.
 Reads return exactly these fields: a field a document lacks reads as
 `null`, and a stored field that is not declared is left out. `replace`
 keeps those undeclared fields in the document and removes a declared field
-that the payload omits.
+that the payload omits. `create` and `update` called on the repository store
+an undeclared field and never read it back, so declare every field you write.
+
+A class that stores `dateRemoved` or `deletedAt` and names no
+`softDeleteField` logs a warning at boot, since reads then return its
+soft-deleted documents.
 
 ### Zod resources
 
-A zod resource declares its fields through its schema. Bind the zod layer
-to this adapter's compiler:
+A zod resource declares its fields through its schema. Install zod:
+
+```bash
+yarn add zod@4
+```
+
+Then bind the zod layer to this adapter's compiler:
 
 ```ts
+// src/firestore-zod-bindings.ts
 import { bindZodResources } from '@concepta/rockets-core/zod';
 import { firestoreZodEntityCompiler } from '@concepta/rockets-repository-firestore/zod';
 
@@ -315,9 +326,35 @@ export const { zodResource, zodSubResource } = bindZodResources(
 );
 ```
 
+```ts
+// src/memo/memo.resource.ts
+import { f } from '@concepta/rockets-core/zod';
+import { defineFirestoreRepository } from '@concepta/rockets-repository-firestore';
+import { z } from 'zod';
+import { zodResource } from '../firestore-zod-bindings';
+
+export const memoResource = zodResource({
+  name: 'Memo',
+  schema: z.object({
+    id: f.pk(),
+    title: f.string(),
+    status: f.string({ default: 'draft' }),
+    dateDeleted: f.deletedAt(),
+  }),
+  table: 'memos',
+  path: 'memos',
+  repository: defineFirestoreRepository(),
+  operations: ['list', 'read', 'create', 'update'],
+});
+```
+
+Add `memoResource` to `resources[]` next to `analyticsFeature`.
+
 Every schema field except `f.compute()` is stored, and `f.deletedAt()` is
 the soft-delete field. The schema's `table` names the collection. A
-document missing a field reads it as the field's `.default()`, or `null`.
+document missing a field reads it as the field's `.default()`, or `null`. A
+filter compares what is stored, so it does not match a value that only the
+default supplies.
 
 What the adapter cannot honour fails when the schema is compiled:
 
@@ -340,16 +377,31 @@ use a named database of the initialized Firebase app, and give a
 resource's `repository` a second adapter to keep it there:
 
 ```ts
+// src/audit/audit.feature.ts
+import { defineModuleResource } from '@concepta/rockets-core';
+import {
+  defineFirestoreEntity,
+  defineFirestoreRepository,
+} from '@concepta/rockets-repository-firestore';
+
+export class AuditEntryEntity {
+  id!: string;
+  action!: string;
+}
+
+defineFirestoreEntity(AuditEntryEntity, { columns: ['id', 'action'] });
+
 const auditDatabase = defineFirestoreRepository({ databaseId: 'audit' });
 
-defineModuleResource({
+export const auditFeature = defineModuleResource({
   entities: [{ entity: AuditEntryEntity, repository: auditDatabase }],
 });
 ```
 
-Each database has its own transaction key, so a `TransactionScope` that
-writes to both commits or rolls back each one; neither joins the other's
-transaction. Two backends that open the same database share one.
+Each database has its own transaction. A `TransactionScope` that writes to
+two of them rolls both back when the callback throws, but on success it makes
+two commits, one after the other. If the second fails, the first stays. Two
+backends that open the same database share one transaction.
 
 ### Override the collection id
 
