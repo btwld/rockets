@@ -509,6 +509,11 @@ scope applies wherever the entity is read with the caller's `ctx`:
   `folder.name||$eq||x` matches through readable rows only.
 - **From another entity's hook or handler.** `folderRepo.find({ ctx })` called
   while serving `/notes` returns the caller's folders.
+- **On a public route.** The request has no actor, even when it sends a token,
+  because `AuthPublic()` skips authentication. An owned or tenant entity then
+  gives no rows and no key to link. Your own marked hook decides for itself:
+  match nothing when `getActorUserId(ctx)` is `undefined`, unless some rows
+  are public. A public route of the owned entity itself still reads every row.
 - **When a foreign key is written.** Create, update, replace, upsert and
   `createMany` look the row up first. A key that names no row the caller can
   read answers `400`, with the same message whether the row is missing or out
@@ -562,6 +567,11 @@ the main one:
   one `IN` list.
 - The foreign key must be a mapped column, and the related entity registered
   under one key.
+- A plain `@ManyToMany` into a scoped entity stops the boot, because its
+  junction table has no repository. Register an entity for the junction, with
+  a primary key of one column.
+- In a response schema you write by hand, make a to-one relation into a scoped
+  entity `.nullable()`. Otherwise a row that is out of scope answers `500`.
 - The adapter must implement `relationsOf(entity, entities)`, as
   `defineTypeOrmRepository` and `defineFirestoreRepository` do. Otherwise a
   relation into a scoped entity stops the boot.
@@ -570,6 +580,8 @@ the main one:
   entity has a relation to the child, give the child a marked hook too;
   `reminder-owner-scope.hook.ts` in `examples/sample-server` filters by the
   parent's owner.
+- An entity registered through `defineModuleResource` states no row scope
+  either, because that helper takes no `hooks`.
 
 **Hooks need a request; the row scope needs a caller.** The hook list comes
 from the controller's `@UseHooks`, so a cron job, a queue consumer or a CLI

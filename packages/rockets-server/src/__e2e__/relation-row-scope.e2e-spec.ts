@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { AppContextHost } from '@concepta/nestjs-core';
 import {
   ActorCtx,
+  AuthPublic,
   AuthServerGuard,
   defineAuthAdapter,
   defineHook,
@@ -112,6 +113,9 @@ const badgeSchema = z.object({
   holder: f.string(),
 });
 
+/** No scope of its own, so the main query joins it. */
+const topicSchema = z.object({ id: f.pk(), name: f.string() });
+
 const noteSchema = z.object({
   id: f.pk(),
   title: f.string(),
@@ -128,8 +132,19 @@ const noteSchema = z.object({
     .fk(() => badgeSchema, { expose: true })
     .nullable()
     .optional(),
+  topicId: f
+    .fk(() => topicSchema, { expose: true })
+    .nullable()
+    .optional(),
 });
 
+const topics = zodResource({
+  name: 'ScopeTopic',
+  schema: topicSchema,
+  table: 'scope_topics',
+  path: 'topics',
+  operations: ['create'],
+});
 const FolderEntity = typeOrmZodEntityCompiler.compileEntity(folderSchema, {
   name: 'ScopeFolderEntity',
   table: 'scope_folders',
@@ -219,12 +234,64 @@ class ScopeCoverEntity {
   folder?: PlainLiteralObject;
 }
 
+/** Its database compares `code` without case, and does not keep it unique. */
+@Entity('scope_codes')
+class ScopeCodeEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar', collation: 'NOCASE' }) code!: string;
+  @Column({ type: 'varchar' }) userId!: string;
+}
+const codes = zodResource({
+  name: 'ScopeCode',
+  schema: z.object({ id: f.pk(), code: f.string(), userId: f.owner() }),
+  entity: ScopeCodeEntity,
+  path: 'codes',
+  operations: ['create'],
+});
+@Entity('scope_coded')
+class ScopeCodedEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) code!: string;
+  @ManyToOne(() => ScopeCodeEntity, { createForeignKeyConstraints: false })
+  @JoinColumn({ name: 'code', referencedColumnName: 'code' })
+  target?: PlainLiteralObject;
+}
+
+/** Points at a column that several folders may share. */
+@Entity('scope_labels')
+class ScopeLabelEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) folderName!: string;
+  @ManyToOne(() => FolderEntity, { createForeignKeyConstraints: false })
+  @JoinColumn({ name: 'folderName', referencedColumnName: 'name' })
+  folder?: PlainLiteralObject;
+}
+
 const notes = zodResource({
   name: 'ScopeNote',
   schema: noteSchema,
   table: 'scope_notes',
   path: 'notes',
   operations: ['create', 'read', 'list', 'update', 'replace'],
+});
+
+/** Its routes need no sign-in; the folders it points at are owned. */
+const posters = zodResource({
+  name: 'ScopePoster',
+  schema: z.object({
+    id: f.pk(),
+    title: f.string(),
+    folderId: f
+      .fk(() => folderSchema, { expose: true })
+      .nullable()
+      .optional(),
+  }),
+  table: 'scope_posters',
+  path: 'posters',
+  operations: {
+    create: { decorators: [AuthPublic()] },
+    list: { decorators: [AuthPublic()] },
+  },
 });
 
 describe('relations read their target under its row scope (e2e)', () => {
@@ -239,6 +306,11 @@ describe('relations read their target under its row scope (e2e)', () => {
     const res = await send(user, 'post', path).send(body).expect(201);
     return res.body as { id: string };
   };
+
+  const repository = (key: string) =>
+    app.get<RepositoryInterface<PlainLiteralObject>>(
+      getDynamicRepositoryToken(key),
+    );
 
   /** A reference stored before the check existed, or written by a job. */
   const pointAt = (noteId: string, folderId: string) =>
@@ -266,9 +338,17 @@ describe('relations read their target under its row scope (e2e)', () => {
             shelves,
             sites,
             badges,
+            topics,
             notes,
+            posters,
+            codes,
             defineModuleResource({
-              entities: [ScopeVisitEntity, ScopeCoverEntity],
+              entities: [
+                ScopeVisitEntity,
+                ScopeCoverEntity,
+                ScopeLabelEntity,
+                ScopeCodedEntity,
+              ],
             }),
           ],
         }),
@@ -324,14 +404,14 @@ describe('relations read their target under its row scope (e2e)', () => {
     const note = await create(BOB, '/notes', { title: 'stored' });
     await pointAt(note.id, folder.id);
     const read = await send(BOB, 'get', `/notes/${note.id}`).expect(200);
-    expect(read.body.folder ?? null).toBeNull();
+    expect(read.body.folder).toBeNull();
     const list = await send(BOB, 'get', '/notes').expect(200);
     const row = list.body.data.find((n: { id: string }) => n.id === note.id);
-    expect(row.folder ?? null).toBeNull();
+    expect(row.folder).toBeNull();
     const updated = await send(BOB, 'patch', `/notes/${note.id}`)
       .send({ title: 'renamed' })
       .expect(200);
-    expect(updated.body.folder ?? null).toBeNull();
+    expect(updated.body.folder).toBeNull();
   });
 
   it('keeps a to-many relation to the caller rows', async () => {
@@ -403,6 +483,62 @@ describe('relations read their target under its row scope (e2e)', () => {
     await send(ALICE, 'get', '/notes?sort=folder.name,ASC').expect(400);
   });
 
+  it('joins an unscoped relation next to a filter by a scoped one', async () => {
+    const topic = await repository('scopeTopic').create({ name: 'joined' });
+    const folder = await create(ALICE, '/folders', { name: 'beside' });
+    const note = { folderId: folder.id, topicId: topic.id };
+    const first = await create(ALICE, '/notes', { ...note, title: 'a' });
+    const second = await create(ALICE, '/notes', { ...note, title: 'b' });
+    const filter = 'filter=folder.name||$eq||beside';
+    const page = await send(
+      ALICE,
+      'get',
+      `/notes?${filter}&sort=title,ASC&limit=1&page=2`,
+    ).expect(200);
+    expect(page.body.total).toBe(2);
+    expect(page.body.data).toMatchObject([
+      { id: second.id, folder: { id: folder.id }, topic: { name: 'joined' } },
+    ]);
+    const both = await send(
+      ALICE,
+      'get',
+      `/notes?${filter}&filter=topic.name||$eq||joined&sort=title,ASC`,
+    ).expect(200);
+    expect(both.body.data.map((row: { id: string }) => row.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+  });
+
+  it('gives a request with no actor no owned rows', async () => {
+    const folder = await create(ALICE, '/folders', { name: 'signed' });
+    const poster = await repository('scopePoster').create({
+      title: 'p',
+      folderId: folder.id,
+    });
+    const http = () => request(app.getHttpServer());
+    await http().get('/folders').expect(401);
+    // A public route skips authentication, so a token changes nothing.
+    for (const auth of [undefined, `Bearer ${ALICE}`]) {
+      const headers = auth ? { authorization: auth } : {};
+      const list = await http().get('/posters').set(headers).expect(200);
+      expect(
+        list.body.data.find((row: { id: string }) => row.id === poster.id)
+          .folder,
+      ).toBeNull();
+      const filtered = await http()
+        .get('/posters?filter=folder.name||$eq||signed')
+        .set(headers)
+        .expect(200);
+      expect(filtered.body.data).toEqual([]);
+      await http()
+        .post('/posters')
+        .set(headers)
+        .send({ title: 'q', folderId: folder.id })
+        .expect(400);
+    }
+  });
+
   describe('repository calls outside the entity routes', () => {
     const actorCtx = (userId: string) => {
       const ctx = new AppContextHost();
@@ -412,10 +548,6 @@ describe('relations read their target under its row scope (e2e)', () => {
       );
       return ctx;
     };
-    const repository = (key: string) =>
-      app.get<RepositoryInterface<PlainLiteralObject>>(
-        getDynamicRepositoryToken(key),
-      );
 
     it('scopes a call that names its actor, and leaves a job alone', async () => {
       const folder = await create(ALICE, '/folders', { name: 'direct' });
@@ -462,7 +594,14 @@ describe('relations read their target under its row scope (e2e)', () => {
       const ctx = actorCtx(BOB);
       const note = { title: 'n', userId: BOB, folderId: folder.id };
       const noteRepo = repository('scopeNote');
-      await expect(noteRepo.createMany([note], { ctx })).rejects.toThrow();
+      const own = await create(BOB, '/folders', { name: 'own' });
+      const ownNote = { ...note, folderId: own.id };
+      await expect(
+        noteRepo.createMany([ownNote, note], { ctx }),
+      ).rejects.toThrow();
+      expect(
+        await noteRepo.createMany([ownNote, ownNote], { ctx }),
+      ).toHaveLength(2);
       await expect(noteRepo.upsert(note, { ctx })).rejects.toThrow();
       const covers = repository('scopeCover');
       const cover = { folderId: folder.id, color: 'red' };
@@ -470,6 +609,50 @@ describe('relations read their target under its row scope (e2e)', () => {
       expect(
         await covers.create(cover, { ctx: actorCtx(ALICE) }),
       ).toMatchObject(cover);
+    });
+
+    it('checks each key when several rows share the referenced value', async () => {
+      await create(ALICE, '/folders', { name: 'twice' });
+      await create(ALICE, '/folders', { name: 'twice' });
+      const labels = repository('scopeLabel');
+      const ctx = actorCtx(ALICE);
+      const twice = { folderName: 'twice' };
+      await expect(
+        labels.createMany([twice, { folderName: 'missing' }], { ctx }),
+      ).rejects.toThrow();
+      expect(await labels.createMany([twice, twice], { ctx })).toHaveLength(2);
+    });
+
+    const writeCodes = (...keys: string[]) =>
+      repository('scopeCoded').createMany(
+        keys.map((code) => ({ code })),
+        { ctx: actorCtx(ALICE) },
+      );
+
+    it('refuses a missing key beside two spellings of a stored one', async () => {
+      await create(ALICE, '/codes', { code: 'abc' });
+      await create(ALICE, '/codes', { code: 'ABC' });
+      await expect(writeCodes('abc', 'missing')).rejects.toThrow();
+    });
+
+    it('takes every spelling the database matches', async () => {
+      await create(ALICE, '/codes', { code: 'solo' });
+      expect(await writeCodes('solo', 'SOLO')).toHaveLength(2);
+    });
+
+    it('picks columns of one row beside a joined relation', async () => {
+      const topic = await repository('scopeTopic').create({ name: 'one' });
+      const { id } = await create(ALICE, '/notes', {
+        title: 'picked',
+        topicId: topic.id,
+      });
+      expect(
+        await repository('scopeNote').findOne({
+          where: Where.eq<PlainLiteralObject>('id', id),
+          select: ['title'],
+          join: [{ relation: 'topic' }],
+        }),
+      ).toEqual({ title: 'picked', topic: { id: topic.id, name: 'one' } });
     });
 
     it('reads and links any row through withoutRowScope', async () => {
@@ -557,7 +740,7 @@ describe('row scope registration', () => {
           auth: defineAuthAdapter(Identity),
           repository: connection(),
           federation: { maxKeys: 1 },
-          resources: [folders, shelves, sites, badges, notes],
+          resources: [folders, shelves, sites, badges, topics, notes],
         }),
       ],
     }).compile();

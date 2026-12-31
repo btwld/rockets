@@ -39,45 +39,49 @@ export class RelationReferenceHook extends PassthroughEntityHookBase<PlainLitera
     payload: PlainLiteralObject,
     ctx?: EntityHookContext,
   ): Promise<PlainLiteralObject> {
-    return this.check(payload, ctx);
+    await this.check([payload], ctx);
+    return payload;
   }
 
   override async beforeUpdate(
     payload: PlainLiteralObject,
     ctx?: EntityHookContext,
   ): Promise<PlainLiteralObject> {
-    return this.check(payload, ctx);
+    await this.check([payload], ctx);
+    return payload;
   }
 
   override async beforeReplace(
     payload: PlainLiteralObject,
     ctx?: EntityHookContext,
   ): Promise<PlainLiteralObject> {
-    return this.check(payload, ctx);
+    await this.check([payload], ctx);
+    return payload;
   }
 
   override async beforeUpsert(
     payload: PlainLiteralObject,
     ctx?: EntityHookContext,
   ): Promise<PlainLiteralObject> {
-    return this.check(payload, ctx);
+    await this.check([payload], ctx);
+    return payload;
   }
 
   override async beforeCreateMany(
     payload: PlainLiteralObject[],
     ctx?: EntityHookContext,
   ): Promise<PlainLiteralObject[]> {
-    for (const row of payload) await this.check(row, ctx);
+    await this.check(payload, ctx);
     return payload;
   }
 
   private async check(
-    payload: PlainLiteralObject,
+    rows: readonly PlainLiteralObject[],
     ctx: EntityHookContext | undefined,
-  ): Promise<PlainLiteralObject> {
-    if (!hasCaller(ctx)) return payload;
+  ): Promise<void> {
+    if (!hasCaller(ctx)) return;
     const repository = this.repositoryOf(ctx);
-    if (!repository) return payload;
+    if (!repository) return;
 
     for (const relation of repository.metadata.relations ?? []) {
       const target = repository.relationsIntoScoped.get(relation.name);
@@ -92,22 +96,36 @@ export class RelationReferenceHook extends PassthroughEntityHookBase<PlainLitera
           !repository.metadata.columns.some(
             (column) => column.name === from && column.isPrimary,
           ));
-      const value: unknown = payload[from];
-      if (!target || !holdsKey || value === undefined || value === null) {
-        continue;
-      }
-      const row = await target.findOne({
-        where: Where.eq<PlainLiteralObject>(to, value),
+      if (!target || !holdsKey) continue;
+
+      const keys = new Set<unknown>(
+        rows
+          .map((row): unknown => row[from])
+          .filter((value) => value !== undefined && value !== null),
+      );
+      if (keys.size === 0) continue;
+      const readable = await target.find({
+        where: Where.in<PlainLiteralObject>(to, [...keys]),
         select: [to],
         ctx,
       });
-      if (!row) {
-        throw new BadRequestException(
-          `${from} does not reference an available ${target.entityKey}`,
-        );
+      const found = new Set(readable.map((row): unknown => row[to]));
+      for (const key of keys) {
+        if (found.has(key)) continue;
+        // The database may match a key it returns in another form (case,
+        // `1` and `"1"`), so it decides, one key at a time.
+        const row = await target.findOne({
+          where: Where.eq<PlainLiteralObject>(to, key),
+          select: [to],
+          ctx,
+        });
+        if (!row) {
+          throw new BadRequestException(
+            `${from} does not reference an available ${target.entityKey}`,
+          );
+        }
       }
     }
-    return payload;
   }
 
   private repositoryOf(

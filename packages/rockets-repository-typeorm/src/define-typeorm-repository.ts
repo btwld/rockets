@@ -1,11 +1,19 @@
-import type { DynamicModule, PlainLiteralObject, Type } from '@nestjs/common';
+import type {
+  DynamicModule,
+  PlainLiteralObject,
+  Provider,
+  Type,
+} from '@nestjs/common';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { getMetadataArgsStorage } from 'typeorm';
 import type {
   DynamicRepositoryModule,
   RepositoryAdapterInterface,
 } from '@concepta/nestjs-repository';
-import type { TypeOrmProviderOptionsInterface } from '@concepta/nestjs-repository-typeorm';
+import {
+  type TypeOrmProviderOptionsInterface,
+  TypeOrmRepository,
+} from '@concepta/nestjs-repository-typeorm';
 import { TypeOrmMariadbRepositoryModule } from '@concepta/nestjs-repository-typeorm/mariadb';
 import { TypeOrmMysqlRepositoryModule } from '@concepta/nestjs-repository-typeorm/mysql';
 import { TypeOrmOracleRepositoryModule } from '@concepta/nestjs-repository-typeorm/oracle';
@@ -13,6 +21,7 @@ import { TypeOrmPostgresRepositoryModule } from '@concepta/nestjs-repository-typ
 import { TypeOrmSqliteRepositoryModule } from '@concepta/nestjs-repository-typeorm/sqlite';
 import { TypeOrmSqlServerRepositoryModule } from '@concepta/nestjs-repository-typeorm/sqlserver';
 import { assertSingleTypeOrmInstance } from './assert-single-typeorm';
+import { selectPrimaryKeyWithJoins } from './select-primary-key';
 
 /** The per-database adapter module upstream registers each `type` with. */
 const ADAPTER_BY_TYPE: Readonly<
@@ -96,8 +105,27 @@ export function defineTypeOrmRepository<
       });
       return {
         ...registered,
+        providers: registered.providers?.map(withPrimaryKeySelected),
         imports: [root, ...(registered.imports ?? [])],
       };
+    },
+  };
+}
+
+/** Applies {@link selectPrimaryKeyWithJoins} to each repository built. */
+function withPrimaryKeySelected(provider: Provider): Provider {
+  if (typeof provider === 'function' || !('useFactory' in provider)) {
+    return provider;
+  }
+  const { useFactory } = provider;
+  return {
+    ...provider,
+    useFactory: (...dependencies: unknown[]): unknown => {
+      const repository: unknown = useFactory(...dependencies);
+      if (repository instanceof TypeOrmRepository) {
+        selectPrimaryKeyWithJoins(repository);
+      }
+      return repository;
     },
   };
 }

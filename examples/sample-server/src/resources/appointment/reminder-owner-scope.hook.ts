@@ -52,7 +52,8 @@ export class ReminderOwnerScopeHook extends PassthroughEntityHookBase<PlainLiter
     ctx?: EntityHookContext,
   ): Promise<RepositoryFindOptions<PlainLiteralObject>> {
     const userId = getActorUserId(ctx);
-    if (!userId) return options;
+    // No user owns no reminders: match nothing rather than every row.
+    if (!userId) return { ...options, where: Where.never() };
 
     // `ctx` forwarded: the lookup joins the surrounding operation's
     // transaction and keeps entity hooks on (rule 16).

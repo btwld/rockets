@@ -5,7 +5,9 @@
 ### Changed
 
 - `defineTypeOrmRepository` returns an adapter with `relationsOf`, which core uses
-  to apply a related entity's row scope.
+  to apply a related entity's row scope. Its repositories also load the
+  primary key whenever a read joins a relation and picks columns, which
+  TypeORM needs to page that read.
 - **Breaking:** an empty filter (`Where.or()` with
   no arguments, a compound with no conditions, `Where.never()`) matches no
   rows. One case is left: `findAndCount` with a federated join still ignores

@@ -15,13 +15,20 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   - A to-one relation the caller cannot read is `null`; a to-many relation
     holds the readable rows. Exposed to-one relations are nullable in OpenAPI,
     so regenerate clients. An empty optional relation used to answer `500`.
+    In a response schema you write by hand, make a to-one relation into a
+    scoped entity `.nullable()`, or a row out of scope answers `500`.
+  - On a public route of another resource, an owned or tenant entity gives no
+    rows, since the request has no actor. Pass `withoutRowScope(ctx)` where
+    the server means to read them.
   - Writing a foreign key that names no readable row answers `400`. A `PUT`
-    that sends back such a stored key gets it too.
+    or `PATCH` that sends back such a stored key gets it too.
   - A relation into a scoped entity is read by a second query. Sorting by it,
     combining it under `or` and testing it with `isNull` are refused. One
     read looks up at most 1000 distinct keys, also in jobs that pass no
     `ctx`; page it, or raise the new `federation: { maxKeys }` option. The
-    foreign key must be a mapped column.
+    foreign key must be a mapped column, and a plain `@ManyToMany` needs an
+    entity with a one-column primary key registered for its junction table,
+    or the boot stops.
   - Mark your own scope hooks with `rowScope: true` and give them a
     `beforeFind`; unmarked ones keep filtering their own routes only.
   - Admin services, handlers and hooks that read other callers' rows of a

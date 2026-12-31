@@ -698,9 +698,10 @@ README) already solves the SINGLE-owner case: a column equals
 `actor.userId`. `TenantScopeHook` is for an actor who belongs to a set of
 tenants resolved at request time — and, unlike `OwnerScopeHook`, is
 **fail-closed**: `OwnerScopeHook` deliberately leaves options unchanged
-when there is no actor (an unauthenticated request on a protected route
-already failed upstream, so a public route reaching the hook should not
-be scoped). `TenantScopeHook` disagrees on purpose — no actor, or a
+when there is no actor on a route of its own entity (an unauthenticated
+request on a protected route already failed upstream, so that route is
+public by choice). On another resource's route it matches no row.
+`TenantScopeHook` disagrees on purpose — no actor, or a
 `resolve` that returns `[]`, both produce a WHERE clause matching NOTHING,
 never an unfiltered query. This is the fail-open gap #69 exists to close:
 "no actor / no resolved scope → empty set, never a full dump."
@@ -769,9 +770,10 @@ actor who cannot see it is its own leak.
 `OwnerScopeHook`, `TenantScopeHook` and any hook marked `rowScope: true` state
 the row scope of their entity. `defineResource` and `defineSubResource` read it
 from the resource-level `hooks` and register it with upstream's repository
-module. It applies to every read of the entity whose `ctx` names a caller,
-relations included. The entity's own routes run the hook itself, so the filter
-is applied once.
+module. It applies to every read of the entity whose `ctx` belongs to a request
+or names an actor, relations included. The entity's own routes run the hook
+itself, so the filter is applied once. A guard runs before the request has its
+actor and hooks, so a read in your own guard is not scoped: filter it there.
 
 | Where                                         | Result                             |
 | --------------------------------------------- | ---------------------------------- |
@@ -779,12 +781,14 @@ is applied once.
 | to-many relation                              | the readable rows                  |
 | filter by a related column                    | matches through readable rows only |
 | foreign key written, row missing or not readable | `400`, one message for both     |
-| `withoutRowScope(ctx)`, no `ctx`, or no caller | not scoped                        |
+| request with no actor (a public route)        | no owned or tenant rows            |
+| `withoutRowScope(ctx)`, or no `ctx`           | not scoped                         |
+| a job whose `ctx` names no actor, or a guard  | not scoped                         |
 
 `ownerScope: false` removes the hook and the scope with it. Per-operation
-`hooks` never state a scope. Sub-resources state no scope of their
-own. The limits (sorting, `or`, `isNull`, `federation.maxKeys`, a mapped
-foreign key) are in the
+`hooks` never state a scope. Sub-resources without a marked hook, and entities
+registered through `defineModuleResource`, state none either. The limits
+(sorting, `or`, `isNull`, `federation.maxKeys`, a mapped foreign key) are in the
 [`@concepta/rockets-core` README](packages/rockets-core/README.md#row-scope-on-relations).
 
 ### `TenantScopeHook` does NOT protect the tenant column on writes

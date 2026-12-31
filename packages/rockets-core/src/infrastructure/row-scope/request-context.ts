@@ -1,4 +1,4 @@
-import type { PlainLiteralObject, Type } from '@nestjs/common';
+import type { PlainLiteralObject } from '@nestjs/common';
 import { AppContextHost, HooksCtx, OverlayRef } from '@concepta/nestjs-core';
 import { getActor, hasOverlayAccessor } from '../../utils/get-actor.helper';
 
@@ -40,10 +40,7 @@ export function hasCaller(
 }
 
 /** Whether the route behind `ctx` runs `hook` itself. */
-export function routeRunsHook(
-  ctx: PlainLiteralObject,
-  hook: Type<PlainLiteralObject>,
-): boolean {
+export function routeRunsHook(ctx: PlainLiteralObject, hook: object): boolean {
   return (
     hasOverlayAccessor(ctx) &&
     ctx.supports(HooksCtx) &&
