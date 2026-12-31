@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** Concepta `8.0.0-alpha.13`. An empty filter (`Where.or()` with
+  no arguments, a compound with no conditions, `Where.never()`) matches no
+  documents and reads nothing from the backend.
+- **Breaking:** creating a document whose id exists throws upstream's
+  `EntityAlreadyExistsException` (`ENTITY_ALREADY_EXISTS`) instead of
+  `FirestoreDuplicateIdException` (`FIRESTORE_DUPLICATE_ID_ERROR`). The
+  status is still `409`. A create that loses a race to another writer still
+  throws `FirestoreDuplicateIdException`.
+
+### Fixed
+
+- `updateWithPrecondition` now applies the same write scope, key check and
+  soft-delete guard as `update`.
+
 ## 0.1.0-alpha.4 - 2026-12-29
 
 ### Security

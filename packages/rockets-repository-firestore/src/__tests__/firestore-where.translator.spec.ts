@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { Where } from '@concepta/nestjs-repository';
+import {
+  Where,
+  WhereCompoundOperator,
+  type WhereClause,
+} from '@concepta/nestjs-repository';
 
 import {
+  translateDnf,
   translateDnfBranch,
   translateWhereClause,
 } from '../repository/firestore-where.translator';
@@ -95,5 +100,69 @@ describe('firestore-where.translator', () => {
         { field: 'status', op: '==', value: 'done' },
       ]),
     );
+  });
+
+  describe('empty predicates match nothing', () => {
+    const match = Where.eq('status', 'done');
+    const emptyOr: WhereClause = {
+      operator: WhereCompoundOperator.OR,
+      conditions: [],
+    };
+    const emptyAnd: WhereClause = {
+      operator: WhereCompoundOperator.AND,
+      conditions: [],
+    };
+
+    it('translateDnf drops a never branch and keeps its sibling', () => {
+      expect(translateDnf([[Where.never()]])).toEqual([]);
+      expect(translateDnf([[match, Where.never()]])).toEqual([]);
+      expect(translateDnf([[Where.never()], [match]])).toEqual([
+        {
+          filters: [{ field: 'status', op: '==', value: 'done' }],
+          postFilters: [],
+        },
+      ]);
+    });
+
+    it('translateDnfBranch refuses a never leaf instead of dropping it', () => {
+      expect(() => translateDnfBranch([match, Where.never()])).toThrow(
+        /translateDnf/,
+      );
+    });
+
+    it.each([
+      ['Where.never()', Where.never()],
+      ['Where.or()', Where.or()],
+      ['raw empty OR', emptyOr],
+      ['raw empty AND', emptyAnd],
+      ['AND(match, empty OR)', Where.and(match, emptyOr)],
+      ['AND(empty OR, match)', Where.and(emptyOr, match)],
+      ['AND(match, never)', Where.and(match, Where.never())],
+      ['AND(never, match)', Where.and(Where.never(), match)],
+      ['OR(never, empty OR)', Where.or(Where.never(), emptyOr)],
+    ])('translateWhereClause(%s) yields no branch', (_label, clause) => {
+      expect(translateWhereClause(clause)).toEqual([]);
+    });
+
+    it('translateWhereClause keeps the surviving OR sibling', () => {
+      const other = Where.eq('status', 'open');
+      expect(translateWhereClause(Where.or(Where.never(), match))).toHaveLength(
+        1,
+      );
+      expect(
+        translateWhereClause(Where.or(Where.and(match, emptyOr), other)),
+      ).toEqual([
+        {
+          filters: [{ field: 'status', op: '==', value: 'open' }],
+          postFilters: [],
+        },
+      ]);
+    });
+
+    it('translateWhereClause keeps an absent clause unrestricted', () => {
+      expect(translateWhereClause(undefined)).toEqual([
+        { filters: [], postFilters: [] },
+      ]);
+    });
   });
 });

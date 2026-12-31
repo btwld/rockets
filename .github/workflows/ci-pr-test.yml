@@ -86,3 +86,13 @@ jobs:
             coverage/coverage-final.json
             coverage-e2e/lcov.info
             coverage-e2e/coverage-final.json
+
+  # The one check the branch ruleset requires for the matrix above, so
+  # changing the Node versions never means editing the ruleset.
+  build-gate:
+    needs: [build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every matrix leg
+        run: test "${{ needs.build.result }}" = "success"

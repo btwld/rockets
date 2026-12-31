@@ -20,8 +20,8 @@ start if any route is left unguarded.
 
 ```bash
 yarn add @concepta/rockets-core@alpha \
-  @concepta/nestjs-repository@8.0.0-alpha.12 \
-  @concepta/nestjs-core@8.0.0-alpha.12 \
+  @concepta/nestjs-repository@8.0.0-alpha.13 \
+  @concepta/nestjs-core@8.0.0-alpha.13 \
   @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
   @nestjs/common @nestjs/core @concepta/nestjs-access-control accesscontrol \
   jsonwebtoken reflect-metadata rxjs zod
