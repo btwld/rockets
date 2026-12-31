@@ -23,6 +23,7 @@ import { AfterCreateReloadHook } from '../../hooks/after-create-reload.hook';
 import { buildControllerJoins } from './build-controller';
 import { defineResource } from './define-resource';
 import { resolveRelations } from './resolve-relations';
+import { stripTrailingSlashes } from './string-guards';
 
 export function materialiseSubResource(args: {
   readonly parentKey: string;
@@ -81,7 +82,7 @@ export function materialiseSubResource(args: {
       .toLowerCase();
 
   const composePath = (p: string): string =>
-    `${p.replace(/\/+$/, '')}/:${parentParam}/${urlSegment}`;
+    `${stripTrailingSlashes(p)}/:${parentParam}/${urlSegment}`;
   const composedPath: string | string[] = Array.isArray(parentPath)
     ? (parentPath as readonly string[]).map(composePath)
     : composePath(parentPath as string);
