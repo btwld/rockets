@@ -11,10 +11,9 @@ out explicitly.
 
 ## 1. Requirements
 
-- **Node 20.19+** (or 22.12+). The packages are CommonJS and `require()`
-  the ESM `@nestjs/*` 12 line, which needs Node's `require(esm)`. Node
-  20.18 fails with `ERR_REQUIRE_ESM`; Node 21 never got `require(esm)` and
-  is not supported.
+- **Node 22.14+** on the 22 line, or **24.11+**. The packages are CommonJS
+  and `require()` the ESM `@nestjs/*` 12 line, which needs Node's
+  `require(esm)`. Node 20 and Node 23 are not supported.
 - A package manager. The commands below use yarn; npm and pnpm work.
 
 ## 2. Install

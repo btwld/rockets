@@ -12,17 +12,13 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     strategy:
-      # Each leg is a separate claim (the floor, the current LTS); one
-      # failing must not cancel the other's evidence or its artifacts.
+      # Each leg is a separate claim (the floor and the two newer LTS lines);
+      # one failing must not cancel the others' evidence or their artifacts.
       fail-fast: false
       matrix:
-        # 20.19.0 is the published minimum (`engines`): the CommonJS build
-        # needs `require(esm)` for the ESM Nest 12 line, so the floor runs the
-        # unit + package e2e suites here (the example apps run in
-        # release-readiness on the same floor). `@nestjs/core` is preloaded in the test
-        # runner (vitest.setup.preload-nest-core.mts) because a CommonJS
-        # require of the still-evaluating ESM module throws on 20.19.
-        node-version: [20.19.0, 22.x]
+        # 22.14.0 is the published minimum (`engines`), pinned exactly; the
+        # example apps run on it in release-readiness.
+        node-version: [22.14.0, 24.x, 26.x]
     steps:
       - uses: actions/checkout@v4
       - name: Enable Corepack

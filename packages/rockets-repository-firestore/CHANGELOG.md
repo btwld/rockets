@@ -12,6 +12,8 @@
   `FirestoreDuplicateIdException` (`FIRESTORE_DUPLICATE_ID_ERROR`). The
   status is still `409`. A create that loses a race to another writer still
   throws `FirestoreDuplicateIdException`.
+- **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
+  (was `>=20.19.0`). Upgrade Node before updating.
 
 ### Fixed
 

@@ -9,6 +9,8 @@
 - **Breaking:** an empty filter (`Where.or()` with no arguments, a compound
   with no conditions, `Where.never()`) matches no rows. Leave the clause out
   when you mean "no filter".
+- **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
+  (was `>=20.19.0`). Upgrade Node before updating.
 
 ## 0.1.0-alpha.4 - 2026-12-29
 

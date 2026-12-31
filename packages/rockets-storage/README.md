@@ -56,7 +56,7 @@ filesystem.
 
 ### Requirements
 
-- Node.js 20.19+ on the Node 20 line, or Node.js 22.12+.
+- Node.js 22.14+ on the Node 22 line, or Node.js 24.11+.
 - NestJS 12 for the root Nest module entry point.
 - ESM internally. On supported Node versions the published entry points work
   with both `import` and synchronous `require()`.

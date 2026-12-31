@@ -9,6 +9,8 @@
   rows. One case is left: `findAndCount` with a federated join still ignores
   a hand-built empty compound, so use `Where.never()` there.
 - **Breaking:** the `typeorm` peer is `^0.3.31 || ~1.0.0` (was `^0.3.0`).
+- **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
+  (was `>=20.19.0`). Upgrade Node before updating.
 
 ## 0.1.0-alpha.4 - 2026-12-29
 

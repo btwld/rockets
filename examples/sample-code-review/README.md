@@ -76,7 +76,7 @@ chain so server-to-server callers can authenticate with `X-Api-Key`.
 
 ### Prerequisites
 
-- Node 20+, Yarn 4.
+- Node 22.14+ or 24.11+, Yarn 4.
 - A Firebase project for real auth (or `FIREBASE_USE_FAKE=true` for
   in-process verification).
 - A GitHub OAuth App if you want the GitHub connect flow to work.
