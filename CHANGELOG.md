@@ -27,36 +27,20 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   application code changes. CI runs on 22.14.0, 24 and 26, `build-gate`
   reports the result of the whole matrix as one check, and
   `release:packages` fails when a package's floor differs from the root's.
-
-### Fixed
-
-- `FirestoreRepository.updateWithPrecondition` now applies the same write
-  scope, key check and soft-delete guard as `update`.
-- **Breaking: Node `^22.14.0 || >=24.11.0` is the minimum.** Every package
-  and the repository declare the same `engines.node` (it was `>=20.19.0`, and
-  `>=20.19.0 <21 || >=22.12.0` in `@concepta/rockets-storage`). Node 20 is
-  end-of-life; 22.14 is the first 22.x release with Node-API 10, which
-  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts on
-  the 24 line. Upgrade Node before updating; no application code changes. CI
-  runs on 22.14.0, 24 and 26, `build-gate` reports the result of the whole
-  matrix as one check, and `release:packages` fails when a package's floor
-  differs from the root's.
 - **SQLite examples, docs and tests run on `better-sqlite3` 12.** This line
   still runs `sqlite3`; the next Concepta line accepts only `better-sqlite3`.
   To prepare, replace the `sqlite3` package with `better-sqlite3@12` and
   `type: 'sqlite'` with `type: 'better-sqlite3'`. Version 13 needs TypeORM
   1.1.4. The driver is compiled per Node major, so reinstall after switching
   Node.
-- **Breaking: `@concepta/rockets-repository-typeorm` peers on
-  `typeorm@^0.3.31 || ^1.1.0`** (was `^0.3.31 || ~1.0.0`). Stay on 0.3.31 for
-  now: the pinned `@concepta/nestjs-repository-typeorm` `8.0.0-alpha.13`
-  accepts 1.0 but not 1.1.
 
 ### Fixed
 
+- `FirestoreRepository.updateWithPrecondition` now applies the same write
+  scope, key check and soft-delete guard as `update`.
 - Two writes that both read a versioned row before either commits answer `200`
-  and `409` on SQLite, not `200` and `500`. The change came with Concepta `8.0.0-alpha.13`;
-  `CONFIGURATION.md` still described the old behaviour.
+  and `409` on SQLite, not `200` and `500`. The change came with Concepta
+  `8.0.0-alpha.13`; `CONFIGURATION.md` still described the old behaviour.
 
 ### Removed
 

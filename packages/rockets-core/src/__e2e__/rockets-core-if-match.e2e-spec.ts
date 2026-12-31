@@ -221,8 +221,10 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
   });
 
   // Both requests are inside the app before either reads the row, so this
-  // is a real overlap and not two writes in a row. The loser must be a
-  // version conflict: until `@concepta/nestjs-repository` 8.0.0-alpha.13
+  // is a real overlap and not two writes in a row. Neither sends `If-Match`:
+  // with the header a write that ran second would be refused too, and the
+  // test would pass with no overlap at all. The loser must be a version
+  // conflict: until `@concepta/nestjs-repository` 8.0.0-alpha.13
   // queued transactions on a shared connection it was a 500.
   it('lets one of two overlapping writes win and refuses the other', async () => {
     const row = await create('if-match-widgets');
@@ -231,7 +233,6 @@ describe('If-Match on generated CRUD routes (e2e)', () => {
         .patch(`/if-match-widgets/${row.id}`)
         .set('Authorization', 'Bearer u1')
         .set('X-Overlap', '1')
-        .set('If-Match', `"${row.version}"`)
         .send({ name });
 
     const responses = await Promise.all([write('a'), write('b')]);
