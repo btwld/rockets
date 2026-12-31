@@ -1,12 +1,15 @@
 import type { PlainLiteralObject } from '@nestjs/common';
-import type { AppContextInterface } from '@concepta/nestjs-core';
+import {
+  type Actor,
+  ActorCtx,
+  type AppContextInterface,
+} from '@concepta/nestjs-core';
 import { RowScopeCtx } from '@concepta/nestjs-repository';
-import type { Actor } from '../domain/interfaces/actor.interface';
 import type { RocketsCrudContext } from '../domain/interfaces/rockets-crud-context.interface';
-import { ActorCtx } from '../infrastructure/interceptors/actor.overlay';
 
 /**
- * Reads the `Actor` overlay from any object that exposes the
+ * Reads upstream's `ActorCtx` overlay — a role actor (`userId`, `roles`)
+ * or a system actor (`name`) — from any object that exposes the
  * `AppContextInterface.with()` accessor — typically the CRUD context the
  * upstream `@Ctx(CrudCtx)` decorator delivers, or any AppContextHost
  * produced outside HTTP (jobs, CLI).
@@ -20,6 +23,18 @@ export function getActor<T extends PlainLiteralObject>(
   if (!hasOverlayAccessor(context)) return undefined;
   if (!context.supports(ActorCtx)) return undefined;
   return context.with(ActorCtx);
+}
+
+/**
+ * The acting user's id: the `userId` of a role actor. A system actor, and a
+ * call with no actor, have none — owner hooks match nothing for them.
+ */
+export function getActorUserId<T extends PlainLiteralObject>(
+  context: T | undefined,
+): string | undefined {
+  const actor = getActor(context);
+  if (actor?.kind !== 'role' || actor.userId === undefined) return undefined;
+  return actor.userId;
 }
 
 /**

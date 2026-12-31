@@ -8,7 +8,7 @@ import {
 
 import { deriveEntityKey } from '../../common';
 
-import type { Actor } from '../../domain/interfaces/actor.interface';
+import type { Actor } from '@concepta/nestjs-core';
 import { getActor } from '../../utils/get-actor.helper';
 import {
   EntityHook,

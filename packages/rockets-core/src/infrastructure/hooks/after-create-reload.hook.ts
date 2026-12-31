@@ -1,6 +1,7 @@
 import { Injectable, type PlainLiteralObject, type Type } from '@nestjs/common';
 import {
   type JoinClause,
+  RepositoryAdapter,
   type RepositoryInterface,
   Where,
   type WhereClause,
@@ -15,21 +16,28 @@ import { deriveEntityKey } from '../../common';
 import { InjectDynamicRepository } from '../../common';
 
 /**
- * The joins a single-row read can load on `repo`: relations its metadata
- * declares and does not federate. `findOne` never federates, and a store
- * that declares no relations (Firestore) cannot join at all, so any other
- * join would fail the read or load nothing.
+ * The joins a single-row read can load on `repo` by joining: relations
+ * its metadata declares that are not federated. A federated relation is
+ * read by a second query, which a write response does not need and which
+ * Firestore refuses after a write inside a transaction; a relation the
+ * metadata does not declare would fail the read.
+ *
+ * alpha.16 records federation on the repository's registration, not in
+ * its metadata, so it is read from the bound `RepositoryAdapter` — the
+ * class every repository registered through `RepositoryModule` extends.
  */
 export function loadableJoins<E extends PlainLiteralObject>(
   repo: RepositoryInterface<E>,
   joins: readonly JoinClause[],
 ): JoinClause[] {
-  const local = new Set(
+  const federated =
+    repo instanceof RepositoryAdapter ? repo.federatedRelations : undefined;
+  const declared = new Set(
     (repo.metadata.relations ?? [])
-      .filter((relation) => !relation.federated)
-      .map((relation) => relation.name),
+      .map((relation) => relation.name)
+      .filter((name) => !federated?.has(name)),
   );
-  return joins.filter((join) => local.has(join.relation));
+  return joins.filter((join) => declared.has(join.relation));
 }
 
 /**

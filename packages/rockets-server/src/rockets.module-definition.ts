@@ -12,9 +12,9 @@ import type {
   AuthBootstrap,
   AuthBootstrapContributions,
   AuthBootstrapIdentity,
-  RepositoryBootstrap,
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   ResourceInput,
+  RocketsAccessControlConfig,
   RocketsUserMetadataConfig,
 } from '@concepta/rockets-core';
 import {
@@ -57,8 +57,9 @@ export interface ResolvedRocketsComposition {
   readonly auth: ReadonlyArray<AuthBootstrap>;
   readonly resources: ReadonlyArray<ResourceInput>;
   readonly userMetadata?: RocketsUserMetadataConfig;
-  readonly repository?: RepositoryModuleInterface | RepositoryBootstrap;
+  readonly repository?: RepositoryAdapterInterface;
   readonly enableGlobalGuard?: boolean;
+  readonly accessControl?: RocketsAccessControlConfig;
 }
 
 function resolveSingleContribution<
@@ -91,16 +92,15 @@ function resolveSingleContribution<
 // Composition is the only consumer of identity/contributes; core refuses
 // bootstraps that still carry them, so strip before handing down.
 /**
- * Merges authentication and authorization guard classes contributed by
- * integrations into the route policy's recognised guard lists.
+ * Merges authentication guard classes contributed by integrations into
+ * the route policy's recognised guard list.
  *
  * This is the only place it can happen: contributions are resolved by
  * THIS composition and stripped before bootstraps reach core (core
  * rejects contribution-carrying bootstraps outright). Without the
  * merge, a `defineRocketsAuth` composition — whose authentication guard is
  * upstream `JwtGuard`, not `AuthServerGuard` — reports every route as
- * `unguarded-app`; a custom authorization guard would likewise leave grant
- * metadata looking inert.
+ * `unguarded-app`.
  */
 function mergeContributedGuards(
   routePolicy: RoutePolicy | undefined,
@@ -109,10 +109,7 @@ function mergeContributedGuards(
   const contributedAuth = auth.flatMap(
     (bootstrap) => bootstrap.contributes?.authGuards ?? [],
   );
-  const contributedAcl = auth.flatMap(
-    (bootstrap) => bootstrap.contributes?.aclGuards ?? [],
-  );
-  if (contributedAuth.length === 0 && contributedAcl.length === 0) {
+  if (contributedAuth.length === 0) {
     return routePolicy;
   }
   // `undefined` no longer means "no policy" downstream — core merges
@@ -124,12 +121,7 @@ function mergeContributedGuards(
   const base = routePolicy ?? {};
   return {
     ...base,
-    ...(contributedAuth.length > 0
-      ? { authGuards: [...contributedAuth, ...(base.authGuards ?? [])] }
-      : {}),
-    ...(contributedAcl.length > 0
-      ? { aclGuards: [...contributedAcl, ...(base.aclGuards ?? [])] }
-      : {}),
+    authGuards: [...contributedAuth, ...(base.authGuards ?? [])],
   };
 }
 
@@ -254,6 +246,23 @@ export function resolveRocketsComposition(
     );
   }
 
+  // One access control per app: core registers `AccessControlModule` once
+  // and applies its defaults to whichever configuration arrives. Picking
+  // one of two silently would drop the other's grants.
+  const contributedAccessControl = resolveSingleContribution(
+    auth,
+    'accessControl',
+  );
+  if (
+    extras.accessControl !== undefined &&
+    contributedAccessControl !== undefined
+  ) {
+    throw new Error(
+      'RocketsModule: access control is configured on the module options ' +
+        'and on an auth integration. Configure it in one place.',
+    );
+  }
+
   const appResources = extras.resources ?? [];
   return {
     auth,
@@ -264,6 +273,7 @@ export function resolveRocketsComposition(
     userMetadata: extras.userMetadata ?? identity?.userMetadata,
     repository: extras.repository ?? identity?.repository,
     enableGlobalGuard,
+    accessControl: extras.accessControl ?? contributedAccessControl,
   };
 }
 
@@ -332,7 +342,7 @@ export function createRocketsImports(options: {
       repository: composition.repository,
       resources: composition.resources,
       handlers: options.extras?.handlers,
-      accessControl: options.extras?.accessControl,
+      accessControl: composition.accessControl,
       rowScope: options.extras?.rowScope,
       routePolicy: mergeContributedGuards(
         options.extras?.routePolicy,

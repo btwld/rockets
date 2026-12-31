@@ -11,7 +11,9 @@ import {
 } from '@nestjs/common';
 import {
   ActionEnum,
+  ActorCtx,
   AppContextHost,
+  frozenActor,
   HooksCtx,
   Operation,
 } from '@concepta/nestjs-core';
@@ -23,9 +25,13 @@ import {
   RowScopeCtx,
   Where,
 } from '@concepta/nestjs-repository';
+import type { AccessActorResolverInterface } from '@concepta/nestjs-access-control';
 import type { AuthorizedUser } from '../../domain/interfaces/auth-user.interface';
 import { InjectDynamicRepository } from '../../common';
-import { ActorCtx, buildUserActor } from '../interceptors/actor.overlay';
+import {
+  ROCKETS_ACTOR_RESOLVER_TOKEN,
+  rocketsActorResolver,
+} from '../actor/user-to-actor';
 import {
   buildRowScope,
   ROCKETS_ROW_SCOPE_TOKEN,
@@ -56,7 +62,7 @@ interface RequestWithUserAndParams {
  *
  * **Only when `ownerColumn` is set — the actor owns the parent.**
  * 3. Authenticated actor (`401` otherwise).
- * 4. `ownerColumn === actor.id` (`404` — the same response as "missing"
+ * 4. `ownerColumn === actor.userId` (`404` — the same response as "missing"
  *    so a stranger cannot probe parent existence).
  *
  * `owner: false` / `scope: false` drop the OWNERSHIP half only. Dropping
@@ -132,6 +138,13 @@ export abstract class PathScopeGuard implements CanActivate {
    * the route's hooks will.
    */
   protected resolveRowScope: RocketsRowScopeResolver | undefined = undefined;
+  /**
+   * The app's actor resolver: access control's `actorResolver` when it is
+   * configured, `rocketsActorResolver` otherwise. This guard runs before
+   * the overlay that defines `ActorCtx` for the route, so the parent's
+   * hooks get their actor from the same resolver the route's hooks will.
+   */
+  protected actorResolver: AccessActorResolverInterface = rocketsActorResolver;
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<RequestWithUserAndParams>();
@@ -184,7 +197,7 @@ export abstract class PathScopeGuard implements CanActivate {
       // the bundle-level `parentSelect` is `readonly`.
       ...(select ? { select: [...select] } : {}),
       ...(join ? { join } : {}),
-      ctx: this.parentReadContext(req?.user, req?.params ?? {}, parentId),
+      ctx: await this.parentReadContext(context, req?.params ?? {}, parentId),
     });
     if (!parent) {
       throw new NotFoundException(
@@ -230,26 +243,29 @@ export abstract class PathScopeGuard implements CanActivate {
    * Returns `undefined` when the parent declares no hooks so the
    * hook-free path keeps its previous (context-less) behaviour.
    */
-  private parentReadContext(
-    user: AuthorizedUser | undefined,
+  private async parentReadContext(
+    context: ExecutionContext,
     routeParams: Record<string, unknown>,
     parentId: string,
-  ): PlainLiteralObject | undefined {
+  ): Promise<PlainLiteralObject | undefined> {
     if (!this.parentHooks.length) return undefined;
 
+    const user = context
+      .switchToHttp()
+      .getRequest<RequestWithUserAndParams>()?.user;
     const host = new AppContextHost();
     host.defineOverlay(HooksCtx, {
       hooks: this.parentHooks.map((hook) => ({ hook, type: RepoHook.KEY })),
     });
-    // Declared whenever the request HAS an actor, independent of
+    // Declared whenever the resolver finds an actor, independent of
     // `ownerColumn`: that flag decides whether the GUARD filters by
     // owner, not whether the parent's own hooks get to see who is
     // asking. Omitting it on an owner-less route would silently blind
     // every actor-scoped parent hook. Only a genuinely actor-less
-    // request leaves it undeclared, which is the honest "no actor" —
-    // `getActor()` would otherwise report a user with no id.
-    if (user?.id !== undefined) {
-      host.defineOverlay(ActorCtx, buildUserActor(user));
+    // request leaves it undeclared, which is the honest "no actor".
+    const actor = await this.actorResolver.actorFor(host, context);
+    if (actor) {
+      host.defineOverlay(ActorCtx, frozenActor(actor), { immutable: true });
     }
     // Same terms as `RowScopeOverlay`: only when the app sets `rowScope`,
     // then always — empty without a user — and immutable.
@@ -336,9 +352,11 @@ function getPathScopeGuardSubclass(
     constructor(
       parentRepo: RepositoryInterface<Record<string, unknown>>,
       resolveRowScope?: RocketsRowScopeResolver,
+      actorResolver?: AccessActorResolverInterface,
     ) {
       super();
       this.resolveRowScope = resolveRowScope;
+      if (actorResolver) this.actorResolver = actorResolver;
       this.parentParam = parentParam;
       this.parentEntityKey = parentEntityKey;
       this.ownerColumn = ownerColumn;
@@ -356,6 +374,8 @@ function getPathScopeGuardSubclass(
   inject(Subclass, undefined, 0);
   Inject(ROCKETS_ROW_SCOPE_TOKEN)(Subclass, undefined, 1);
   Optional()(Subclass, undefined, 1);
+  Inject(ROCKETS_ACTOR_RESOLVER_TOKEN)(Subclass, undefined, 2);
+  Optional()(Subclass, undefined, 2);
   Injectable()(Subclass);
 
   const ctor = Subclass;

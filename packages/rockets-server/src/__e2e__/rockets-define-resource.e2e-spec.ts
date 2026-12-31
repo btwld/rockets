@@ -27,9 +27,9 @@ import type {
 } from '@concepta/rockets-core';
 import { RocketsModule } from '../rockets.module';
 import { defineResource } from '@concepta/rockets-core';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { userMetadataConfigFixture } from '../__fixtures__/schemas/user-metadata.schema.fixture';
-import { E2eFakeRepositoryModule } from './helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './helpers/e2e-memory-repository';
 import { e2eAuthBootstrap } from '../__fixtures__/providers/e2e-auth-bootstrap.fixture';
 
 // ────────────────────────────────────────────────────────────────────
@@ -131,12 +131,12 @@ describe('RocketsModule — defineResource() bundle (e2e)', () => {
           auth: e2eAuthBootstrap(TestAuthAdapter),
           userMetadata: {
             ...userMetadataConfigFixture,
-            // Per-entity override — user-metadata uses the in-memory fake
-            // so this suite doesn't need to wire StubUserMetadataEntity into
-            // TypeOrmModule.forRoot.
-            repository: E2eFakeRepositoryModule,
+            // Per-entity override — user-metadata lives on the e2e
+            // connection, so this suite's own connection lists only
+            // GadgetEntity.
+            repository: E2eMemoryRepository,
           },
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           // NOTE: no `repositories` entry for 'gadget' — the bundle
           // below supplies it automatically via buildAppRegistrationPlan.
           resources: [gadgetResource],

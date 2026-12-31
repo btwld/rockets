@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type PlainLiteralObject } from '@nestjs/common';
 import { type RepositoryInterface, Where } from '@concepta/nestjs-repository';
 import {
   PetEntityInterface,
@@ -28,6 +28,17 @@ export class PetModelService implements PetModelServiceInterface {
     return this.repo.findOne({
       where: Where.eq<PetEntity>('id', id),
     });
+  }
+
+  /**
+   * `byId` for a caller holding the request context: forwards `ctx`, so
+   * entity hooks run and the read joins any surrounding transaction.
+   */
+  async byIdInContext(
+    ctx: PlainLiteralObject,
+    id: string,
+  ): Promise<PetEntityInterface | null> {
+    return this.repo.findOne({ where: Where.eq<PetEntity>('id', id), ctx });
   }
 
   async create(data: PetCreatableInterface): Promise<PetEntityInterface> {

@@ -5,6 +5,10 @@ import {
 } from '@concepta/nestjs-access-control';
 import { PetModelService } from './pet-model.service';
 
+/**
+ * The record check behind the pet routes. The grants say which roles may
+ * attempt an action; this decides whether the caller may act on THIS pet.
+ */
 @Injectable()
 export class PetAccessQueryService implements CanAccess {
   private readonly logger = new Logger(PetAccessQueryService.name);
@@ -15,78 +19,45 @@ export class PetAccessQueryService implements CanAccess {
   ) {}
 
   async canAccess(context: AccessControlContextInterface): Promise<boolean> {
-    const user = context.getUser() as {
-      id?: string;
-      userRoles?: ReadonlyArray<{ role: { name: string } }>;
-    };
-    const query = context.getQuery();
-    const http = context
-      .getExecutionContext()
-      .switchToHttp()
-      .getRequest<{ params?: { id?: string } }>();
+    const actor = context.getActor();
+    const { action } = context.getQuery();
+    if (actor.kind !== 'role' || !actor.userId) return false;
+    const roles = actor.roles;
 
     this.logger.debug(
-      `[PetAccessQuery] Action: ${query.action}, Possession: ${query.possession}`,
+      `[PetAccessQuery] Action: ${action}, roles: ${roles.join(',')}`,
     );
 
-    // Manager role intentionally has no delete in app.acl. Users who receive "manager" also
-    // keep the default "user" role, so the guard may match deleteOwn via "user"; deny delete here.
-    if (query.action === 'delete') {
-      const roleNames = user.userRoles?.map((ur) => ur.role.name) ?? [];
-      if (roleNames.includes('manager') && !roleNames.includes('admin')) {
-        return false;
-      }
-    }
+    if (roles.includes('admin')) return true;
 
-    // If permission is 'any', allow (already validated by AccessControlGuard)
-    if (query.possession === 'any') {
-      this.logger.debug(
-        '[PetAccessQuery] Permission is "any" - access granted',
+    // Manager has no delete grant, but managers also keep the default
+    // "user" role, whose grant does include delete; deny it here.
+    if (roles.includes('manager')) return action !== 'delete';
+
+    // A user acts on their own pets only. Creating makes them the owner,
+    // and a list is filtered by owner in the handler.
+    if (action === 'create') return true;
+    const petId = context
+      .getExecutionContext()
+      .switchToHttp()
+      .getRequest<{ params?: { id?: string } }>().params?.id;
+    if (!petId) return true;
+
+    try {
+      const pet = await this.petModelService.byIdInContext(
+        context.getContext(),
+        petId,
       );
-      return true;
+      const isOwner = Boolean(pet && pet.userId === actor.userId);
+      this.logger.debug(
+        `[PetAccessQuery] Ownership check: Pet ${petId} ${
+          isOwner ? 'belongs to' : 'does not belong to'
+        } user ${actor.userId}`,
+      );
+      return isOwner;
+    } catch (error) {
+      this.logger.error(`[PetAccessQuery] Error checking ownership: ${error}`);
+      return false;
     }
-
-    // For 'own' possession, verify ownership
-    if (query.possession === 'own') {
-      if (!user?.id) {
-        return false;
-      }
-      // For create operations, automatically allow (user will be the owner)
-      if (query.action === 'create') {
-        this.logger.debug('[PetAccessQuery] Create action - access granted');
-        return true;
-      }
-
-      // For read/update/delete, check ownership (use Nest HTTP request for route params)
-      const petId = http.params?.id;
-
-      if (petId) {
-        // Single resource - check if pet belongs to user
-        try {
-          const pet = await this.petModelService.byId(petId);
-          const isOwner = Boolean(pet && pet.userId === user.id);
-          this.logger.debug(
-            `[PetAccessQuery] Ownership check: Pet ${petId} ${
-              isOwner ? 'belongs to' : 'does not belong to'
-            } user ${user.id}`,
-          );
-          return isOwner;
-        } catch (error) {
-          this.logger.error(
-            `[PetAccessQuery] Error checking ownership: ${error}`,
-          );
-          return false;
-        }
-      } else {
-        // List operation - will be filtered by userId in the service
-        this.logger.debug(
-          '[PetAccessQuery] List operation - access granted (will be filtered by userId)',
-        );
-        return true;
-      }
-    }
-
-    this.logger.debug('[PetAccessQuery] No matching condition - access denied');
-    return false;
   }
 }

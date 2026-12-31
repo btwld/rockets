@@ -28,7 +28,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import {
   type RepositoryInterface,
@@ -246,7 +246,7 @@ describe('@EntityHook({ entity }) — runtime binding (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(StubAuthAdapter),
           providers: [StubAuthAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [widgetResource, gadgetResource, widgetLogFeature],
           global: true,
         }),

@@ -52,21 +52,25 @@ export type {
   UserMetadataUpdatableInterface,
   UserMetadataModelUpdatableInterface,
   AuthBootstrap,
-  RepositoryBootstrap,
   RepositoryInterface,
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   SchemaEntityCompiler,
   SchemaEntityCompilerOptions,
   Actor,
-  ActorType,
-  ActorContext,
-  WithActor,
+  RoleActorInterface,
+  SystemActorInterface,
   EntityHookContext,
   RocketsCrudContext,
   DefineAuthAdapterOptions,
 } from '@concepta/rockets-core';
 
-export { isRepositoryBootstrap } from '@concepta/rockets-core';
+export {
+  AccessControlExempt,
+  frozenActor,
+  getActorUserId,
+  rocketsActorResolver,
+  userToActor,
+} from '@concepta/rockets-core';
 
 // ── Re-export common utilities ──
 export { Ctx } from '@concepta/nestjs-core';
@@ -98,7 +102,7 @@ export {
 } from '@concepta/rockets-core';
 export type {
   ErrorDetails,
-  RocketsRepositoryModuleInterface,
+  RocketsRepositoryAdapterInterface,
 } from '@concepta/rockets-core';
 
 // ── Declarative resource definition (re-exported from core) ──

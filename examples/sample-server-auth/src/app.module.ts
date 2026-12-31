@@ -10,8 +10,7 @@ import { RocketsModule } from '@concepta/rockets';
 import { RateLimit } from '@concepta/rockets-core';
 import { defineTypeOrmRepository } from '@concepta/rockets-repository-typeorm';
 
-import { ACService } from './access-control.service';
-import { acRules } from './app.acl';
+import { acGrants } from './app.acl';
 import {
   SAMPLE_NOTIFICATION_HANDLERS,
   SampleSendPasswordUpdatedCommand,
@@ -42,15 +41,13 @@ import {
 } from './modules/user';
 import { RoleEntity } from './modules/role';
 
-// Single TypeORM bootstrap owned by the auth integration below.
-// `defineTypeOrmRepository` returns a `RepositoryBootstrap`, which the
-// planner uses for both:
-//   - `forRoot(planEntities)` — DB connection + the union of every
-//     entity referenced by `resources[]`, `userMetadata.entity`, and
-//     `defineRocketsAuth({ persistence })`.
-//   - `forFeature(entities)` — one `DYNAMIC_REPOSITORY_TOKEN_<key>`
-//     provider per registered entity.
-// `defineRocketsAuth` contributes this same bootstrap to Rockets, so the host
+// Single TypeORM adapter owned by the auth integration below.
+// `defineTypeOrmRepository` returns a repository adapter whose
+// `register(entities)` receives every entity referenced by `resources[]`,
+// `userMetadata.entity`, and `defineRocketsAuth({ persistence })`: it opens
+// the DB connection and registers one `DYNAMIC_REPOSITORY_TOKEN_<key>`
+// repository per entity.
+// `defineRocketsAuth` contributes this same adapter to Rockets, so the host
 // does not need to repeat it in `RocketsModule.forRoot`.
 const repo = defineTypeOrmRepository({
   type: 'better-sqlite3',
@@ -170,8 +167,7 @@ const rocketsAuthInput: DefineRocketsAuthInput = {
     },
   },
   accessControl: {
-    service: new ACService(),
-    settings: { rules: acRules },
+    settings: { grants: acGrants },
     appFilter: false,
     imports: [PetModule],
     queryServices: [PetAccessQueryService],
@@ -198,7 +194,6 @@ const rocketsAuth = defineRocketsAuth(rocketsAuthInput);
     }),
   ],
   controllers: [],
-  providers: [ACService, ...SAMPLE_NOTIFICATION_HANDLERS],
-  exports: [ACService],
+  providers: [...SAMPLE_NOTIFICATION_HANDLERS],
 })
 export class AppModule {}

@@ -4,7 +4,7 @@ import type {
   Provider,
   Type,
 } from '@nestjs/common';
-import type { RepositoryModuleInterface } from '@concepta/nestjs-repository';
+import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
 import type { ResourceKind } from './resource-kind.enum';
 
 /**
@@ -21,7 +21,7 @@ export interface ModuleResourceEntityEntry {
   readonly key: string;
   readonly entity: Type<PlainLiteralObject>;
   /** Override the root adapter for this entity only. Defaults to the root `repository`. */
-  readonly repository?: RepositoryModuleInterface;
+  readonly repository?: RepositoryAdapterInterface;
   /** Firestore collection id when the adapter reads `collection` from provider rows. */
   readonly collection?: string;
 }
@@ -34,7 +34,7 @@ export interface ModuleResourceEntityEntry {
 export interface ModuleResourceEntityEntryInput {
   readonly key?: string;
   readonly entity: Type<PlainLiteralObject>;
-  readonly repository?: RepositoryModuleInterface;
+  readonly repository?: RepositoryAdapterInterface;
   readonly collection?: string;
 }
 

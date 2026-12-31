@@ -16,15 +16,7 @@ import type {
 } from '../../../domain/interfaces/rockets-resource-definition.interface';
 import type { InternalOperationOverride } from './internal-operation.types';
 import { DEFAULT_LIST_MAX_LIMIT } from './list-limit.constants';
-
-/** The operations upstream reads an `If-Match` precondition on. */
-const PRECONDITION_OPERATIONS: ReadonlySet<ResourceOperationName> = new Set([
-  Operation.Update,
-  Operation.Replace,
-  Operation.Delete,
-  Operation.SoftDelete,
-  Operation.Restore,
-]);
+import { PRECONDITION_OPERATIONS } from './precondition-operations.constants';
 
 export function normalizeOperationsInput(
   resourceKey: string,
@@ -146,6 +138,11 @@ export function normalizeOperationsInput(
         );
       }
       next.requireVersion = cfg.requireVersion;
+      // Interim, until upstream checks the version in the write statement
+      // itself: the version read and the write must share a transaction,
+      // or two overlapping If-Match writes can both pass. Opt out with
+      // `transactional: false`.
+      if (next.transactional === undefined) next.transactional = true;
     }
     if (cfg.includeDeleted !== undefined) {
       if (op !== Operation.List && op !== Operation.Read) {

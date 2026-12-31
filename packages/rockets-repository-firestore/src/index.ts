@@ -25,7 +25,10 @@ export {
   FIRESTORE_MAX_TRANSACTION_WRITES,
 } from './constants/firestore-transaction.constants';
 export { defineFirestoreEntity } from './repository/firestore-entity-columns';
-export type { DefineFirestoreEntityOptions } from './repository/firestore-entity-columns';
+export type {
+  DefineFirestoreEntityOptions,
+  FirestoreEntityRelation,
+} from './repository/firestore-entity-columns';
 export { ensureFirebaseAdminApp } from './utils/ensure-firebase-admin-app';
 export { backfillSoftDeleteNull } from './utils/backfill-soft-delete-null';
 export type { BackfillSoftDeleteNullOptions } from './utils/backfill-soft-delete-null';
@@ -46,12 +49,12 @@ export {
   AdminFirestoreBackend,
   type AdminFirestoreBackendOptions,
 } from './backends/admin-firestore.backend';
-export { defineFirestoreRepository } from './integration/define-firestore-repository';
+export {
+  defineFirestoreRepository,
+  type FirestoreRepositoryAdapter,
+} from './integration/define-firestore-repository';
 export type { DefineFirestoreRepositoryOptions } from './integration/define-firestore-repository.config';
-export type {
-  FirestoreRepositoryModuleOptions,
-  FirestoreRepositoryRootOptions,
-} from './interfaces/firestore-repository-module-options.interface';
+export type { FirestoreAdapterOptions } from './interfaces/firestore-repository-module-options.interface';
 export { FirestoreTransaction } from './transaction/firestore-transaction';
 export { FirestoreTransactionFactory } from './transaction/firestore-transaction.factory';
 export { runInFirestoreTransaction } from './transaction/run-in-firestore-transaction';

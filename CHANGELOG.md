@@ -7,17 +7,56 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ### Changed
 
-- **Breaking: Concepta `8.0.0-alpha.13`.** `@concepta/rockets-core` peers on
-  exactly that version of `@concepta/nestjs-core` and
-  `@concepta/nestjs-repository`, so move both with it. The type changes are in
-  `api/public-api-policy.md`.
 - **Breaking: an empty filter matches no rows.** `Where.or()` with no
   arguments, a hand-built compound with no conditions and `Where.never()`
   return nothing, alone or next to another predicate, on SQL and Firestore.
   Code that relied on an empty `or()` meaning "no filter" must leave the
   clause out. Custom adapters: see `CONFIGURATION.md` §8.
 - **Breaking: the `typeorm` peer of `@concepta/rockets-repository-typeorm` is
-  `^0.3.31 || ~1.0.0`** (was `^0.3.0`).
+  `^0.3.31 || ^1.1.0`** (was `^0.3.0`), the range
+  `@concepta/nestjs-repository-typeorm` `8.0.0-alpha.16` accepts.
+- **Breaking: Concepta `8.0.0-alpha.16`.** Every v8 module moves to
+  `8.0.0-alpha.16`. `@concepta/rockets-core` peers on exactly that version of
+  `@concepta/nestjs-core` and `@concepta/nestjs-repository`, so move both with
+  it. The type changes are in `api/public-api-policy.md`. What changes for an
+  app:
+  - Repository adapters implement `register(entities)`;
+    `RepositoryBootstrap` and the re-exported `TypeOrmRepositoryModule` are
+    gone. `defineTypeOrmRepository` and `defineFirestoreRepository` keep their
+    call shape; `defineTypeOrmRepository` accepts `postgres`, `mysql`,
+    `mariadb`, `oracle`, `mssql` and `better-sqlite3` (move `type: 'sqlite'`
+    to `better-sqlite3`), and base entities move to the dialect subpaths
+    (`@concepta/rockets-repository-typeorm/sqlite`, …). TypeORM transaction
+    keys become `typeorm-<family>:<data source>` (`typeorm-sqlite:default`,
+    `typeorm-postgres:default`).
+  - Access control uses CASL grants. Replace `service` and
+    `settings: { rules }` with `settings: { grants }` keyed `role:<name>`
+    (CONFIGURATION §5a).
+    Each grant decorator carries its own guard, so `aclGuards` and
+    `requireAclGuard` are gone, and `requireAcl` is on whenever
+    `accessControl` is set, on `RocketsModule` or on `defineRocketsAuth`
+    (setting both fails): an authenticated route needs a grant or
+    `@AccessControlExempt`. Grants have no `own` or `any`: a ported
+    `deleteOwn` covers every row, and a `CanAccess` service that read
+    `possession` from its query must decide from the actor's roles instead.
+    `acl: false` writes the exemption, and `/me` and the built-in auth and
+    admin controllers carry it. Soft delete and restore grant their own
+    actions. Field-level grants filter responses and refuse sorts, filters and
+    writes on hidden fields with `403`. A sub-resource grant now answers `403`
+    before the parent is read, and the parent's hooks see the actor the
+    configured `actorResolver` builds.
+  - The actor is upstream's `{ kind: 'role', roles, userId }`. Replace
+    `actor.id` with `getActorUserId(ctx)`.
+  - Generated writes on an entity with a version column, zod or
+    hand-written class, run in a transaction by default. Without it, two
+    overlapping writes on Postgres both passed the version check and one
+    update was lost; a new Postgres suite (`yarn test:postgres`, run in CI)
+    pins one `200` and one `409`.
+  - A write naming a property that is not a column answers `400`
+    (`UNKNOWN_COLUMN`). A TypeORM `findOne` with no `where` returns a row.
+    A federated identity entity needs a `userId` column. Firestore refuses
+    ordering by a nested path and hand-built soft-deleted rows, and its
+    relations are declared with `defineFirestoreEntity({ relations })`.
 - **Breaking: Firestore entities declare their stored fields.** The
   adapter listed prototype properties, which hold nothing for declared
   fields, and upstream's next release refuses unknown columns. Use
@@ -35,12 +74,6 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   application code changes. CI runs on 22.14.0, 24 and 26, `build-gate`
   reports the result of the whole matrix as one check, and
   `release:packages` fails when a package's floor differs from the root's.
-  end-of-life; 22.14 is the first 22.x release with Node-API 10, which
-  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts on
-  the 24 line. Upgrade Node before updating; no application code changes. CI
-  runs on 22.14.0, 24 and 26, `build-gate` reports the result of the whole
-  matrix as one check, and `release:packages` fails when a package's floor
-  differs from the root's.
 - **Breaking: relations load through explicit joins, never eagerly.**
   `RocketsRelationFieldMeta.eager` is removed and the TypeORM zod compiler
   no longer marks relations eager. Upstream's repositories stop loading
@@ -63,7 +96,9 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   `actor: { metadata }`. It maps the authenticated user to flat values, and
   core attaches them to every request as upstream's `RowScopeCtx`: immutable,
   and `{}` when nobody is authenticated. `Actor.metadata` and
-  `RocketsActorOptions` are removed; the actor is `{ id, type }`.
+  `RocketsActorOptions` are removed; the actor is upstream's
+  `{ kind: 'role', roles, userId }` (see the Concepta `8.0.0-alpha.16`
+  entry above).
   `TenantScopeHook` and `TenantStampHook` now call `resolve({ scope, actor })`
   instead of `resolve(actor)`. Still fail-closed: no actor means no rows. To
   migrate:
@@ -84,20 +119,19 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
     `RowScopeCtx` on its context instead.
   - An app that already attaches its own `RowScopeCtx` keeps working as long
     as it does not set `rowScope`. With both, every request fails.
-- **SQLite examples, docs and tests run on `better-sqlite3` 12.** This line
-  still runs `sqlite3`; the next Concepta line accepts only `better-sqlite3`.
-  To prepare, replace the `sqlite3` package with `better-sqlite3@12` and
-  `type: 'sqlite'` with `type: 'better-sqlite3'`. Version 13 needs TypeORM
-  1.1.4. The driver is compiled per Node major, so reinstall after switching
-  Node.
+- **SQLite examples, docs and tests run on `better-sqlite3` 12.** Concepta
+  `8.0.0-alpha.16` accepts no other SQLite driver. To migrate, replace the
+  `sqlite3` package with `better-sqlite3@12` and `type: 'sqlite'` with
+  `type: 'better-sqlite3'`. Version 13 needs TypeORM 1.1.4. The driver is
+  compiled per Node major, so reinstall after switching Node.
 
 ### Fixed
 
 - `FirestoreRepository.updateWithPrecondition` now applies the same write
   scope, key check and soft-delete guard as `update`.
-- Two writes that both read a versioned row before either commits answer `200`
-  and `409` on SQLite, not `200` and `500`. The change came with Concepta
-  `8.0.0-alpha.13`; `CONFIGURATION.md` still described the old behaviour.
+- Two overlapping writes to one versioned row no longer answer `500` on SQLite.
+  They run one after the other: with the same `If-Match` one answers `200` and
+  the other `409`, and without it both answer `200`.
 
 ### Removed
 

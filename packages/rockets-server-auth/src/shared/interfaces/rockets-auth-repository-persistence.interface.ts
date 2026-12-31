@@ -9,7 +9,7 @@ import type {
   RoleAssignmentEntityInterface,
 } from '@concepta/nestjs-role';
 import type { IdentityEntityInterface } from '@concepta/nestjs-federated';
-import type { RepositoryModuleInterface } from '@concepta/rockets-core';
+import type { RepositoryAdapterInterface } from '@concepta/rockets-core';
 
 /**
  * Entity classes that Rockets Auth needs for repository persistence.
@@ -38,8 +38,8 @@ export interface RocketsAuthRepositoryPersistenceEntities {
  * planner rows (plus `OtpModule.forFeature` when `userOtp` is set).
  */
 export interface RocketsAuthRepositoryPersistenceOptions {
-  /** Repository adapter module (e.g. TypeOrmRepositoryModule). */
-  readonly module: RepositoryModuleInterface;
+  /** Repository adapter module (e.g. `defineTypeOrmRepository(...)`). */
+  readonly module: RepositoryAdapterInterface;
   /** Entity classes keyed by friendly identifiers. */
   readonly entities: RocketsAuthRepositoryPersistenceEntities;
 }

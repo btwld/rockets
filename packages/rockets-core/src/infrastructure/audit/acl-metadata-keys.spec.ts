@@ -12,11 +12,18 @@ import { aclMetadataKeys } from './acl-metadata-keys';
 /**
  * The keys are the load-bearing assumption of the whole audit: resolve
  * the wrong ones and every route reads as ungranted — the permissive
- * direction. One read-back test against the REAL decorators pins that
- * `SetMetadata`'s `KEY` and what the decorator writes stay the same
- * thing.
+ * direction. A read-back test against the REAL decorators pins that the
+ * keys derived from a probe class are the ones a route's decorators
+ * write, and a second pins their current values.
  */
 describe('ACL metadata keys', () => {
+  it('resolves the keys upstream writes grants and query services under', () => {
+    expect(aclMetadataKeys()).toEqual({
+      grant: 'ACCESS_CONTROL_MODULE_GRANT_METADATA',
+      query: 'ACCESS_CONTROL_MODULE_QUERY_METADATA',
+    });
+  });
+
   it('reads back what the real decorators write, under the resolved keys', () => {
     class InvoiceCanAccess {
       async canAccess(): Promise<boolean> {

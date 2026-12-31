@@ -11,9 +11,11 @@ import {
   type Type,
 } from '@nestjs/common';
 import { AuthPublic } from '@concepta/nestjs-authentication';
+import { AccessControlGrant } from '@concepta/nestjs-access-control';
 import { z } from 'zod';
 import { collectRouteAudit } from './collect-route-audit';
 import { AuthSession } from '../../decorators/auth-session.decorator';
+import { AccessControlExempt } from '../access-control/access-control-exempt.decorator';
 
 @Controller('profile')
 class ProfileController {
@@ -189,5 +191,54 @@ describe('collectRouteAudit — unvalidatedSchemaParams', () => {
   it('does not count an unrelated pipe', () => {
     const [route] = scan(OtherPipedController).routes;
     expect(route.unvalidatedSchemaParams).toEqual(['body']);
+  });
+});
+
+@Controller('exempt')
+@AccessControlExempt('class reason')
+class ExemptController {
+  @Get()
+  inherited() {}
+
+  @AccessControlExempt('handler reason')
+  @Post()
+  own() {}
+}
+
+@Controller('granted')
+@AccessControlGrant({ resource: 'thing', action: 'read' })
+class ClassGrantController {
+  @Get()
+  read() {}
+}
+
+describe('collectRouteAudit — access control', () => {
+  it('reports the exemption reason, the handler winning over the class', () => {
+    const report = collectRouteAudit({
+      controllers: [
+        { controller: ExemptController, methodNames: ['inherited', 'own'] },
+      ],
+      globalGuards: ['AuthServerGuard'],
+      authGuards: ['AuthServerGuard'],
+    });
+
+    expect(
+      Object.fromEntries(report.routes.map((r) => [r.handler, r.aclExempt])),
+    ).toEqual({ inherited: 'class reason', own: 'handler reason' });
+  });
+
+  it('reads a class-level grant, as the upstream guard does', () => {
+    const report = collectRouteAudit({
+      controllers: [
+        { controller: ClassGrantController, methodNames: ['read'] },
+      ],
+      globalGuards: ['AuthServerGuard'],
+      authGuards: ['AuthServerGuard'],
+    });
+
+    expect(report.routes[0]).toMatchObject({
+      aclAction: 'read',
+      aclResource: 'thing',
+    });
   });
 });

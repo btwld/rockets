@@ -8,9 +8,9 @@ import {
 
 import { InMemoryFirestoreBackend } from '../backends/in-memory-firestore.backend';
 import { FirestorePreconditionFailedException } from '../exceptions/firestore-precondition-failed.exception';
-import { FirestoreRepositoryModule } from '../firestore-repository.module';
 import { isFirestoreRepository } from '../repository/firestore-repository';
 import { defineFirestoreEntity } from '../repository/firestore-entity-columns';
+import { firestoreRepositories } from '../__fixtures__/firestore-repositories.fixture';
 
 class CounterEntity {
   id!: string;
@@ -24,7 +24,7 @@ describe('FirestoreRepository.increment', () => {
     const backend = new InMemoryFirestoreBackend();
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'counter',
@@ -66,7 +66,7 @@ describe('FirestoreRepository.increment', () => {
   it('rejects a missing document when exists: true (default)', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'counter',
@@ -95,7 +95,7 @@ describe('FirestoreRepository.increment', () => {
   it('updateWithPrecondition writes the patch when the document exists', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'counter',
@@ -131,7 +131,7 @@ describe('FirestoreRepository.increment', () => {
   it('updateWithPrecondition fails when exists: true and the document is missing', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        FirestoreRepositoryModule.forFeature(
+        ...firestoreRepositories(
           [
             {
               key: 'counter',

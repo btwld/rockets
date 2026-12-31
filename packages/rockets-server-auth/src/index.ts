@@ -36,10 +36,10 @@ export {
   AccessControlQuery,
   AccessControlReadMany,
   AccessControlReadOne,
-  AccessControlRecoverOne,
   AccessControlReplaceOne,
+  AccessControlRestoreOne,
+  AccessControlSoftDeleteOne,
   AccessControlUpdateOne,
-  PossessionEnum,
 } from '@concepta/nestjs-access-control';
 export { ActionEnum } from '@concepta/nestjs-core';
 export type {

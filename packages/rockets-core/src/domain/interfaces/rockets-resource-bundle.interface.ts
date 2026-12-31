@@ -1,6 +1,6 @@
 import type { PlainLiteralObject, Type } from '@nestjs/common';
 import type {
-  RepositoryModuleInterface,
+  RepositoryAdapterInterface,
   RepositoryProviderOptions,
 } from '@concepta/nestjs-repository';
 import type { RocketsResourceConfig } from './rockets-resource.interface';
@@ -37,7 +37,7 @@ export interface CrudResource<
    * explicitly only to opt this resource out of the app default.
    */
   readonly persistence: {
-    readonly module?: RepositoryModuleInterface;
+    readonly module?: RepositoryAdapterInterface;
     readonly entity: RepositoryProviderOptions<E>;
   };
   /**

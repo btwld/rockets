@@ -1,6 +1,6 @@
 import type { AuthenticationStrategiesSettingsInterface } from '@concepta/nestjs-authentication';
 import { EventModule } from '@concepta/nestjs-event';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { DynamicModule, INestApplication, Type } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -128,7 +128,7 @@ function defaultDefineRocketsAuthInput(
     }),
     inject: [],
     persistence: {
-      module: TypeOrmRepositoryModule,
+      module: TypeOrmSqliteRepositoryModule,
       entities: {
         user: UserFixture,
         userCredentials: UserCredentialEntityFixture,

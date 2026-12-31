@@ -25,7 +25,7 @@ What it demonstrates:
 - `defineRocketsAuth()` end-to-end: persistence entities, user-metadata,
   role CRUD, invitations, access control, mailer wiring.
 - Three-role RBAC (`admin`, `manager`, `user`) defined in
-  `src/app.acl.ts` via the `accesscontrol` library.
+  `src/app.acl.ts` as access grants keyed by role.
 - Per-resource ownership checks via a `CanAccess` query service (`PetAccessQueryService`).
 - Three resources sharing the same access rules (`pet`, `pet-vaccination`, `pet-appointment`).
 - A sample mailer implementation (logger-backed for dev) wired through `services.mailerService`.
@@ -103,17 +103,17 @@ authenticated as an admin.
 
 The three roles in `src/app.acl.ts`:
 
-| Role      | Pet / Vaccination / Appointment                                                                 |
-| --------- | ----------------------------------------------------------------------------------------------- |
-| `admin`   | `createAny`, `readAny`, `updateAny`, `deleteAny`                                                |
-| `manager` | `createAny`, `readAny`, `updateAny` (no delete)                                                 |
-| `user`    | `createOwn`, `readOwn`, `updateOwn`, `deleteOwn` (ownership-checked by `PetAccessQueryService`) |
+| Role      | Pet / Vaccination / Appointment                                     |
+| --------- | ------------------------------------------------------------------- |
+| `admin`   | `create`, `read`, `update`, `delete`                                |
+| `manager` | `create`, `read`, `update` (no delete)                              |
+| `user`    | `create`, `read`, `update`, `delete` (own pets only, checked below) |
 
-The `PetAccessQueryService.canAccess()` runs **after** the grant table
-matches — it refines `:own` rules by comparing `pet.userId` to the
+The `PetAccessQueryService.canAccess()` runs **after** a grant matches — it
+limits a `user` to their own pets by comparing `pet.userId` to the
 requester's id. The same service intentionally denies delete for users
 carrying both `manager` and `user` roles (manager has no delete grant;
-the `user` `deleteOwn` would otherwise leak through).
+the `user` grant would otherwise leak through).
 
 ### Add a new resource that follows the same rules
 
@@ -182,8 +182,7 @@ defineRocketsAuth({
 examples/sample-server-auth
 ├── src/
 │   ├── app.module.ts                Single composition root
-│   ├── app.acl.ts                   Role + resource enums + accesscontrol grants
-│   ├── access-control.service.ts    AccessControlServiceInterface impl
+│   ├── app.acl.ts                   Role + resource enums + access grants
 │   ├── main.ts                      Bootstrap (helmet, swagger, admin seed)
 │   ├── shared/persistence/          AuditedSqliteEntity (app-owned audit columns)
 │   ├── modules/

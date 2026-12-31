@@ -142,6 +142,13 @@ function relationInclude(
   return 'default';
 }
 
+/** Whether the schema declares a version column (`f.version()`). */
+export function hasVersionField(schema: z.ZodObject): boolean {
+  return Object.entries(schema.shape).some(
+    ([key, field]) => unwrapField(field, key).meta.db?.version === true,
+  );
+}
+
 export function hasDeletedAtField(schema: z.ZodObject): boolean {
   return Object.entries(schema.shape).some(
     ([key, field]) => unwrapField(field, key).meta.db?.deletedAt === true,

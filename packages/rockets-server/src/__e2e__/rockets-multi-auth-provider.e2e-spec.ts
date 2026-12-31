@@ -11,7 +11,7 @@ import type {
 import { defineAuthAdapter, extractBearerToken } from '@concepta/rockets-core';
 import { RocketsModule } from '../rockets.module';
 import { userMetadataConfigFixture } from '../__fixtures__/schemas/user-metadata.schema.fixture';
-import { E2eFakeRepositoryModule } from './helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './helpers/e2e-memory-repository';
 
 // ────────────────────────────────────────────────────────────────────
 // Auth Provider Fixtures
@@ -130,7 +130,7 @@ function buildApp(adapter: Type<AuthAdapterInterface>) {
       RocketsModule.forRoot({
         auth: defineAuthAdapter(adapter),
         userMetadata: userMetadataConfigFixture,
-        repository: E2eFakeRepositoryModule,
+        repository: E2eMemoryRepository,
       }),
     ],
   }).compile();
@@ -142,7 +142,7 @@ function buildChainApp(adapters: ReadonlyArray<Type<AuthAdapterInterface>>) {
       RocketsModule.forRoot({
         auth: adapters.map((entry) => defineAuthAdapter(entry)),
         userMetadata: userMetadataConfigFixture,
-        repository: E2eFakeRepositoryModule,
+        repository: E2eMemoryRepository,
       }),
     ],
   }).compile();

@@ -1,7 +1,7 @@
 import { AppContextHost } from '@concepta/rockets-core';
 import { QueryBus, QueryHandler, IQueryHandler } from '@nestjs/cqrs';
 import type { AuthenticationUserResult } from '@concepta/nestjs-authentication';
-import { DomainAggregate } from '@concepta/nestjs-core/aggregate';
+import { MutableAggregate } from '@concepta/nestjs-core/aggregate';
 import { GetUserByUsernameQuery, UserInterface } from '@concepta/nestjs-user';
 
 import { RocketsAuthUserPortGetByUsernameQuery } from '../impl/rockets-auth-user-port-get-by-username.query';
@@ -26,7 +26,7 @@ export class RocketsAuthUserPortGetByUsernameHandler
   ): Promise<AuthenticationUserResult> {
     const aggregate = await this.queryBus.execute<
       GetUserByUsernameQuery,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(
       new GetUserByUsernameQuery(
         AppContextHost.from(query.ctx),

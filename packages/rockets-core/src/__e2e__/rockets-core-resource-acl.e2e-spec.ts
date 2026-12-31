@@ -15,7 +15,6 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-  ExecutionContext,
   Global,
   INestApplication,
   Injectable,
@@ -25,7 +24,7 @@ import {
 import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import { ActionEnum, withOpenApi } from '@concepta/nestjs-core';
@@ -34,10 +33,9 @@ import {
   AccessControlQuery,
   AccessControlReadMany,
   type AccessControlContextInterface,
-  type AccessControlServiceInterface,
+  type AccessGrants,
   type CanAccess,
 } from '@concepta/nestjs-access-control';
-import { AccessControl } from 'accesscontrol';
 import request from 'supertest';
 import { z } from 'zod';
 import type {
@@ -45,7 +43,6 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { AuthorizedUser } from '../domain/interfaces/auth-user.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { USER_METADATA_MODULE_ENTITY_KEY } from '../rockets-core.constants';
@@ -87,35 +84,29 @@ class RoleAuthProvider implements AuthAdapterInterface {
   }
 }
 
-class AcService implements AccessControlServiceInterface {
-  async getUser(context: ExecutionContext): Promise<unknown> {
-    return context.switchToHttp().getRequest().user;
-  }
-  async getUserRoles(context: ExecutionContext): Promise<string | string[]> {
-    const user = context.switchToHttp().getRequest().user as
-      | Pick<AuthorizedUser, 'userRoles'>
-      | undefined;
-    return user?.userRoles?.map((userRole) => userRole.role.name) ?? [];
-  }
-}
-
-const acRules = new AccessControl();
-acRules.grant('admin').resource('widget').createAny().readAny().updateAny();
-acRules.grant('user').resource('widget').readAny().updateOwn();
-acRules.grant('admin').resource('gadget').createAny().readAny().updateAny();
-// A sub-resource is a DIFFERENT resource in the rules — it inherits
-// nothing from its parent's `acl.resource`.
-acRules.grant('admin').resource('widget-note').createAny().readAny();
-acRules.grant('user').resource('widget-note').readAny();
+const acGrants: AccessGrants = {
+  'role:admin': [
+    { action: ['create', 'read', 'update'], subject: 'widget' },
+    { action: ['create', 'read', 'update'], subject: 'gadget' },
+    // A sub-resource is a DIFFERENT subject in the grants — it inherits
+    // nothing from its parent's `acl.resource`.
+    { action: ['create', 'read'], subject: 'widget-note' },
+  ],
+  // `update` on widget is narrowed to the caller's own row by the
+  // resource's CanAccess service, not by the grant.
+  'role:user': [
+    { action: ['read', 'update'], subject: 'widget' },
+    { action: 'read', subject: 'widget-note' },
+  ],
+};
 
 /**
  * Never registered by the test module — it must arrive in
  * `AccessControlModule` purely because the resource declared it.
  *
- * Resource-level `acl.query` binds the service at CLASS level, so it is
- * consulted on every route of the resource, not just the ones with
- * `own` possession. Collection routes carry no row to own, hence the
- * early return.
+ * Resource-level `acl.query` is stamped on every route of the resource,
+ * so it is consulted on collection routes too. Those carry no row to
+ * own, hence the early return.
  */
 @Injectable()
 class WidgetAccessQueryService implements CanAccess {
@@ -327,14 +318,13 @@ describe('declarative resource acl (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(RoleAuthProvider),
           providers: [RoleAuthProvider],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [widgetResource, widgetOps, gadgetResource],
+          // `requireAcl` is on with access control: every authenticated
+          // route here declares a grant or `acl: false`, or boot fails.
           accessControl: {
-            service: new AcService(),
-            settings: { rules: acRules },
+            settings: { grants: acGrants },
             appFilter: false,
-            // Every authenticated route in this app declares its grant.
-            enforceGrants: true,
           },
           global: true,
         }),
@@ -384,8 +374,8 @@ describe('declarative resource acl (e2e)', () => {
     await request(app.getHttpServer()).get('/widgets').expect(401);
   });
 
-  it('resolves the auto-registered CanAccess service for `own` possession', async () => {
-    // `user` has `updateOwn`, and the query service only approves the
+  it('resolves the auto-registered CanAccess service for record access', async () => {
+    // `user` may update widgets, and the query service only approves the
     // widget it owns. Nothing registered the service but the resource.
     await request(app.getHttpServer())
       .patch(`/widgets/${ownedWidgetId}`)
@@ -423,6 +413,24 @@ describe('declarative resource acl (e2e)', () => {
       .expect(403);
   });
 
+  // The grant is a route guard; the sub-resource's scope guard runs
+  // after it on the same route. A caller without the grant is refused
+  // before the parent is looked up, so a missing parent still answers
+  // 403, never 404.
+  it('refuses an ungranted sub-resource write before reading the parent', async () => {
+    await request(app.getHttpServer())
+      .post('/widgets/00000000-0000-4000-8000-000000000000/notes')
+      .set('Authorization', 'Bearer user')
+      .send({ body: 'nope' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/widgets/00000000-0000-4000-8000-000000000000/notes')
+      .set('Authorization', 'Bearer admin')
+      .send({ body: 'no parent' })
+      .expect(404);
+  });
+
   it('a per-operation query REPLACES the resource-level one', async () => {
     const created = await request(app.getHttpServer())
       .post('/gadgets')
@@ -437,7 +445,7 @@ describe('declarative resource acl (e2e)', () => {
       .expect(200);
 
     // `update` declared a strict one. If the permissive resource-level
-    // service were also consulted (class level, first, break-on-true)
+    // service were also consulted (any service answering true admits)
     // this would be a 200.
     await request(app.getHttpServer())
       .patch(`/gadgets/${created.body.id}`)
@@ -463,15 +471,6 @@ describe('declarative resource acl (e2e)', () => {
 });
 
 describe('declarative resource acl — boot failures', () => {
-  const bareResource = defineResource<WidgetEntity>({
-    key: 'widget',
-    entity: WidgetEntity,
-    path: 'widgets',
-    tags: ['Widgets'],
-    dto: { response: widgetResponseSchema },
-    operations: { list: {} },
-  });
-
   const aclResource = defineResource<WidgetEntity>({
     key: 'widget',
     entity: WidgetEntity,
@@ -486,75 +485,10 @@ describe('declarative resource acl — boot failures', () => {
     expect(() =>
       buildAppRegistrationPlan({
         resources: [aclResource],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
         accessControl: false,
       }),
     ).toThrow(/declared `acl` but the app configured no root/);
-  });
-
-  it('rejects declarative acl when the configured app guard is disabled', () => {
-    expect(() =>
-      buildAppRegistrationPlan({
-        resources: [aclResource],
-        repository: TypeOrmRepositoryModule,
-        accessControl: true,
-        accessControlGuard: false,
-      }),
-    ).toThrow(/appGuard[\s\S]*disabled[\s\S]*aclGuards/);
-  });
-
-  it('allows a disabled guard when every operation explicitly opts out', () => {
-    const optedOut = defineResource<WidgetEntity>({
-      key: 'widget',
-      entity: WidgetEntity,
-      path: 'widgets',
-      tags: ['Widgets'],
-      acl: { resource: 'widget' },
-      dto: { response: widgetResponseSchema },
-      operations: { list: { acl: false } },
-    });
-
-    expect(() =>
-      buildAppRegistrationPlan({
-        resources: [optedOut],
-        repository: TypeOrmRepositoryModule,
-        accessControl: true,
-        accessControlGuard: false,
-      }),
-    ).not.toThrow();
-  });
-
-  it('rejects an ungranted authenticated operation under enforceGrants', () => {
-    expect(() =>
-      buildAppRegistrationPlan({
-        resources: [bareResource],
-        repository: TypeOrmRepositoryModule,
-        accessControl: true,
-        enforceGrants: true,
-      }),
-    ).toThrow(/carry no grant/);
-  });
-
-  it('accepts the same app once the bundle declares acl', () => {
-    expect(() =>
-      buildAppRegistrationPlan({
-        resources: [aclResource],
-        repository: TypeOrmRepositoryModule,
-        accessControl: true,
-        enforceGrants: true,
-      }),
-    ).not.toThrow();
-  });
-
-  it('rejects enforceGrants without root accessControl', () => {
-    expect(() =>
-      buildAppRegistrationPlan({
-        resources: [bareResource],
-        repository: TypeOrmRepositoryModule,
-        accessControl: false,
-        enforceGrants: true,
-      }),
-    ).toThrow(/requires root `accessControl`/);
   });
 
   it('rejects a per-operation acl action with no resource-level acl', () => {
@@ -615,7 +549,7 @@ describe('declarative resource acl — boot failures', () => {
     ).toThrow(/writes but declares no/);
   });
 
-  it('leaves a manual-decorator app alone when enforceGrants is off', () => {
+  it('plans a manual-decorator app without declared acl', () => {
     const manual = defineResource<WidgetEntity>({
       key: 'widget',
       entity: WidgetEntity,
@@ -628,7 +562,7 @@ describe('declarative resource acl — boot failures', () => {
     expect(() =>
       buildAppRegistrationPlan({
         resources: [manual],
-        repository: TypeOrmRepositoryModule,
+        repository: TypeOrmSqliteRepositoryModule,
         accessControl: true,
       }),
     ).not.toThrow();

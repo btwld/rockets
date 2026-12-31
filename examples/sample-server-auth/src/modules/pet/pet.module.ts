@@ -9,11 +9,9 @@ import { Module } from '@nestjs/common';
  * module scope as the dynamic-repository registration produced by
  * `defineResource({ entity: PetEntity })`.
  *
- * `PetAccessQueryService` is registered by `AccessControlModule` itself —
- * the v7 access-control module adds every entry of
- * `accessControl.queryServices: [...]` to its own provider list, and
- * `AccessControlGuard` resolves it via strict `moduleRef.resolve()`
- * against that same scope.
+ * `PetAccessQueryService` is registered by `AccessControlModule` itself:
+ * every entry of `accessControl.queryServices: [...]` becomes one of its
+ * providers, and `AccessControlGuard` resolves it from there.
  *
  * Kept as an empty placeholder so existing `imports: [PetModule]` entries
  * (`app.module.ts`, `accessControl.imports`) keep type-checking.

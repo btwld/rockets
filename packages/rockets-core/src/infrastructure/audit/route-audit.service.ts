@@ -5,7 +5,6 @@ import {
   MetadataScanner,
   ModuleRef,
 } from '@nestjs/core';
-import { AccessControlGuard } from '@concepta/nestjs-access-control';
 
 import type { AuthAdapterInterface } from '../../domain/interfaces/auth-adapter.interface';
 import { AUTH_ADAPTERS_TOKEN } from '../../rockets-core.constants';
@@ -112,9 +111,6 @@ export class RouteAuditService {
       authGuards: guards
         .filter((guard) => guard.isAuth)
         .map((guard) => guard.name),
-      aclGuards: guards
-        .filter((guard) => guard.isAcl)
-        .map((guard) => guard.name),
       csrfGuards: guards
         .filter((guard) => guard.isCsrf)
         .map((guard) => guard.name),
@@ -148,10 +144,8 @@ export class RouteAuditService {
    * actually runs, where the provider list does not:
    *
    * - `getGlobalGuards()` returns resolved INSTANCES, so a factory that
-   *   resolved to `null` disappears with `filter`. Upstream
-   *   access-control registers an `APP_GUARD` factory unconditionally
-   *   and resolves it to `null` when `appGuard: false`; counting that
-   *   wrapper reported an app with zero authentication as guarded.
+   *   resolved to `null` disappears with `filter`; counting such a
+   *   wrapper once reported an app with zero authentication as guarded.
    * - `getGlobalRequestGuards()` carries request/transient-scoped
    *   guards, which Nest routes to `injectables` — invisible to
    *   `DiscoveryService.getProviders()`. Missing them hard-failed a
@@ -166,18 +160,15 @@ export class RouteAuditService {
   private resolveGlobalGuards(): Array<{
     readonly name: string;
     readonly isAuth: boolean;
-    readonly isAcl: boolean;
     readonly isCsrf: boolean;
     readonly runsAdapterChain: boolean;
     readonly verifiesCookieCredential: boolean;
   }> {
     const recognised = this.policy?.authGuards ?? [];
-    const recognisedAcl = this.policy?.aclGuards ?? [];
     const recognisedCsrf = this.policy?.csrfGuards ?? [];
     const result: Array<{
       name: string;
       isAuth: boolean;
-      isAcl: boolean;
       isCsrf: boolean;
       runsAdapterChain: boolean;
       verifiesCookieCredential: boolean;
@@ -191,9 +182,6 @@ export class RouteAuditService {
         isAuth:
           instance instanceof AuthServerGuard ||
           recognised.some((type) => instance instanceof type),
-        isAcl:
-          instance instanceof AccessControlGuard ||
-          recognisedAcl.some((type) => instance instanceof type),
         isCsrf:
           instance instanceof CsrfGuard ||
           recognisedCsrf.some((type) => instance instanceof type),
@@ -221,12 +209,6 @@ export class RouteAuditService {
           isOrExtends(metatype as Type<unknown>, [
             AuthServerGuard,
             ...recognised,
-          ]),
-        isAcl:
-          isClass &&
-          isOrExtends(metatype as Type<unknown>, [
-            AccessControlGuard,
-            ...recognisedAcl,
           ]),
         isCsrf:
           isClass &&

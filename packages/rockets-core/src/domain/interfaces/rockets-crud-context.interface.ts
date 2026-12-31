@@ -11,7 +11,7 @@ import type { AppContextInterface } from '@concepta/nestjs-core';
  *   `operation`, `action`, and `options`. It remains an open record via
  *   `PlainLiteralObject`.
  * - `AppContextInterface` — `with(overlay)` accessor used by `getActor()`
- *   to read the `Actor` overlay published by `ActorOverlay`.
+ *   to read the `Actor` overlay defined by `AccessContextOverlay`.
  *
  * Hooks read the actor via the `getActor(ctx)` helper rather than typing
  * `ctx.actor` directly — the actor is published into the overlay at

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-  ExecutionContext,
   INestApplication,
   Injectable,
   UnauthorizedException,
@@ -9,16 +8,15 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 import { withOpenApi } from '@concepta/nestjs-core';
 import { getDynamicRepositoryToken } from '@concepta/nestjs-repository';
 import {
   AccessControlCreateOne,
   AccessControlReadMany,
-  AccessControlServiceInterface,
+  type AccessGrants,
 } from '@concepta/nestjs-access-control';
-import { AccessControl } from 'accesscontrol';
 import request from 'supertest';
 import { z } from 'zod';
 import type {
@@ -26,7 +24,6 @@ import type {
   AuthAttemptResult,
   AuthRequest,
 } from '../domain/interfaces/auth-adapter.interface';
-import type { AuthorizedUser } from '../domain/interfaces/auth-user.interface';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { RocketsCoreModule } from '../rockets-core.module';
 import { USER_METADATA_MODULE_ENTITY_KEY } from '../rockets-core.constants';
@@ -66,21 +63,12 @@ class RoleAuthProvider implements AuthAdapterInterface {
   }
 }
 
-class AcService implements AccessControlServiceInterface {
-  async getUser(context: ExecutionContext): Promise<unknown> {
-    return context.switchToHttp().getRequest().user;
-  }
-  async getUserRoles(context: ExecutionContext): Promise<string | string[]> {
-    const user = context.switchToHttp().getRequest().user as
-      | Pick<AuthorizedUser, 'userRoles'>
-      | undefined;
-    return user?.userRoles?.map((userRole) => userRole.role.name) ?? [];
-  }
-}
-
-const acRules = new AccessControl();
-acRules.grant('admin').resource('gizmo').createAny().readAny();
-acRules.grant('user').resource('gizmo').readAny();
+// Rockets' default actor resolver turns `user.userRoles` into the
+// `role:<name>` keys these grants are filed under.
+const acGrants: AccessGrants = {
+  'role:admin': [{ action: ['create', 'read'], subject: 'gizmo' }],
+  'role:user': [{ action: 'read', subject: 'gizmo' }],
+};
 
 @Entity('gizmos')
 class GizmoEntity {
@@ -138,7 +126,7 @@ describe('RocketsCoreModule — opt-in accessControl (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(RoleAuthProvider),
           providers: [RoleAuthProvider],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           resources: [
             defineResource({
               key: 'gizmo',
@@ -160,8 +148,7 @@ describe('RocketsCoreModule — opt-in accessControl (e2e)', () => {
             }),
           ],
           accessControl: {
-            service: new AcService(),
-            settings: { rules: acRules },
+            settings: { grants: acGrants },
             appFilter: false,
           },
           global: true,
@@ -207,5 +194,142 @@ describe('RocketsCoreModule — opt-in accessControl (e2e)', () => {
 
   it('unauthenticated request is rejected before ACL evaluation', async () => {
     await request(app.getHttpServer()).get('/gizmos').expect(401);
+  });
+});
+
+// ── Field-level grants ──
+
+@Entity('ledger_entries')
+class LedgerEntryEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) label!: string;
+  @Column({ type: 'varchar', nullable: true }) costCenter?: string | null;
+}
+
+const ledgerCreateSchema = withOpenApi(
+  z.object({ label: z.string(), costCenter: z.string().optional() }),
+  'LedgerEntryCreateDto',
+);
+
+const ledgerResponseSchema = withOpenApi(
+  z.object({
+    id: z.uuid(),
+    label: z.string(),
+    costCenter: z.string().nullish(),
+  }),
+  'LedgerEntryResponseDto',
+);
+
+/**
+ * `user` reads and creates ledger entries, but only their `id` and
+ * `label`: `costCenter` is hidden from them. `admin` holds every field.
+ */
+const ledgerGrants: AccessGrants = {
+  'role:admin': [{ action: ['create', 'read'], subject: 'ledger-entry' }],
+  'role:user': [
+    { action: 'read', subject: 'ledger-entry', fields: ['id', 'label'] },
+    { action: 'create', subject: 'ledger-entry', fields: ['label'] },
+  ],
+};
+
+describe('RocketsCoreModule — field-level grants (e2e)', () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        TypeOrmModule.forRoot({
+          type: 'better-sqlite3',
+          database: ':memory:',
+          entities: [LedgerEntryEntity],
+          synchronize: true,
+          dropSchema: true,
+        }),
+        MetaRepoModule,
+        RocketsCoreModule.forRoot({
+          auth: defineAuthAdapter(RoleAuthProvider),
+          providers: [RoleAuthProvider],
+          repository: TypeOrmSqliteRepositoryModule,
+          resources: [
+            defineResource({
+              key: 'ledgerEntry',
+              entity: LedgerEntryEntity,
+              path: 'ledger-entries',
+              tags: ['Ledger'],
+              acl: { resource: 'ledger-entry' },
+              dto: {
+                response: ledgerResponseSchema,
+                create: ledgerCreateSchema,
+              },
+              operations: { list: {}, create: {} },
+            }),
+          ],
+          // Upstream's default `appFilter` drops the fields the caller
+          // cannot read from each response.
+          accessControl: { settings: { grants: ledgerGrants } },
+          global: true,
+        }),
+      ],
+      providers: [{ provide: APP_GUARD, useClass: AuthServerGuard }],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    await app.init();
+
+    await request(app.getHttpServer())
+      .post('/ledger-entries')
+      .set('Authorization', 'Bearer admin')
+      .send({ label: 'rent', costCenter: 'cc-1' })
+      .expect(201);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('refuses to sort by a field the caller cannot read', async () => {
+    await request(app.getHttpServer())
+      .get('/ledger-entries?sort=costCenter,ASC')
+      .set('Authorization', 'Bearer user')
+      .expect(403);
+  });
+
+  it('refuses to filter by a field the caller cannot read', async () => {
+    await request(app.getHttpServer())
+      .get('/ledger-entries?filter=costCenter||$eq||cc-1')
+      .set('Authorization', 'Bearer user')
+      .expect(403);
+  });
+
+  it('leaves the hidden field out of the response', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/ledger-entries')
+      .set('Authorization', 'Bearer user')
+      .expect(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0]).toEqual({
+      id: expect.any(String),
+      label: 'rent',
+    });
+
+    const admin = await request(app.getHttpServer())
+      .get('/ledger-entries')
+      .set('Authorization', 'Bearer admin')
+      .expect(200);
+    expect(admin.body.data[0].costCenter).toBe('cc-1');
+  });
+
+  it('refuses a write that sets the hidden field', async () => {
+    await request(app.getHttpServer())
+      .post('/ledger-entries')
+      .set('Authorization', 'Bearer user')
+      .send({ label: 'mine', costCenter: 'cc-2' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .post('/ledger-entries')
+      .set('Authorization', 'Bearer user')
+      .send({ label: 'mine' })
+      .expect(201);
   });
 });

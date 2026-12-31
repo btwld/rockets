@@ -22,7 +22,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { TypeOrmRepositoryModule } from '@concepta/rockets-repository-typeorm';
+import { TypeOrmSqliteRepositoryModule } from '@concepta/rockets-repository-typeorm/sqlite';
 import { withOpenApi } from '@concepta/nestjs-core';
 import request from 'supertest';
 import { z } from 'zod';
@@ -114,7 +114,7 @@ describe('replace must not reassign an owner or a tenant (e2e)', () => {
         RocketsCoreModule.forRoot({
           auth: defineAuthAdapter(TwoUserAdapter),
           providers: [TwoUserAdapter],
-          repository: TypeOrmRepositoryModule,
+          repository: TypeOrmSqliteRepositoryModule,
           rowScope: (user) => ({ userId: user.id }),
           resources: [
             defineResource<PetEntity>({

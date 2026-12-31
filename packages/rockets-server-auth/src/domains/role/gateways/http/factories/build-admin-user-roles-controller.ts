@@ -30,7 +30,11 @@ import {
   GetAssignedRolesQuery,
   type RoleAssignment,
 } from '@concepta/nestjs-role';
-import { getAppContext, rocketsSchemaValidation } from '@concepta/rockets-core';
+import {
+  AccessControlExempt,
+  getAppContext,
+  rocketsSchemaValidation,
+} from '@concepta/rockets-core';
 import type { Request } from 'express';
 import type { z } from 'zod';
 
@@ -49,6 +53,7 @@ export function buildAdminUserRolesController(
   extras: AdminUserRolesControllerExtras = {},
 ): Type<unknown> {
   @UseGuards(AdminGuard)
+  @AccessControlExempt('admin route: AdminGuard restricts it to administrators')
   @UsePipes(new StandardSchemaValidationPipe(rocketsSchemaValidation))
   @ApiBearerAuth()
   @ApiTags('admin')

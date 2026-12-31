@@ -35,7 +35,7 @@ the user has already had to fix more than once.
    `@InjectDynamicRepository(KEY)` + `RepositoryInterface<Entity>`. **Features
    built on top of core import these from `@concepta/rockets-core`** (it
    re-exports the repository abstraction — `InjectDynamicRepository`,
-   `RepositoryInterface`, `RepositoryModuleInterface`, `Where`,
+   `RepositoryInterface`, `RepositoryAdapterInterface`, `Where`,
    `getDynamicRepositoryToken` — so feature/server code never depends on
    the upstream repository package directly). The symbols originate in
    `@concepta/nestjs-repository`; only core and adapter packages import them
@@ -44,7 +44,7 @@ the user has already had to fix more than once.
    `defineModuleResource({ entities: [...] })` contributes additional
    rows) plus `userMetadata.entity` for the metadata row — never via a
    module-local `TypeOrmModule.forFeature()`. The default adapter is the
-   single top-level `repository: RepositoryModuleInterface` field.
+   single top-level `repository: RepositoryAdapterInterface` field.
    `rockets-server-auth` exposes **`defineRocketsAuth()`**, which contributes
    auth entity rows to the same `resources[]` / planner pipeline as core.
    Do not register the same auth keys twice.
@@ -56,7 +56,7 @@ the user has already had to fix more than once.
 
 4. **One `repository` adapter at the root, every bundle owns its own
    entity.** `RocketsCoreModule` / `RocketsModule` options carry a single
-   top-level `repository: RepositoryModuleInterface` (default adapter)
+   top-level `repository: RepositoryAdapterInterface` (default adapter)
    plus a `userMetadata` config (`entity` + named `updateSchema` /
    `responseSchema`, optional per-entity `repository` override — what
    `defineZodUserMetadata` returns). All other persistence rows are contributed by
@@ -201,31 +201,30 @@ the user has already had to fix more than once.
       required** (schema or `false`); path defaults to the key; optional
       resource `params` for path validation. See `CONFIGURATION.md` §6a.
 
-16. **Every repository call forwards `ctx`.** A call that omits it runs
-    with **all entity hooks disabled** and **outside the surrounding
-    operation's transaction**. Neither is a type error and neither shows
-    up in a passing test — this is the defect class behind issue #45,
-    where a guard's parent lookup ran hook-free for a whole development
-    cycle behind a green suite. Take the context from where you are: a
-    hook's second argument, the CRUD context a CQRS handler receives, or
-    the scope you opened with `TransactionScope.run` — which **starts no
-    transaction by itself**. The outermost `run()` installs a
-    `TransactionManager` on `txCtx` and owns commit/rollback; a *nested*
-    `run()` joins the outer manager, committing nothing and ignoring its
-    own `timeout` — but a nested `readOnly` that CONTRADICTS the scope it
-    joined throws `TransactionReadOnlyConflictException` and aborts the
-    outer scope. The adapter starts the real transaction lazily, on the
-    first repository call that forwards `txCtx`. There is **no
-    `propagation` option** (upstream `8.0.0-alpha.10` removed it, and
-    `TransactionRequiredException` with it): `run()` always fails OPEN, so
-    a scope with no transaction factory registered for the store you are
-    writing runs unprotected and nothing warns. `transactional: true`
-    exists only on CRUD and operation-resource operations; anything else
-    opens its own scope. One exception: an `op.sse()` operation REJECTS
-    `Transactional()` at definition time (on the operation or on the
-    resource) — the handler returns its Observable immediately, so the
-    transaction would commit before any event is emitted. Open one
-    inside the stream instead. Full seam with examples:
+16. **Every repository call forwards `ctx`.** A call that omits it runs with
+    **all entity hooks disabled** and **outside the surrounding operation's
+    transaction**. Neither is a type error and neither shows up in a passing
+    test — this is the defect class behind issue #45, where a guard's parent
+    lookup ran hook-free for a whole development cycle behind a green suite.
+    Take the context from where you are: a hook's second argument, the CRUD
+    context a CQRS handler receives, or the scope you opened with
+    `TransactionScope.run` — which **starts no transaction by itself**. The
+    outermost `run()` installs a `TransactionManager` on `txCtx` and owns
+    commit/rollback; a *nested* `run()` joins the outer manager and commits
+    nothing, but its own `timeout` applies, and any error it throws (a timeout
+    included) dooms the shared transaction even when the outer callback
+    catches it. A nested `readOnly` that CONTRADICTS the scope it joined
+    throws `TransactionReadOnlyConflictException`. The adapter starts the real
+    transaction lazily, on the first repository call that forwards `txCtx`.
+    There is **no `propagation` option** (upstream `8.0.0-alpha.10` removed
+    it, and `TransactionRequiredException` with it): with no transaction
+    factory registered at all, `run()` fails OPEN, runs unprotected and logs
+    one warning. `transactional: true` exists only on CRUD and
+    operation-resource operations; anything else opens its own scope. One
+    exception: an `op.sse()` operation REJECTS `Transactional()` at definition
+    time (on the operation or on the resource) — the handler returns its
+    Observable immediately, so the transaction would commit before any event
+    is emitted. Open one inside the stream instead. Full seam with examples:
     `CONFIGURATION.md` §8a; SSE specifics in §6c.
 
 17. **Every README example is a real file, and the gate runs it.** A

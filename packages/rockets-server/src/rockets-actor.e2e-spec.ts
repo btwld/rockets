@@ -20,7 +20,7 @@ import {
 } from '@concepta/rockets-core';
 import request from 'supertest';
 
-import { E2eFakeRepositoryModule } from './__e2e__/helpers/e2e-fake-repository.module';
+import { E2eMemoryRepository } from './__e2e__/helpers/e2e-memory-repository';
 import { ServerAuthAdapterFixture } from './__fixtures__/providers/server-auth.adapter.fixture';
 import type { RocketsOptions } from './rockets.module-definition';
 import { userMetadataConfigFixture } from './__fixtures__/schemas/user-metadata.schema.fixture';
@@ -50,7 +50,7 @@ const baseOptions: RocketsOptions = {
   settings: {},
   auth: e2eAuthBootstrap(ServerAuthAdapterFixture),
   userMetadata: userMetadataConfigFixture,
-  repository: E2eFakeRepositoryModule,
+  repository: E2eMemoryRepository,
 };
 
 const rolesScope: RocketsRowScopeResolver = (user) => ({
@@ -85,7 +85,7 @@ describe('RocketsModule rowScope (e2e)', () => {
       .expect(200);
 
     expect(res.body).toEqual({
-      actor: { id: 'serverauth-user-1', type: 'user' },
+      actor: { kind: 'role', roles: ['admin'], userId: 'serverauth-user-1' },
       rowScope: { roles: ['admin'] },
     });
   });
@@ -99,7 +99,7 @@ describe('RocketsModule rowScope (e2e)', () => {
       .expect(200);
 
     expect(res.body).toEqual({
-      actor: { id: 'serverauth-user-1', type: 'user' },
+      actor: { kind: 'role', roles: ['admin'], userId: 'serverauth-user-1' },
       rowScope: null,
     });
   });

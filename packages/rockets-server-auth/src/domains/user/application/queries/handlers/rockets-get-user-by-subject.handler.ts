@@ -1,7 +1,7 @@
 import { AppContextHost } from '@concepta/rockets-core';
 import { QueryBus, QueryHandler, IQueryHandler } from '@nestjs/cqrs';
 import type { AuthenticationUserResult } from '@concepta/nestjs-authentication';
-import { DomainAggregate } from '@concepta/nestjs-core/aggregate';
+import { MutableAggregate } from '@concepta/nestjs-core/aggregate';
 import { GetUserBySubjectQuery, UserInterface } from '@concepta/nestjs-user';
 
 import { RocketsGetUserBySubjectQuery } from '../impl/rockets-get-user-by-subject.query';
@@ -41,7 +41,7 @@ export class RocketsGetUserBySubjectHandler
   ): Promise<AuthenticationUserWithRoles> {
     const aggregate = await this.queryBus.execute<
       GetUserBySubjectQuery,
-      DomainAggregate<UserInterface> | null
+      MutableAggregate<UserInterface> | null
     >(
       new GetUserBySubjectQuery(
         AppContextHost.from(query.ctx),

@@ -4,7 +4,7 @@ import {
   EntityHook,
   type EntityHookContext,
   PassthroughEntityHookBase,
-  getActor,
+  getActorUserId,
   getCrudContext,
 } from '@concepta/rockets-core';
 import { AuditAction, AuditLogEntity } from './audit-log.entity';
@@ -109,7 +109,7 @@ export abstract class AuditLogHook<
     ctx?: EntityHookContext,
   ): Promise<void> {
     const crudCtx = getCrudContext(ctx);
-    const actor = getActor(ctx);
+    const userId = getActorUserId(ctx);
 
     // Forward `ctx` so the audit insert joins the parent's transaction —
     // otherwise a parent rollback would leave an orphan audit row that
@@ -118,7 +118,7 @@ export abstract class AuditLogHook<
     // re-invoke us when the ctx's entity becomes `auditLog`.
     await this.auditRepo.create(
       {
-        actorId: actor?.id ?? null,
+        actorId: userId ?? null,
         action,
         resource: crudCtx?.entity ?? 'unknown',
         resourceId:

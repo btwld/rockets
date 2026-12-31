@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { auditableEntity, f, rocketsFieldMeta } from '@concepta/rockets-core/zod';
+import {
+  auditableEntity,
+  f,
+  rocketsFieldMeta,
+} from '@concepta/rockets-core/zod';
 import { zodEntityCompiler } from '../../zod-bindings';
 import { tagSchema } from '../tag/tag.schema';
 import { PetTagEntity, petTagSchema } from './pet-tag.schema';

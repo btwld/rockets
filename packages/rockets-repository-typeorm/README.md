@@ -25,7 +25,7 @@ reaching for the upstream one directly.
 | Piece                             | What it does                                                                                  |
 | --------------------------------- | --------------------------------------------------------------------------------------------- |
 | `defineTypeOrmRepository(conn)`   | The root adapter. Owns the connection AND registers every entity the planner collected.        |
-| Upstream re-exports               | `TypeOrmRepositoryModule`, `TypeOrmRepository`, `TypeOrmTransaction`, base entities, and more. |
+| Upstream re-exports               | `TypeOrmRepository`, `TypeOrmTransaction`, `TypeOrmTransactionFactory`, and more.             |
 | `typeOrmZodEntityCompiler`        | `/zod` subpath. Turns a zod schema into a real TypeORM entity class.                           |
 | `assertSingleTypeOrmInstance()`   | Turns Nest's opaque "could not find DataSource element" into the actual cause.                 |
 
@@ -54,8 +54,8 @@ reaching for the upstream one directly.
 ```bash
 yarn add @concepta/rockets-repository-typeorm@alpha \
   @concepta/rockets-core@alpha \
-  @concepta/nestjs-repository@8.0.0-alpha.13 \
-  @concepta/nestjs-core@8.0.0-alpha.13 \
+  @concepta/nestjs-repository@8.0.0-alpha.16 \
+  @concepta/nestjs-core@8.0.0-alpha.16 \
   @nestjs/common @nestjs/core @nestjs/typeorm typeorm@0.3 \
   reflect-metadata rxjs better-sqlite3@12 zod
 ```
@@ -185,9 +185,9 @@ DELETE /pets/:id
 ### What just happened
 
 - `defineTypeOrmRepository(connection)` is the only place TypeORM is named.
-  It returns a `RepositoryBootstrap`: core calls `forRoot(entities)` with
-  the union of every entity the planner collected, and `forFeature(...)`
-  for each dynamic repository token.
+  It returns a repository adapter: core calls its `register(entities)` once
+  with every entity row the planner routed to it, and the adapter opens the
+  connection and registers a repository for each dynamic repository token.
 - `defineResource({ entity: PetEntity })` contributed the entity row *and*
   the CRUD controller. The connection never lists entities — duplicating
   that list is the bug this design removes.
@@ -228,8 +228,9 @@ does not pull it in.
 
 ### Point at another driver
 
-`defineTypeOrmRepository` takes `TypeOrmModuleOptions` unchanged, so any
-driver TypeORM supports works:
+`defineTypeOrmRepository` takes `TypeOrmModuleOptions` unchanged and picks
+the upstream adapter for its `type`: `postgres`, `mysql`, `mariadb`,
+`oracle`, `mssql` or `better-sqlite3`. Any other `type` fails at boot:
 
 ```typescript
 defineTypeOrmRepository({
@@ -245,10 +246,11 @@ overwritten if you pass one.
 ### Register a repository the planner does not own
 
 Migration code, a legacy module, or a feature that predates `resources[]`
-can still use the upstream module directly:
+registers its entity through a module resource, so it shares the root
+connection:
 
 ```typescript
-TypeOrmRepositoryModule.forFeature([LegacyEntity]);
+defineModuleResource({ entities: [{ entity: LegacyEntity }] });
 ```
 
 Everything exported by `@concepta/nestjs-repository-typeorm` is re-exported
@@ -280,7 +282,7 @@ seam, including how to reach the driver's `EntityManager`, is
 two copies of `typeorm` in one process register the provider under one token
 and look it up under another. Nest reports it with no cause.
 
-`defineTypeOrmRepository().forRoot()` calls `assertSingleTypeOrmInstance()`
+`defineTypeOrmRepository().register()` calls `assertSingleTypeOrmInstance()`
 first, which fails with the resolved paths and the fix instead. To fail even
 earlier, call it from your own bootstrap:
 
@@ -301,6 +303,7 @@ entry, or a pnpm `resolutions` entry.
 | ------------------------------------------- | ------------------------------------------------------------------------------- |
 | `@concepta/rockets-repository-typeorm`      | `defineTypeOrmRepository`, the single-instance helpers, and every upstream export |
 | `@concepta/rockets-repository-typeorm/zod`  | `typeOrmZodEntityCompiler`, `compileEntity`, `CompileEntityOptions`            |
+| `@concepta/rockets-repository-typeorm/sqlite`, `/postgres`, `/mysql`, `/mariadb`, `/oracle`, `/sqlserver` | upstream's per-database repository, transaction and base-entity classes (`AuditSqliteEntity`, `CommonPostgresEntity`, …) |
 
 ### `defineTypeOrmRepository(connection)`
 
@@ -308,7 +311,13 @@ entry, or a pnpm `resolutions` entry.
 | ------------ | ---------------------- | ------------------------------------------------------------------- |
 | `connection` | `TypeOrmModuleOptions` | Passed through to `TypeOrmModule.forRoot`, minus `entities`.      |
 
-Returns a `RepositoryBootstrap` — pass it as `repository` to
+`connection.type` must be one upstream has a repository for: `postgres`,
+`mysql`, `mariadb`, `oracle`, `mssql` or `better-sqlite3`. Any other type
+(`sqlite`, `sqljs`, `cockroachdb`, `aurora-postgres`, `aurora-mysql`, …)
+fails when the adapter registers. Move
+SQLite apps from `type: 'sqlite'` to `type: 'better-sqlite3'`.
+
+Returns a repository adapter — pass it as `repository` to
 `RocketsCoreModule.forRoot`, `RocketsModule.forRoot`, or `createServer`.
 
 ### Helpers

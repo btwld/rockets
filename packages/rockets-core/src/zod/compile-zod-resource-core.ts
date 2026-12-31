@@ -20,7 +20,11 @@ import {
   zodOpConfig,
   type ZodResourceOperations,
 } from './zod-operations';
-import { hasDeletedAtField, projectSchema } from './zod-projections';
+import {
+  hasDeletedAtField,
+  hasVersionField,
+  projectSchema,
+} from './zod-projections';
 import { buildResponseSchema } from './zod-response-schema';
 import { resolveOwnerColumns } from './zod-resource-composition';
 import type {
@@ -159,6 +163,20 @@ export function compileZodCore(input: ZodCoreInput): CompiledZodCore {
     };
   };
 
+  // A versioned schema makes its writes transactional by default, so the
+  // `If-Match` version read and the write share one transaction. Interim,
+  // until upstream checks the version in the write statement itself.
+  // `transactional: false` on the operation opts out.
+  const versioned = hasVersionField(schema);
+  const writeOpConfig = (
+    value: Parameters<typeof zodOpConfig>[0],
+  ): ReturnType<typeof zodOpConfig> => {
+    const config = zodOpConfig(value);
+    return versioned && config.transactional === undefined
+      ? { ...config, transactional: true }
+      : config;
+  };
+
   const list = outputFor('list');
   const operations: ResourceOperationsObject = {
     ...(enabled('list')
@@ -190,7 +208,7 @@ export function compileZodCore(input: ZodCoreInput): CompiledZodCore {
     ...(enabled('update') && update !== undefined
       ? {
           update: {
-            ...zodOpConfig(ops.update),
+            ...writeOpConfig(ops.update),
             input: update,
             output: outputFor('update').resource,
           },
@@ -199,7 +217,7 @@ export function compileZodCore(input: ZodCoreInput): CompiledZodCore {
     ...(enabled('replace') && replace !== undefined
       ? {
           replace: {
-            ...zodOpConfig(ops.replace),
+            ...writeOpConfig(ops.replace),
             input: replace,
             output: outputFor('replace').resource,
           },
@@ -208,7 +226,7 @@ export function compileZodCore(input: ZodCoreInput): CompiledZodCore {
     ...(enabled('delete')
       ? {
           delete: {
-            ...zodOpConfig(ops.delete),
+            ...writeOpConfig(ops.delete),
             ...(overrides.delete?.output
               ? { output: outputFor('delete').resource }
               : {}),
@@ -218,7 +236,7 @@ export function compileZodCore(input: ZodCoreInput): CompiledZodCore {
     ...(enabled('restore')
       ? {
           restore: {
-            ...zodOpConfig(ops.restore),
+            ...writeOpConfig(ops.restore),
             ...(overrides.restore?.output
               ? { output: outputFor('restore').resource }
               : {}),
