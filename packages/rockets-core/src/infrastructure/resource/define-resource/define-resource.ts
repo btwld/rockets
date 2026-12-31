@@ -31,6 +31,7 @@ import {
 } from './defaults';
 import { validateDefinition } from './validate-definition';
 import { Operation } from '@concepta/nestjs-core';
+import { rowScopeFromHooks } from '../../row-scope/hook-row-scope';
 import { AfterUpdateReloadHook } from '../../hooks/after-update-reload.hook';
 import { resolveRelations } from './resolve-relations';
 import { normalizeOperationsInput } from './normalize-operations';
@@ -167,12 +168,15 @@ export function defineResource<E extends PlainLiteralObject>(
   // so a method-level reload runs ahead of the operation's own hooks and
   // the resource's, and every after-write hook sees, and keeps, the
   // reloaded row.
+  const reloadJoins = buildControllerJoins(
+    relations?.filter((entry) => entry.federated !== true),
+  );
   const reloadsWrites =
-    controllerJoins !== undefined &&
+    reloadJoins !== undefined &&
     (operations.includes(Operation.Update) ||
       operations.includes(Operation.Replace));
   const reloadHook = reloadsWrites
-    ? AfterUpdateReloadHook.for(entity, key, controllerJoins)
+    ? AfterUpdateReloadHook.for(entity, key, reloadJoins)
     : undefined;
   const operationOverrides = reloadHook
     ? withReloadHook(normalized.operationOverrides, reloadHook)
@@ -288,9 +292,11 @@ export function defineResource<E extends PlainLiteralObject>(
   };
 
   const persistenceRelations = buildPersistenceRelations(relations);
+  const rowScope = rowScopeFromHooks(entity, hooks ?? []);
   const entityOptions: RepositoryProviderOptions<E> = {
     key,
     entity,
+    ...(rowScope ? { rowScope } : {}),
     ...(persistenceRelations ? { relations: persistenceRelations } : {}),
   };
 

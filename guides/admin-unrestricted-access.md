@@ -157,33 +157,28 @@ function ownerId(ctx?: EntityHookContext): string {
   return id;
 }
 
-export const OwnerOrAdminScope = defineHook(PetEntity, {
-  // List: an admin gets the options unchanged; everyone else gets the owner
-  // clause ANDed onto whatever the client asked for — replacing `where`
-  // would silently drop the caller's own filters.
-  beforeFindAndCount: (options, ctx) => {
-    if (isAdmin(ctx)) return options;
-    const owner = Where.eq<PetEntity>('userId', ownerId(ctx));
-    return {
-      ...options,
-      where: options.where ? Where.and(options.where, owner) : owner,
-    };
-  },
+export const OwnerOrAdminScope = defineHook(
+  PetEntity,
+  {
+    // The filter of every read of a pet (`rowScope` below): list, read, the
+    // lookup before an update or delete, count, and relations into it. An
+    // admin gets the options unchanged; everyone else gets the owner clause
+    // ANDed onto whatever the client asked for, since replacing `where`
+    // would silently drop the caller's own filters.
+    beforeFind: (options, ctx) => {
+      if (isAdmin(ctx)) return options;
+      const owner = Where.eq<PetEntity>('userId', ownerId(ctx));
+      return {
+        ...options,
+        where: options.where ? Where.and(options.where, owner) : owner,
+      };
+    },
 
-  // Read / update / delete all resolve one row through findOne, so scoping
-  // it here covers "can this caller touch that id" in one place.
-  beforeFindOne: (options, ctx) => {
-    if (isAdmin(ctx)) return options;
-    const owner = Where.eq<PetEntity>('userId', ownerId(ctx));
-    return {
-      ...options,
-      where: options.where ? Where.and(options.where, owner) : owner,
-    };
+    // Writes are never "unrestricted": an admin creating a row still owns it.
+    beforeCreate: (payload, ctx) => ({ ...payload, userId: ownerId(ctx) }),
   },
-
-  // Writes are never "unrestricted": an admin creating a row still owns it.
-  beforeCreate: (payload, ctx) => ({ ...payload, userId: ownerId(ctx) }),
-});
+  { rowScope: true },
+);
 ```
 
 ## 5. Wire it

@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **Breaking:** `OwnerScopeHook`, `TenantScopeHook`, `f.owner()` and hooks
+  marked `rowScope: true` state their entity's row scope. It applies to
+  relations into the entity and to calls from other resources, and a written
+  foreign key must name a readable row (`400`). Exposed to-one relations are
+  nullable. Added: `rowScope` on `@EntityHook` and as `defineHook`'s third
+  argument, `withoutRowScope`, `EntityRelation`, the `federation` option, and
+  the optional `relationsOf` on `RocketsRepositoryAdapterInterface`. The steps
+  are in the root `CHANGELOG.md`.
 - **Breaking:** an empty filter (`Where.or()` with no arguments, a compound
   with no conditions, `Where.never()`) matches no rows. Leave the clause out
   when you mean "no filter".

@@ -319,6 +319,18 @@ export interface EntityHookOptions<
    * resource `key`.
    */
   readonly entityKey?: string;
+
+  /**
+   * `true` when this hook's `beforeFind` filter is the entity's row scope:
+   * which rows a caller may read. A resource that lists the hook then has
+   * the filter applied wherever a caller reaches the entity, relations of
+   * other resources included, not only on its own routes.
+   *
+   * Requires `entity`, and a `beforeFind` of its own. `beforeFindOne`,
+   * `beforeFindAndCount` and `beforeCount` apply that filter too, unless
+   * the hook defines them.
+   */
+  readonly rowScope?: boolean;
 }
 
 /**
@@ -330,7 +342,16 @@ export interface EntityHookOptions<
 export interface EntityHookBinding {
   readonly entity: Type<PlainLiteralObject>;
   readonly entityKey: string;
+  /** Set when the hook states the entity's row scope. */
+  readonly rowScope?: true;
 }
+
+/** Reads a row scope hook answers with `beforeFind` unless it defines them. */
+const ROW_SCOPE_READS = [
+  'beforeFindOne',
+  'beforeFindAndCount',
+  'beforeCount',
+] as const;
 
 const ENTITY_HOOK_BINDING = Symbol('rockets:entity-hook-binding');
 
@@ -428,6 +449,45 @@ export function EntityHook<E extends PlainLiteralObject = PlainLiteralObject>(
       );
     }
 
+    // 1b. A row scope is stated once, by `beforeFind`.
+    if (options?.rowScope) {
+      if (!options.entity) {
+        throw new Error(
+          `@EntityHook() ${className}: rowScope needs \`entity\`, the ` +
+            'entity whose rows it scopes.',
+        );
+      }
+      if (
+        typeof prototype.beforeFind !== 'function' ||
+        prototype.beforeFind === PassthroughEntityHookBase.prototype.beforeFind
+      ) {
+        throw new Error(
+          `@EntityHook() ${className}: rowScope is read from \`beforeFind\`, ` +
+            'which this hook does not define. Without it a relation into ' +
+            `${options.entity.name} would read every row.`,
+        );
+      }
+      // The entity's own routes run the hook and not the registered scope,
+      // so every other read it leaves undefined gets the same filter.
+      for (const key of ROW_SCOPE_READS) {
+        const inherited = PassthroughEntityHookBase.prototype[key];
+        if (prototype[key] !== undefined && prototype[key] !== inherited) {
+          continue;
+        }
+        Object.defineProperty(prototype, key, {
+          configurable: true,
+          writable: true,
+          value(
+            this: PassthroughEntityHookBase<E>,
+            readOptions: RepositoryFindOptions<E>,
+            ctx?: EntityHookContext,
+          ) {
+            return this.beforeFind(readOptions, ctx);
+          },
+        });
+      }
+    }
+
     // 2. Stamp method-level lifecycle metadata on overrides. Iterating own
     //    prototype keys (NOT the chain) ensures the abstract base methods
     //    stay metadata-free and are never registered as hooks.
@@ -478,7 +538,11 @@ export function EntityHook<E extends PlainLiteralObject = PlainLiteralObject>(
       Specification(RepoSpec.isEntity(entityKey))(target);
       Reflect.defineMetadata(
         ENTITY_HOOK_BINDING,
-        { entity: options.entity, entityKey } satisfies EntityHookBinding,
+        {
+          entity: options.entity,
+          entityKey,
+          ...(options.rowScope ? { rowScope: true } : {}),
+        } satisfies EntityHookBinding,
         target,
       );
     }

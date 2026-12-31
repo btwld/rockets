@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `defineFirestoreRepository` returns an adapter with `relationsOf`, which core uses
+  to apply a related entity's row scope.
 - **Breaking:** an empty filter (`Where.or()` with
   no arguments, a compound with no conditions, `Where.never()`) matches no
   documents and reads nothing from the backend.

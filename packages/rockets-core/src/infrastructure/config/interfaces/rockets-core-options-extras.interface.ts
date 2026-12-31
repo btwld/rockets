@@ -3,7 +3,10 @@ import type {
   AccessControlOptionsInterface,
   CanAccess,
 } from '@concepta/nestjs-access-control';
-import type { RepositoryAdapterInterface } from '@concepta/nestjs-repository';
+import type {
+  RepositoryAdapterInterface,
+  RepositoryModuleOptionsInterface,
+} from '@concepta/nestjs-repository';
 import type { ResourceInput } from '../../resource/aggregate-resources';
 import type { AuthBootstrap } from '../../../domain/interfaces/auth-bootstrap.interface';
 import type { RoutePolicy } from '../../audit/route-audit.types';
@@ -63,6 +66,14 @@ export interface RocketsCoreOptionsExtrasInterface
    * registers all entities the app needs.
    */
   readonly repository?: RepositoryAdapterInterface;
+
+  /**
+   * Upstream's limits for relations read by their own query, which includes
+   * every relation into an entity with a row scope. `maxKeys` (default 1000)
+   * is the most distinct keys one read may look up; past it the read is
+   * refused. Keep it under what the store accepts in one `IN` list.
+   */
+  readonly federation?: RepositoryModuleOptionsInterface['federation'];
 
   readonly providers?: Provider[];
 

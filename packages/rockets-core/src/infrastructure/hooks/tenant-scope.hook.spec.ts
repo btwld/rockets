@@ -95,6 +95,7 @@ describe('TenantScopeHook.for() factory', () => {
       expect(getEntityHookBinding(Hook)).toEqual({
         entity: PetEntity,
         entityKey: 'pet',
+        rowScope: true,
       });
     });
 
@@ -107,6 +108,7 @@ describe('TenantScopeHook.for() factory', () => {
       expect(getEntityHookBinding(Hook)).toEqual({
         entity: PetEntity,
         entityKey: 'pets',
+        rowScope: true,
       });
     });
   });

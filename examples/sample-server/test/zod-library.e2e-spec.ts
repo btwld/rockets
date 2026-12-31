@@ -158,7 +158,9 @@ describe('library zod resources (e2e)', () => {
         Record<string, unknown>
       >;
       // Single nested object: the bridge emits the `$ref` wrapped in `allOf`.
+      // Nullable: the key can be empty, or name a row the caller can't read.
       expect(properties.author).toEqual({
+        nullable: true,
         allOf: [{ $ref: '#/components/schemas/BookAuthorResponseDto' }],
       });
       const nested = schemaOf('BookAuthorResponseDto').properties as Record<

@@ -24,10 +24,10 @@ import { InjectDynamicRepository } from '../../common';
  * replace. Like {@link AfterCreateReloadHook} it forwards `ctx`, so the
  * re-read joins the write's transaction and runs the entity's read hooks.
  *
- * It re-reads only when the repository can load one of those joins
- * itself (see {@link loadableJoins}). A federated relation, or a store
- * with no joins such as Firestore, gains nothing from the read, and
- * Firestore rejects a read after a write inside a transaction.
+ * It re-reads only when {@link loadableJoins} keeps one of those joins.
+ * `defineResource` leaves out the relations a resource declares federated,
+ * as Firestore requires: it rejects a read after a write inside a
+ * transaction.
  */
 @EntityHook()
 @Injectable()

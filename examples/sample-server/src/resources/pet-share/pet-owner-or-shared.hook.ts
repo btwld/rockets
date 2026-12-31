@@ -23,7 +23,9 @@ import { InjectDynamicRepository } from '@concepta/rockets-core';
  * user" for read-side operations, while keeping write-side scoping
  * (update, delete) locked to the owner.
  *
- * - `beforeFindAndCount` (list) → owner ids ∪ pet ids shared with me.
+ * - `beforeFind` → owner ids ∪ pet ids shared with me. `rowScope: true`
+ *   below makes it the row scope of a pet: it answers list and count too,
+ *   and the `pet` relation of another entity, such as a vaccination.
  * - `beforeFindOne` → same broader scope when the CRUD op is `Read`;
  *   narrows back to `userId = me` when the op is `Update`/`Delete`, since
  *   those route the findOne through the adapter's pre-mutation
@@ -33,7 +35,7 @@ import { InjectDynamicRepository } from '@concepta/rockets-core';
  * Create is untouched — `OwnerStampHook` (paired on the resource) stamps
  * `userId` from the actor on every write.
  */
-@EntityHook({ entity: PetEntity })
+@EntityHook({ entity: PetEntity, rowScope: true })
 @Injectable()
 export class PetOwnerOrSharedHook extends PassthroughEntityHookBase<PlainLiteralObject> {
   constructor(
@@ -43,7 +45,7 @@ export class PetOwnerOrSharedHook extends PassthroughEntityHookBase<PlainLiteral
     super();
   }
 
-  override async beforeFindAndCount(
+  override async beforeFind(
     options: RepositoryFindOptions<PlainLiteralObject>,
     ctx?: EntityHookContext,
   ): Promise<RepositoryFindOptions<PlainLiteralObject>> {

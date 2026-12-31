@@ -87,7 +87,9 @@ export function getCrudContext<
   return context as RocketsCrudContext<E>;
 }
 
-function hasOverlayAccessor(value: unknown): value is AppContextInterface {
+export function hasOverlayAccessor(
+  value: unknown,
+): value is AppContextInterface {
   return (
     typeof value === 'object' &&
     value !== null &&

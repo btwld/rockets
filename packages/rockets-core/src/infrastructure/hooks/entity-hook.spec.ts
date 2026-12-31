@@ -53,6 +53,38 @@ describe('@EntityHook() decorator', () => {
       }).not.toThrow();
     });
 
+    it('throws when rowScope is set without an entity or a beforeFind', () => {
+      class ScopedEntity {
+        id!: string;
+      }
+      class ListOnlyHook extends PassthroughEntityHookBase<ScopedEntity> {}
+      expect(() =>
+        EntityHook({ entity: ScopedEntity, rowScope: true })(ListOnlyHook),
+      ).toThrow(/rowScope is read from `beforeFind`/);
+      expect(() => EntityHook({ rowScope: true })(ListOnlyHook)).toThrow(
+        /rowScope needs `entity`/,
+      );
+    });
+
+    it('answers every read with beforeFind when rowScope is set', async () => {
+      class ScopedEntity {
+        id!: string;
+      }
+      class ScopeHook extends PassthroughEntityHookBase<ScopedEntity> {
+        override beforeFind() {
+          return { take: 1 };
+        }
+        override beforeFindOne() {
+          return { withDeleted: true };
+        }
+      }
+      EntityHook({ entity: ScopedEntity, rowScope: true })(ScopeHook);
+      const hook = new ScopeHook();
+      expect(await hook.beforeFindAndCount({})).toEqual({ take: 1 });
+      expect(await hook.beforeCount({})).toEqual({ take: 1 });
+      expect(await hook.beforeFindOne()).toEqual({ withDeleted: true });
+    });
+
     it('throws on a lifecycle-shaped name with no decorator (issue #136)', () => {
       expect(() => {
         @EntityHook()

@@ -758,12 +758,34 @@ RocketsModule.forRoot({
 Coverage: `list` (`beforeFindAndCount`), `read`/`update`/`delete`
 (`beforeFindOne`), and the `find` / `count` contract methods a service
 calls directly (`beforeFind`, `beforeCount`) — the same lifecycle keys
-`OwnerScopeHook` hooks. The direct pair reaches calls made with a `ctx`
-from this entity's own pipeline; a `ctx` borrowed from another resource
-carries that resource's hook list, not this one's.
+`OwnerScopeHook` hooks. A call made with the `ctx` of another resource, and
+a relation into this entity, read its row scope instead (next section).
 A row outside the resolved set is excluded by the query itself, so it
 surfaces as `404` (never found), not `403` — confirming a row EXISTS to an
 actor who cannot see it is its own leak.
+
+### Row scope: what applies outside the entity's own routes
+
+`OwnerScopeHook`, `TenantScopeHook` and any hook marked `rowScope: true` state
+the row scope of their entity. `defineResource` and `defineSubResource` read it
+from the resource-level `hooks` and register it with upstream's repository
+module. It applies to every read of the entity whose `ctx` names a caller,
+relations included. The entity's own routes run the hook itself, so the filter
+is applied once.
+
+| Where                                         | Result                             |
+| --------------------------------------------- | ---------------------------------- |
+| to-one relation, row not readable             | `null`                             |
+| to-many relation                              | the readable rows                  |
+| filter by a related column                    | matches through readable rows only |
+| foreign key written, row missing or not readable | `400`, one message for both     |
+| `withoutRowScope(ctx)`, no `ctx`, or no caller | not scoped                        |
+
+`ownerScope: false` removes the hook and the scope with it. Per-operation
+`hooks` never state a scope. Sub-resources state no scope of their
+own. The limits (sorting, `or`, `isNull`, `federation.maxKeys`, a mapped
+foreign key) are in the
+[`@concepta/rockets-core` README](packages/rockets-core/README.md#row-scope-on-relations).
 
 ### `TenantScopeHook` does NOT protect the tenant column on writes
 

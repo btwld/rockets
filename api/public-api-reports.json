@@ -361,7 +361,7 @@
         "name": "RocketsCoreOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
+        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly federation?: RepositoryModuleOptionsInterface['federation'];\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsCoreOptionsInterface",
@@ -397,7 +397,7 @@
         "name": "RocketsOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsOptionsExtrasInterface extends Pick<DynamicModule, 'global' | 'controllers'> {\n    enableGlobalGuard?: boolean;\n    disableController?: DisableControllerOptionsInterface;\n    auth?: RocketsAuthOption;\n    userMetadata?: RocketsUserMetadataConfig;\n    repository?: RepositoryAdapterInterface;\n    handlers?: {\n        upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    resources?: ReadonlyArray<ResourceInput>;\n    accessControl?: RocketsAccessControlConfig;\n    routePolicy?: RoutePolicy;\n    rowScope?: RocketsRowScopeResolver;\n}"
+        "signature": "export interface RocketsOptionsExtrasInterface extends Pick<DynamicModule, 'global' | 'controllers'> {\n    enableGlobalGuard?: boolean;\n    disableController?: DisableControllerOptionsInterface;\n    auth?: RocketsAuthOption;\n    userMetadata?: RocketsUserMetadataConfig;\n    repository?: RepositoryAdapterInterface;\n    handlers?: {\n        upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    resources?: ReadonlyArray<ResourceInput>;\n    accessControl?: RocketsAccessControlConfig;\n    routePolicy?: RoutePolicy;\n    rowScope?: RocketsRowScopeResolver;\n    federation?: RocketsCoreOptionsExtrasInterface['federation'];\n}"
       },
       {
         "name": "RocketsOptionsInterface",
@@ -409,7 +409,7 @@
         "name": "RocketsRepositoryAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    relationsOf?(entity: Type<PlainLiteralObject>, entities: readonly Type<PlainLiteralObject>[]): readonly EntityRelation[];\n}"
       },
       {
         "name": "RocketsResourceDefinition",
@@ -2491,7 +2491,7 @@
         "name": "EntityHookBinding",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface EntityHookBinding {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly entityKey: string;\n}"
+        "signature": "export interface EntityHookBinding {\n    readonly entity: Type<PlainLiteralObject>;\n    readonly entityKey: string;\n    readonly rowScope?: true;\n}"
       },
       {
         "name": "EntityHookContext",
@@ -2515,13 +2515,19 @@
         "name": "EntityHookOptions",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface EntityHookOptions<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly entity?: Type<E>;\n    readonly entityKey?: string;\n}"
+        "signature": "export interface EntityHookOptions<E extends PlainLiteralObject = PlainLiteralObject> {\n    readonly entity?: Type<E>;\n    readonly entityKey?: string;\n    readonly rowScope?: boolean;\n}"
       },
       {
         "name": "EntityHookTools",
         "kind": "interface",
         "runtime": false,
         "signature": "export interface EntityHookTools<E extends PlainLiteralObject> {\n    readonly repo: RepositoryInterface<E>;\n    readonly actor: Actor | undefined;\n}"
+      },
+      {
+        "name": "EntityRelation",
+        "kind": "interface",
+        "runtime": false,
+        "signature": "export interface EntityRelation {\n    readonly name: string;\n    readonly target: Type<PlainLiteralObject>;\n}"
       },
       {
         "name": "ErrorDetails",
@@ -2989,7 +2995,7 @@
         "name": "RocketsCoreOptionsExtrasInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
+        "signature": "export interface RocketsCoreOptionsExtrasInterface extends Pick<DynamicModule, 'global'> {\n    readonly auth?: AuthBootstrap | ReadonlyArray<AuthBootstrap>;\n    readonly userMetadata?: RocketsUserMetadataConfig;\n    readonly repository?: RepositoryAdapterInterface;\n    readonly federation?: RepositoryModuleOptionsInterface['federation'];\n    readonly providers?: Provider[];\n    readonly resources?: ReadonlyArray<ResourceInput>;\n    readonly handlers?: {\n        readonly upsertUserMetadata?: Type<AbstractUpsertUserMetadataHandler>;\n        readonly getUserMetadata?: Type<AbstractGetUserMetadataHandler>;\n    };\n    readonly accessControl?: RocketsAccessControlConfig;\n    readonly routePolicy?: RoutePolicy;\n    readonly rowScope?: RocketsRowScopeResolver;\n}"
       },
       {
         "name": "RocketsCoreOptionsInterface",
@@ -3037,7 +3043,7 @@
         "name": "RocketsRepositoryAdapterInterface",
         "kind": "interface",
         "runtime": false,
-        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}"
+        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    relationsOf?(entity: Type<PlainLiteralObject>, entities: readonly Type<PlainLiteralObject>[]): readonly EntityRelation[];\n}"
       },
       {
         "name": "RocketsResourceConfig",
@@ -3481,7 +3487,7 @@
         "name": "defineHook",
         "kind": "function",
         "runtime": true,
-        "signature": "export declare function defineHook<E extends PlainLiteralObject>(entity: Type<E>, fns: EntityHookFns<E>): Type<EntityHookBase<E>>;"
+        "signature": "export declare function defineHook<E extends PlainLiteralObject>(entity: Type<E>, fns: EntityHookFns<E>, options?: Pick<EntityHookOptions<E>, 'rowScope'>): Type<EntityHookBase<E>>;"
       },
       {
         "name": "defineModuleResource",
@@ -3752,6 +3758,12 @@
         "kind": "function",
         "runtime": true,
         "signature": "export declare function withOpenApi<T extends z.ZodType>(schema: T, id?: string): T;"
+      },
+      {
+        "name": "withoutRowScope",
+        "kind": "function",
+        "runtime": true,
+        "signature": "export declare function withoutRowScope(ctx: PlainLiteralObject): PlainLiteralObject;"
       }
     ],
     "@concepta/rockets-core/zod": [
@@ -4251,9 +4263,9 @@
       },
       {
         "name": "FirestoreRepositoryAdapter",
-        "kind": "type",
+        "kind": "interface",
         "runtime": false,
-        "signature": "export type FirestoreRepositoryAdapter = RepositoryAdapterInterface<FirestoreProviderOptions>;"
+        "signature": "export interface FirestoreRepositoryAdapter extends RepositoryAdapterInterface<FirestoreProviderOptions> {\n    relationsOf(entity: Type<PlainLiteralObject>): {\n        readonly name: string;\n        readonly target: Type<PlainLiteralObject>;\n    }[];\n}"
       },
       {
         "name": "FirestoreRepositoryModule",
@@ -4423,9 +4435,9 @@
       },
       {
         "name": "TypeOrmRepositoryAdapter",
-        "kind": "type",
+        "kind": "interface",
         "runtime": false,
-        "signature": "export type TypeOrmRepositoryAdapter = RepositoryAdapterInterface<TypeOrmProviderOptionsInterface>;"
+        "signature": "export interface TypeOrmRepositoryAdapter extends RepositoryAdapterInterface<TypeOrmProviderOptionsInterface> {\n    relationsOf(entity: Type<PlainLiteralObject>, entities: readonly Type<PlainLiteralObject>[]): {\n        readonly name: string;\n        readonly target: Type<PlainLiteralObject>;\n    }[];\n}"
       },
       {
         "name": "TypeOrmRepositoryOptions",
@@ -6613,6 +6625,20 @@
         ]
       },
       {
+        "name": "EntityRelation",
+        "kind": "interface",
+        "signature": "export interface EntityRelation {\n    readonly name: string;\n    readonly target: Type<PlainLiteralObject>;\n}",
+        "referencedBy": [
+          "ZodModuleResourceEntityDefinition",
+          "ZodResourceDefinition",
+          "ZodSubResourceDefinition",
+          "ZodUserMetadataOptions",
+          "bindZodResources",
+          "defineZodUserMetadata",
+          "zodSubResource"
+        ]
+      },
+      {
         "name": "EnumOpts",
         "kind": "interface",
         "signature": "interface EnumOpts<D extends string> extends FieldOpts {\n    readonly default?: D;\n    readonly length?: number;\n}",
@@ -7127,7 +7153,7 @@
       {
         "name": "RocketsRepositoryAdapterInterface",
         "kind": "interface",
-        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n}",
+        "signature": "export interface RocketsRepositoryAdapterInterface extends RepositoryAdapterInterface {\n    readonly entityCompiler?: SchemaEntityCompiler;\n    relationsOf?(entity: Type<PlainLiteralObject>, entities: readonly Type<PlainLiteralObject>[]): readonly EntityRelation[];\n}",
         "referencedBy": [
           "ZodModuleResourceEntityDefinition",
           "ZodResourceDefinition",

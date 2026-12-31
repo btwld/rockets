@@ -1,5 +1,6 @@
 import type { DynamicModule, PlainLiteralObject, Type } from '@nestjs/common';
 import { TypeOrmModule, type TypeOrmModuleOptions } from '@nestjs/typeorm';
+import { getMetadataArgsStorage } from 'typeorm';
 import type {
   DynamicRepositoryModule,
   RepositoryAdapterInterface,
@@ -33,8 +34,14 @@ const ADAPTER_BY_TYPE: Readonly<
 };
 
 /** The TypeORM adapter: owns the connection and the repositories on it. */
-export type TypeOrmRepositoryAdapter =
-  RepositoryAdapterInterface<TypeOrmProviderOptionsInterface>;
+export interface TypeOrmRepositoryAdapter
+  extends RepositoryAdapterInterface<TypeOrmProviderOptionsInterface> {
+  /** The relations `entity` declares with TypeORM's decorators. */
+  relationsOf(
+    entity: Type<PlainLiteralObject>,
+    entities: readonly Type<PlainLiteralObject>[],
+  ): { readonly name: string; readonly target: Type<PlainLiteralObject> }[];
+}
 
 /**
  * The TypeORM repository adapter for one connection.
@@ -52,6 +59,8 @@ export function defineTypeOrmRepository<
 >(connection: Connection): TypeOrmRepositoryAdapter {
   return {
     name: `typeorm:${connection.name ?? 'default'}`,
+
+    relationsOf: declaredRelations,
 
     register(
       entities: TypeOrmProviderOptionsInterface[],
@@ -97,4 +106,33 @@ function entityClasses(
   entities: readonly TypeOrmProviderOptionsInterface[],
 ): Type<PlainLiteralObject>[] {
   return [...new Set(entities.map((row) => row.entity))];
+}
+
+/**
+ * Read from the decorators, because the planner needs it before the
+ * connection, and so its metadata, exists. A target is a thunk or the
+ * entity's name; one that is not among `entities` is left out.
+ */
+function declaredRelations(
+  entity: Type<PlainLiteralObject>,
+  entities: readonly Type<PlainLiteralObject>[],
+): { name: string; target: Type<PlainLiteralObject> }[] {
+  return getMetadataArgsStorage()
+    .relations.filter(
+      ({ target }) =>
+        typeof target === 'function' &&
+        (target === entity || entity.prototype instanceof target),
+    )
+    .flatMap(({ propertyName, type }) => {
+      const declared: unknown = isThunk(type) ? type() : type;
+      const related = entities.find(
+        (candidate) => candidate === declared || candidate.name === declared,
+      );
+      return related ? [{ name: propertyName, target: related }] : [];
+    });
+}
+
+/** TypeORM calls every relation type that is not a name. */
+function isThunk(type: unknown): type is () => unknown {
+  return typeof type === 'function';
 }

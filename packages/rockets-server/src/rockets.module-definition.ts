@@ -344,6 +344,7 @@ export function createRocketsImports(options: {
       handlers: options.extras?.handlers,
       accessControl: composition.accessControl,
       rowScope: options.extras?.rowScope,
+      federation: options.extras?.federation,
       routePolicy: mergeContributedGuards(
         options.extras?.routePolicy,
         composition.auth,

@@ -193,7 +193,7 @@ function getOwnerScopeSubclass(
   // the subclass would fire on every entity in the same request scope
   // — including writes made by sibling hooks — and silently scope to
   // the wrong rows.
-  EntityHook({ entity })(ctor);
+  EntityHook({ entity, rowScope: true })(ctor);
   Injectable()(ctor);
 
   perEntity.set(column, ctor);

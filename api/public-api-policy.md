@@ -124,6 +124,17 @@ consumer-migration obligations below apply from 1.0 onward.
   and `type: 'sqlite'` with `type: 'better-sqlite3'`; the old driver is
   refused. No exported name or signature changes.
 
+- Scope hooks state their entity's row scope. `EntityHookOptions` and
+  `EntityHookBinding` gain an optional `rowScope`, and `defineHook` an optional
+  third argument. `withoutRowScope` and `EntityRelation` are added, core-only.
+  `RocketsRepositoryAdapterInterface` gains an optional `relationsOf`: an
+  adapter without it still type-checks, but a relation from its entities into
+  a scoped entity stops the boot. Both root modules gain an optional `federation`.
+  `TypeOrmRepositoryAdapter` and `FirestoreRepositoryAdapter` become interfaces
+  that declare `relationsOf`. Exposed to-one relations are inferred as
+  nullable, so code that reads them needs a null check. The steps are in the
+  root `CHANGELOG.md`.
+
 - Tenant claims move from the actor to upstream's row scope.
   `RocketsActorOptions` and `Actor.metadata` are removed without an alias, and
   the `rowScope` option (`RocketsRowScopeResolver`) replaces

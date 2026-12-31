@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `defineTypeOrmRepository` returns an adapter with `relationsOf`, which core uses
+  to apply a related entity's row scope.
 - **Breaking:** an empty filter (`Where.or()` with
   no arguments, a compound with no conditions, `Where.never()`) matches no
   rows. One case is left: `findAndCount` with a federated join still ignores
