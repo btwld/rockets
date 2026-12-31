@@ -37,7 +37,7 @@ if (process.env.FIREBASE_USE_FAKE === 'true') {
       ],
       userMetadata: userMetadataConfig,
       repository: defineTypeOrmRepository({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: process.env.DATABASE_PATH ?? ':memory:',
         synchronize: true,
         dropSchema: process.env.DATABASE_PATH ? false : true,

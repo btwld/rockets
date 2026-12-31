@@ -179,7 +179,7 @@ async function bootApp(actor?: RocketsActorOptions): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [
       TypeOrmModule.forRoot({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         entities: [CarEntity],
         synchronize: true,
@@ -286,7 +286,7 @@ describe('actor.metadata carries token claims to the tenant resolver (e2e, #119)
       const moduleRef = await Test.createTestingModule({
         imports: [
           TypeOrmModule.forRoot({
-            type: 'sqlite',
+            type: 'better-sqlite3',
             database: ':memory:',
             entities: [DealerEntity, DealerCarEntity],
             synchronize: true,

@@ -275,7 +275,7 @@ async function bootstrap(
   const moduleRef = await Test.createTestingModule({
     imports: [
       TypeOrmModule.forRoot({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         entities: [NoteEntity, ZoteEntity],
         synchronize: true,
@@ -309,7 +309,7 @@ async function bootstrapWithoutFilter(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
     imports: [
       TypeOrmModule.forRoot({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         entities: [NoteEntity, ZoteEntity],
         synchronize: true,

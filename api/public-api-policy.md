@@ -94,6 +94,10 @@ consumer-migration obligations below apply from 1.0 onward.
   22.0–22.13 or 24.0–24.10 must upgrade Node first: Yarn 1 refuses the install,
   npm warns (or refuses with `engine-strict`), and Yarn 4 does not check.
 
+- SQLite apps should replace `sqlite3` with `better-sqlite3@12` and
+  `type: 'sqlite'` with `type: 'better-sqlite3'`. The current line still runs
+  `sqlite3`; the next one refuses it. No exported name or signature changes.
+
 - RFC #104 (schema engine, pre-1.0): every request/response contract is a
   named zod schema; the class-DTO surface (`createPaginatedDto`, `FreeFormJson`,
   `whitelistedFromDto`, `compileDtoClass` / `namedZodDto`, `MeController`, the

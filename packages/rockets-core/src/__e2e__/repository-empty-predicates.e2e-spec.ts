@@ -92,7 +92,7 @@ const adapters: AdapterCase[] = [
     repository: () => TypeOrmRepositoryModule,
     imports: () => [
       TypeOrmModule.forRoot({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         entities: [RowEntity],
         synchronize: true,

@@ -126,7 +126,7 @@ yarn add @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/nestjs-repository@8.0.0-alpha.13 \
   @concepta/nestjs-core@8.0.0-alpha.13 \
   @nestjs/common @nestjs/core reflect-metadata rxjs \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   jsonwebtoken zod
 ```
 
@@ -287,7 +287,7 @@ export const server = createServer({
   auth: jwtAuth,
   userMetadata: userMetadataConfig,
   repository: defineTypeOrmRepository({
-    type: 'sqlite',
+    type: 'better-sqlite3',
     database: ':memory:',
     synchronize: true,
   }),

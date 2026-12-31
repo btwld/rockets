@@ -212,7 +212,7 @@ describe('schema responses keep free-form JSON columns (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [PetEntity, ZPetEntity],
           synchronize: true,

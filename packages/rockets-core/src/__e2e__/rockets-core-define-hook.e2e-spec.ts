@@ -249,7 +249,7 @@ describe('defineHook — functional entity hook (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [ThingEntity, OtherEntity, WidgetEntity],
           synchronize: true,

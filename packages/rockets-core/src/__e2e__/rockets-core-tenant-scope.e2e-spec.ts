@@ -97,7 +97,7 @@ describe('TenantScopeHook — cross-shelter isolation (e2e, issue #69)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [PetEntity],
           synchronize: true,

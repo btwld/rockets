@@ -184,7 +184,7 @@ describe('schema engine — validation, serialization, OpenAPI (e2e)', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [TagEntity, StrictTagEntity],
           synchronize: true,
@@ -505,7 +505,7 @@ describe('(f) a global StandardSchemaValidationPipe fails boot', () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
         TypeOrmModule.forRoot({
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: ':memory:',
           entities: [],
           synchronize: true,

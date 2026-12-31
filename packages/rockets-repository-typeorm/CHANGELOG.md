@@ -12,6 +12,11 @@
 - **Breaking:** Node `^22.14.0 || >=24.11.0` is the minimum supported runtime
   (was `>=20.19.0`). Upgrade Node before updating.
 
+### Documentation
+
+- SQLite examples use `better-sqlite3@12` and `type: 'better-sqlite3'`. The
+  next Concepta line accepts no other SQLite driver.
+
 ## 0.1.0-alpha.4 - 2026-12-29
 
 ### Release preparation

@@ -59,7 +59,7 @@ yarn add @concepta/rockets-adapter-firebase@alpha firebase-admin \
   @concepta/rockets@alpha @concepta/rockets-core@alpha \
   @concepta/nestjs-repository@8.0.0-alpha.13 \
   @concepta/nestjs-core@8.0.0-alpha.13 \
-  @concepta/rockets-repository-typeorm@alpha typeorm @nestjs/typeorm sqlite3 \
+  @concepta/rockets-repository-typeorm@alpha typeorm@0.3 @nestjs/typeorm better-sqlite3@12 \
   @nestjs/common @nestjs/core
 ```
 
@@ -109,7 +109,7 @@ const firebaseApp = initializeApp({ credential: applicationDefault() });
     RocketsModule.forRoot({
       auth: defineFirebaseAuth({ firebaseApp }),
       repository: defineTypeOrmRepository({
-        type: 'sqlite',
+        type: 'better-sqlite3',
         database: ':memory:',
         synchronize: true,
       }),
