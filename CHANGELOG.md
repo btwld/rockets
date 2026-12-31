@@ -7,19 +7,19 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
 
 ### Changed
 
-- **Breaking: Concepta `8.0.0-alpha.13`.** `@concepta/rockets-core` peers on
-  exactly that version of `@concepta/nestjs-core` and
-  `@concepta/nestjs-repository`, so move both with it. The type changes are in
-  `api/public-api-policy.md`.
 - **Breaking: an empty filter matches no rows.** `Where.or()` with no
   arguments, a hand-built compound with no conditions and `Where.never()`
   return nothing, alone or next to another predicate, on SQL and Firestore.
   Code that relied on an empty `or()` meaning "no filter" must leave the
   clause out. Custom adapters: see `CONFIGURATION.md` §8.
 - **Breaking: the `typeorm` peer of `@concepta/rockets-repository-typeorm` is
-  `^0.3.31 || ~1.0.0`** (was `^0.3.0`).
+  `^0.3.31 || ^1.1.0`** (was `^0.3.0`), the range
+  `@concepta/nestjs-repository-typeorm` `8.0.0-alpha.16` accepts.
 - **Breaking: Concepta `8.0.0-alpha.16`.** Every v8 module moves to
-  `8.0.0-alpha.16`. What changes for an app:
+  `8.0.0-alpha.16`. `@concepta/rockets-core` peers on exactly that version of
+  `@concepta/nestjs-core` and `@concepta/nestjs-repository`, so move both with
+  it. The type changes are in `api/public-api-policy.md`. What changes for an
+  app:
   - Repository adapters implement `register(entities)`;
     `RepositoryBootstrap` and the re-exported `TypeOrmRepositoryModule` are
     gone. `defineTypeOrmRepository` and `defineFirestoreRepository` keep their
@@ -31,16 +31,20 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
     `typeorm-postgres:default`).
   - Access control uses CASL grants. Replace `service` and
     `settings: { rules }` with `settings: { grants }` keyed `role:<name>`
-    (CONFIGURATION §5a). Each grant decorator carries its own guard, so
-    `aclGuards` and `requireAclGuard` are gone, and `requireAcl` is on
-    whenever `accessControl` is set, on `RocketsModule` or on
-    `defineRocketsAuth` (setting both fails): an authenticated route needs a
-    grant or `@AccessControlExempt`. `acl: false` writes the exemption, and
-    `/me` and the built-in auth and admin controllers carry it. Soft delete and restore
-    grant their own actions. Field-level grants filter responses and refuse
-    sorts, filters and writes on hidden fields with `403`. A sub-resource
-    grant now answers `403` before the parent is read, and the parent's
-    hooks see the actor the configured `actorResolver` builds.
+    (CONFIGURATION §5a).
+    Each grant decorator carries its own guard, so `aclGuards` and
+    `requireAclGuard` are gone, and `requireAcl` is on whenever
+    `accessControl` is set, on `RocketsModule` or on `defineRocketsAuth`
+    (setting both fails): an authenticated route needs a grant or
+    `@AccessControlExempt`. Grants have no `own` or `any`: a ported
+    `deleteOwn` covers every row, and a `CanAccess` service that read
+    `possession` from its query must decide from the actor's roles instead.
+    `acl: false` writes the exemption, and `/me` and the built-in auth and
+    admin controllers carry it. Soft delete and restore grant their own
+    actions. Field-level grants filter responses and refuse sorts, filters and
+    writes on hidden fields with `403`. A sub-resource grant now answers `403`
+    before the parent is read, and the parent's hooks see the actor the
+    configured `actorResolver` builds.
   - The actor is upstream's `{ kind: 'role', roles, userId }`. Replace
     `actor.id` with `getActorUserId(ctx)`.
   - Generated writes on an entity with a version column, zod or
@@ -70,12 +74,6 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
   application code changes. CI runs on 22.14.0, 24 and 26, `build-gate`
   reports the result of the whole matrix as one check, and
   `release:packages` fails when a package's floor differs from the root's.
-  end-of-life; 22.14 is the first 22.x release with Node-API 10, which
-  better-sqlite3 13 needs, and 24.11 is the minimum TypeORM 1.1 accepts on
-  the 24 line. Upgrade Node before updating; no application code changes. CI
-  runs on 22.14.0, 24 and 26, `build-gate` reports the result of the whole
-  matrix as one check, and `release:packages` fails when a package's floor
-  differs from the root's.
 - **Breaking: relations load through explicit joins, never eagerly.**
   `RocketsRelationFieldMeta.eager` is removed and the TypeORM zod compiler
   no longer marks relations eager. Upstream's repositories stop loading
@@ -121,20 +119,11 @@ Per-package release notes live in `packages/*/CHANGELOG.md`.
     `RowScopeCtx` on its context instead.
   - An app that already attaches its own `RowScopeCtx` keeps working as long
     as it does not set `rowScope`. With both, every request fails.
-- **SQLite examples, docs and tests run on `better-sqlite3` 12.** This line
-  still runs `sqlite3`; the next Concepta line accepts only `better-sqlite3`.
-  To prepare, replace the `sqlite3` package with `better-sqlite3@12` and
-  `type: 'sqlite'` with `type: 'better-sqlite3'`. Version 13 needs TypeORM
-  1.1.4. The driver is compiled per Node major, so reinstall after switching
-  Node.
 - **SQLite examples, docs and tests run on `better-sqlite3` 12.** Concepta
   `8.0.0-alpha.16` accepts no other SQLite driver. To migrate, replace the
   `sqlite3` package with `better-sqlite3@12` and `type: 'sqlite'` with
   `type: 'better-sqlite3'`. Version 13 needs TypeORM 1.1.4. The driver is
   compiled per Node major, so reinstall after switching Node.
-- **Breaking: `@concepta/rockets-repository-typeorm` peers on
-  `typeorm@^0.3.31 || ^1.1.0`** (was `^0.3.31 || ~1.0.0`), the range
-  `@concepta/nestjs-repository-typeorm` `8.0.0-alpha.16` accepts.
 
 ### Fixed
 

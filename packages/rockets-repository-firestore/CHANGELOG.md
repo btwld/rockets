@@ -4,7 +4,7 @@
 
 ### Changed
 
-- **Breaking:** Concepta `8.0.0-alpha.13`. An empty filter (`Where.or()` with
+- **Breaking:** an empty filter (`Where.or()` with
   no arguments, a compound with no conditions, `Where.never()`) matches no
   documents and reads nothing from the backend.
 - **Breaking:** creating a document whose id exists throws upstream's

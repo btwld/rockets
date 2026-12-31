@@ -629,6 +629,14 @@ packages alike. Turn it off with `routePolicy: { requireAcl: false }`.
 query service and then fail at request time because nobody registered
 it.
 
+### Grants cover every row
+
+A grant names an action and a resource, with no `own` or `any`. A role
+granted `delete` on `pet` may delete any pet unless a `CanAccess` service or
+an owner or tenant hook narrows it. When you port a rule such as
+`deleteOwn`, add that check to the route's `query` service, and decide from
+the actor's roles: the query no longer carries a `possession`.
+
 ### One `CanAccess` per route
 
 The service is stamped on the **route**, never on the controller: the
@@ -2944,12 +2952,12 @@ The **outermost** `run()` installs a `TransactionManager` on `txCtx.trx`
 and owns the boundary: after the callback it commits — or, with
 `readOnly`, rolls back — whatever that manager ended up holding. A
 **nested** `run()`, meaning one whose `ctx` already carries the overlay,
-*joins* the outer manager. It commits nothing and rolls back nothing, and
-its own `timeout` is ignored; the outer scope decides. A nested
+*joins* the outer manager and leaves the commit to the outer scope. Its own
+`timeout` still applies (30 seconds by default), and any error it throws,
+a timeout included, marks the shared transaction as failed. A nested
 `readOnly` that CONTRADICTS the scope it joined (`runReadOnly` inside a
 writing scope, or the reverse) throws
-`TransactionReadOnlyConflictException` instead of being ignored, which
-aborts the outer scope too.
+`TransactionReadOnlyConflictException` before its callback runs.
 
 Either way the transaction itself is started by the **concrete adapter**,
 lazily — on the first repository call that forwards `txCtx`, and only when
@@ -2967,14 +2975,14 @@ unprotected.
 Traps worth naming:
 
 - **A nested scope does not own the boundary.** Any scope opened
-  underneath `transactional: true` (or inside another `run()`) is nested;
-  its `timeout` is ignored and the outer scope decides commit/rollback.
-  `runReadOnly` nested inside a writing operation used to silently write
-  through; since `8.0.0-alpha.10` it throws
-  `TransactionReadOnlyConflictException` and takes the outer scope down
-  with it — a loud failure where the old one was a silent write.
-- **`run()` fails open, and nothing warns.** With no transaction
-  factory registered, a scope still runs its callback,
+  underneath `transactional: true` (or inside another `run()`) is nested,
+  and the outer scope commits. It can still fail the whole transaction:
+  catching a nested scope's error does not save the outer one, which rolls
+  back and throws `TransactionScopeFailedException`. `runReadOnly` nested
+  inside a writing operation throws `TransactionReadOnlyConflictException`.
+- **`run()` fails open, with one warning.** With no transaction factory
+  registered, the app logs a single warning at startup and a scope still
+  runs its callback,
   `isSupported` is `false`, and repository calls quietly take their
   non-transactional path — `TypeOrmRepository.getRepo` returns the plain
   untransacted repository; `FirestoreRepository` resolves a `null`

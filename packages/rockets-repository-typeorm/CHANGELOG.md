@@ -4,11 +4,10 @@
 
 ### Changed
 
-- **Breaking:** Concepta `8.0.0-alpha.13`. An empty filter (`Where.or()` with
+- **Breaking:** an empty filter (`Where.or()` with
   no arguments, a compound with no conditions, `Where.never()`) matches no
   rows. One case is left: `findAndCount` with a federated join still ignores
   a hand-built empty compound, so use `Where.never()` there.
-- **Breaking:** the `typeorm` peer is `^0.3.31 || ~1.0.0` (was `^0.3.0`).
 - **Breaking:** Concepta `8.0.0-alpha.16`. `defineTypeOrmRepository`
   returns an adapter with `register(entities)`; the re-exported
   `TypeOrmRepositoryModule` is gone. It accepts `postgres`, `mysql`,
@@ -20,8 +19,8 @@
   (was `>=20.19.0`). Upgrade Node before updating.
 - **Breaking:** `typeOrmZodEntityCompiler` no longer marks relations
   eager, including exposed ones. Core joins them on list and read.
-- **Breaking:** the `typeorm` peer is `^0.3.31 || ^1.1.0` (was
-  `^0.3.31 || ~1.0.0`), the range `@concepta/nestjs-repository-typeorm`
+- **Breaking:** the `typeorm` peer is `^0.3.31 || ^1.1.0` (was `^0.3.0`),
+  the range `@concepta/nestjs-repository-typeorm`
   `8.0.0-alpha.16` accepts.
 
 ### Documentation

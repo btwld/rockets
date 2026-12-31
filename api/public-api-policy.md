@@ -119,9 +119,10 @@ consumer-migration obligations below apply from 1.0 onward.
   22.0–22.13 or 24.0–24.10 must upgrade Node first: Yarn 1 refuses the install,
   npm warns (or refuses with `engine-strict`), and Yarn 4 does not check.
 
-- SQLite apps should replace `sqlite3` with `better-sqlite3@12` and
-  `type: 'sqlite'` with `type: 'better-sqlite3'`. The current line still runs
-  `sqlite3`; the next one refuses it. No exported name or signature changes.
+- The `typeorm` peer of `@concepta/rockets-repository-typeorm` is
+  `^0.3.31 || ^1.1.0`. SQLite apps replace `sqlite3` with `better-sqlite3@12`
+  and `type: 'sqlite'` with `type: 'better-sqlite3'`; the old driver is
+  refused. No exported name or signature changes.
 
 - Tenant claims move from the actor to upstream's row scope.
   `RocketsActorOptions` and `Actor.metadata` are removed without an alias, and

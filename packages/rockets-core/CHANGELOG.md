@@ -4,13 +4,12 @@
 
 ### Changed
 
-- **Breaking:** the required peers `@concepta/nestjs-core` and
-  `@concepta/nestjs-repository` are `8.0.0-alpha.13`.
 - **Breaking:** an empty filter (`Where.or()` with no arguments, a compound
   with no conditions, `Where.never()`) matches no rows. Leave the clause out
   when you mean "no filter".
-- **Breaking:** Concepta `8.0.0-alpha.16`. See the root `CHANGELOG.md` and
-  `api/public-api-policy.md` for every step.
+- **Breaking:** the required peers `@concepta/nestjs-core` and
+  `@concepta/nestjs-repository` are `8.0.0-alpha.16`. See the root
+  `CHANGELOG.md` and `api/public-api-policy.md` for every step.
   - Repository adapters implement `register(entities)`;
     `RepositoryBootstrap`, `isRepositoryBootstrap` and
     `RepositoryModuleInterface` are removed.
@@ -50,7 +49,6 @@
   `getActor(ctx)?.metadata?.x` to `getRowScope(ctx).x`. Check resolvers that
   TypeScript does not: one left as `(actor) => …` reads `actor.id` as
   `undefined`, and a lookup by an undefined id can return every tenant.
-  `getActor(ctx)?.metadata?.x` to `getRowScope(ctx).x`.
 - **Breaking:** relations load through explicit joins, never eagerly.
   - Removed: `RocketsRelationFieldMeta.eager`.
   - `expose: true` implies `include: 'default'`, so list and read join the

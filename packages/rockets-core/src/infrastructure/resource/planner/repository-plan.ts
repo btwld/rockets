@@ -32,9 +32,9 @@ export class PersistenceRegistry {
     row: RepositoryProviderOptions,
     origin: string,
   ): void {
-    // `RepositoryModule.forRoot()` tells adapters apart by `name`, so two
-    // adapter objects with one name would be registered as one, and the
-    // second one's connection would be lost. Same object: same group.
+    // `RepositoryModule.forRoot()` tells adapters apart by `name` and
+    // rejects a repeated one. Checked here first because this error can say
+    // which resources use the two adapters. Same object: same group.
     const named = this.adapterByName.get(adapter.name);
     if (named && named.adapter !== adapter) {
       throw new Error(

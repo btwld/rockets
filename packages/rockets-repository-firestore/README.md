@@ -292,8 +292,8 @@ declaration fails the boot, and the error names both ways to fix it.
 Reads return exactly these fields: a field a document lacks reads as
 `null`, and a stored field that is not declared is left out. `replace`
 keeps those undeclared fields in the document and removes a declared field
-that the payload omits. `create` and `update` called on the repository store
-an undeclared field and never read it back, so declare every field you write.
+that the payload omits. A write that names an undeclared field answers `400`
+(`UNKNOWN_COLUMN`).
 
 A class that stores `dateRemoved` or `deletedAt` and names no
 `softDeleteField` logs a warning at boot, since reads then return its

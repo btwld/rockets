@@ -313,7 +313,8 @@ entry, or a pnpm `resolutions` entry.
 
 `connection.type` must be one upstream has a repository for: `postgres`,
 `mysql`, `mariadb`, `oracle`, `mssql` or `better-sqlite3`. Any other type
-(`sqlite`, `sqljs`, `cockroachdb`, …) fails when the adapter registers. Move
+(`sqlite`, `sqljs`, `cockroachdb`, `aurora-postgres`, `aurora-mysql`, …)
+fails when the adapter registers. Move
 SQLite apps from `type: 'sqlite'` to `type: 'better-sqlite3'`.
 
 Returns a repository adapter — pass it as `repository` to
