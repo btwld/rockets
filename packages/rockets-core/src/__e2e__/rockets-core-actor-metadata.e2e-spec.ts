@@ -15,7 +15,7 @@ import {
   Provider,
   UnauthorizedException,
 } from '@nestjs/common';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { Column, DataSource, Entity, PrimaryGeneratedColumn } from 'typeorm';
@@ -37,6 +37,7 @@ import type {
 import { AuthPublic } from '../decorators/auth-public.decorator';
 import { extractBearerToken } from '../infrastructure/auth/extract-bearer-token';
 import { defineAuthAdapter } from '../infrastructure/auth/define-auth-adapter';
+import { RocketsCoreExceptionsFilter } from '../infrastructure/filters/exceptions.filter';
 import { AuthServerGuard } from '../infrastructure/guards/auth-server.guard';
 import {
   TenantScopeHook,
@@ -112,6 +113,41 @@ const carResource = defineResource<CarEntity>({
   operations: {
     list: { output: carResponseSchema },
     create: { input: carCreateSchema, output: carResponseSchema },
+  },
+});
+
+/** The write side: the same claim decides which dealer a row may name. */
+@Entity('row_scope_offers')
+class OfferEntity {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ type: 'varchar' }) name!: string;
+  @Column({ type: 'varchar' }) dealerId!: string;
+}
+
+const offerSchema = z.object({ name: z.string(), dealerId: z.string() });
+const offerCreateSchema = withOpenApi(offerSchema, 'OfferCreateDto');
+const offerUpdateSchema = withOpenApi(offerSchema.partial(), 'OfferUpdateDto');
+const offerResponseSchema = withOpenApi(
+  offerSchema.extend({ id: z.uuid() }),
+  'OfferResponseDto',
+);
+
+const offerScope = {
+  tenantKey: 'dealerId',
+  resolve: dealersFromScope,
+} as const;
+
+const offerResource = defineResource<OfferEntity>({
+  key: 'offer',
+  entity: OfferEntity,
+  path: 'offers',
+  hooks: [
+    TenantScopeHook.for<OfferEntity>(OfferEntity, offerScope),
+    TenantStampHook.for<OfferEntity>(OfferEntity, offerScope),
+  ],
+  operations: {
+    create: { input: offerCreateSchema, output: offerResponseSchema },
+    update: { input: offerUpdateSchema, output: offerResponseSchema },
   },
 });
 
@@ -287,7 +323,7 @@ async function bootApp(
       TypeOrmModule.forRoot({
         type: 'better-sqlite3',
         database: ':memory:',
-        entities: [CarEntity, ListingEntity],
+        entities: [CarEntity, ListingEntity, OfferEntity],
         synchronize: true,
         dropSchema: true,
       }),
@@ -295,13 +331,14 @@ async function bootApp(
         auth: defineAuthAdapter(ClaimsAuthAdapter),
         providers: [ClaimsAuthAdapter],
         repository: TypeOrmRepositoryModule,
-        resources: [carResource, listingResource],
+        resources: [carResource, listingResource, offerResource],
         ...(rowScope ? { rowScope } : {}),
         global: true,
       }),
     ],
     providers: [
       { provide: APP_GUARD, useClass: AuthServerGuard },
+      { provide: APP_FILTER, useClass: RocketsCoreExceptionsFilter },
       ...appProviders,
     ],
   }).compile();
@@ -360,6 +397,33 @@ describe('rowScope carries token claims to the tenant resolver (e2e, #119)', () 
         .set('Authorization', 'Bearer u3')
         .expect(200);
       expect(u3.body.data).toEqual([]);
+    });
+
+    it("refuses to write a row into another user's dealer", async () => {
+      const send = (method: 'post' | 'patch', path: string, body: object) =>
+        request(app.getHttpServer())
+          [method](path)
+          .set('Authorization', 'Bearer u1')
+          .send(body);
+
+      const own = await send('post', '/offers', {
+        name: 'mine',
+        dealerId: 'd1',
+      }).expect(201);
+      await send('post', '/offers', { name: 'theirs', dealerId: 'd2' }).expect(
+        403,
+      );
+      await send('patch', `/offers/${own.body.id}`, { dealerId: 'd2' }).expect(
+        403,
+      );
+
+      const stored = await app
+        .get(DataSource)
+        .getRepository(OfferEntity)
+        .find();
+      expect(stored).toEqual([
+        { id: own.body.id, name: 'mine', dealerId: 'd1' },
+      ]);
     });
 
     it('returns no rows to an anonymous caller, whatever the resolver grants', async () => {

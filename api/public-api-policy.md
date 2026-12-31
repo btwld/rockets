@@ -105,6 +105,8 @@ consumer-migration obligations below apply from 1.0 onward.
   and `RowScopeCtx` exists for these values. `TenantIdsResolver` takes one
   object, `{ scope, actor }` (`TenantIdsResolverInput`), so
   `resolve: (actor) => …` must become `resolve: ({ scope, actor }) => …`.
+  Check resolvers that TypeScript does not: one left unchanged reads
+  `actor.id` as `undefined`, and a lookup by it can return every tenant.
   Core also exports `getRowScope`, which replaces `getActor(ctx)?.metadata` in
   a hand-written hook, and re-exports `RowScopeCtx` for apps and jobs that
   attach it themselves. All of these stay core-only; `@concepta/rockets` does

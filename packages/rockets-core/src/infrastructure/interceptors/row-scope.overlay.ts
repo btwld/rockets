@@ -42,9 +42,10 @@ export function buildRowScope(
  *
  * Registered only when the app sets `rowScope`, so an app that attaches its
  * own `RowScopeCtx` is left alone. Once registered it defines the overlay on
- * EVERY request, empty when there is no user, and immutable: an absent
+ * every HTTP request, empty when there is no user, and immutable: an absent
  * overlay could be supplied later in the request, by code that is not the
- * authenticated user's.
+ * authenticated user's. The freeze is shallow, so an array the resolver
+ * passes through is still the one on the user: do not mutate it.
  */
 @Injectable()
 export class RowScopeOverlay extends ContextOverlayInterceptor {

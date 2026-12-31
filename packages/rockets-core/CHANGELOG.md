@@ -30,7 +30,9 @@
   Rename the option and return the values directly:
   `rowScope: (user) => ({ dealerIds: user.claims?.dealers })`. Change
   `resolve: (actor) => …` to `resolve: ({ scope, actor }) => …`, and
-  `getActor(ctx)?.metadata?.x` to `getRowScope(ctx).x`.
+  `getActor(ctx)?.metadata?.x` to `getRowScope(ctx).x`. Check resolvers that
+  TypeScript does not: one left as `(actor) => …` reads `actor.id` as
+  `undefined`, and a lookup by an undefined id can return every tenant.
 
 ## 0.1.0-alpha.4 - 2026-12-29
 
